@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { Label, Seg } from "@/components/bits"
 import { AgentGrid } from "@/components/AgentGrid"
+import { Group, Mono, Row } from "@/components/Panel"
 import { gb, k } from "@/lib/format"
 import { remote, type Settings as Values, type Status } from "@/lib/studio"
 import { Import } from "./Import"
 import { SyncChats } from "./SyncChats"
+import { Updates } from "./Updates"
 import type { Session } from "@/lib/api"
 import { gigabytes, vision } from "./Models"
 import type { Theme, Ui } from "@/App"
@@ -29,33 +31,6 @@ const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 
 type Config = { engine: string; gateway: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
-
-function Group({ title, help, footer, children }: { title: string; help?: string; footer?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="rounded-[10px] b-all overflow-hidden" style={{ background: "var(--bg-canvas)" }}>
-      <div className="px-5 py-4 b-b" style={{ background: "var(--bg-subtle)" }}>
-        <h2 className="text-[14px] font-semibold tracking-[-0.015em] m-0">{title}</h2>
-        {help && <p className="text-[12px] mt-0.5 mb-0" style={{ color: "var(--ink-mut)" }}>{help}</p>}
-      </div>
-      <div className="divide-y">{children}</div>
-      {footer && <div className="px-5 py-3 b-t flex items-center justify-between gap-3 flex-wrap text-[12px]" style={{ background: "var(--bg-subtle)" }}>{footer}</div>}
-    </section>
-  )
-}
-
-function Row({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
-  return (
-    <div className="px-5 py-4 flex items-center justify-between gap-4 flex-wrap">
-      <div className="min-w-[180px] flex-1">
-        <div className="text-[13px] font-medium">{title}</div>
-        {help && <div className="text-[12px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{help}</div>}
-      </div>
-      <div className="flex items-center gap-2 flex-wrap">{children}</div>
-    </div>
-  )
-}
-
-const Mono = ({ children }: { children: ReactNode }) => <span className="mono text-[12px]">{children}</span>
 
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void }) {
   const { session, status, ui, theme, setTheme, section, onImported } = props
@@ -233,17 +208,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
           </div>
 
           <div hidden={section !== "versions"} className="space-y-5">
-            <Group title="Software update" help="There is no release source yet, so nothing is checked or installed from here."
-              footer={<><span style={{ color: "var(--ink-mut)" }}>New versions are installed with the deploy scripts.</span><button className="btn btn-sm" disabled>Check for updates</button></>}>
-              <Row title="Engine" help="Radiance"><Mono>{status.engine?.version ?? "not running"}</Mono></Row>
-              <Row title="Gateway"><Mono>{status.versions?.gateway ?? "unknown"}</Mono></Row>
-              <Row title="This app"><Mono>0.1.0</Mono></Row>
-            </Group>
-            <Group title="Update policy" help="Available once releases are published somewhere.">
-              <Row title="Release channel"><div className="seg" style={{ opacity: 0.5 }}><button disabled className="active">Stable</button><button disabled>Beta</button></div></Row>
-              <Row title="Check automatically"><label className="switch"><input type="checkbox" disabled aria-label="Check automatically" /><span className="switch-track" style={{ opacity: 0.45 }}><span className="switch-knob" /></span></label></Row>
-              <Row title="Keep rollback copy" help="The deploy scripts always keep the previous program beside the new one."><Mono>always</Mono></Row>
-            </Group>
+            {section === "versions" && <Updates status={status} />}
           </div>
 
           <div hidden={section !== "config"} className="space-y-5">

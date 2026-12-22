@@ -186,3 +186,77 @@ fn start_at_boot_names_both_services() {
     );
     fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn updates_are_listed_and_started_from_the_checkout_only() {
+    let home = env::temp_dir().join(format!("studio-update-{}", std::process::id()));
+    let data = home.join(".local/share/sarissio");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    fs::create_dir_all(home.join(".config/sarissio")).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    for (name, script) in [
+        ("systemctl", "echo inactive\n"),
+        ("systemd-run", "echo \"$@\" >>\"$HOME/started\"\n"),
+        ("npm", "exit 0\n"),
+    ] {
+        let path = home.join("bin").join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let git = |folder: &Path, args: &[&str]| {
+        let done = Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(["-c", "init.defaultBranch=main", "-C"])
+            .arg(folder)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+        String::from_utf8(done.stdout).unwrap()
+    };
+    let (origin, source) = (home.join("origin"), home.join("source"));
+    fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "-q"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&home, &["clone", "-q", "origin", "source"]);
+    fs::write(data.join("version"), git(&source, &["rev-parse", "HEAD"])).unwrap();
+    let run = |input: &str| call(&home, "127.0.0.1:1", "update", input);
+
+    assert!(run(r#"{"do":"check"}"#).contains("not installed from a git checkout"));
+    fs::write(data.join("source"), source.display().to_string()).unwrap();
+    assert!(run(r#"{"do":"check"}"#).contains(r#""behind":0"#));
+    assert!(run(r#"{"do":"run"}"#).contains("nothing to install"));
+
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "second change"]);
+    let found = run(r#"{"do":"check"}"#);
+    assert!(
+        found.contains(r#""behind":1"#) && found.contains("second change"),
+        "{found}"
+    );
+    assert!(!home.join("started").exists());
+    let started = run(r#"{"do":"run","source":"/tmp/elsewhere"}"#);
+    assert!(started.contains(r#""started":true"#), "{started}");
+    let command = fs::read_to_string(home.join("started")).unwrap();
+    assert_eq!(
+        command,
+        format!(
+            "--user --collect --quiet --unit=sarissio-update bash {}/deploy/update.sh\n",
+            source.display()
+        )
+    );
+    // The unit is gone and no result was written: it was cut off.
+    assert!(run("{}").contains(r#""last":"failed""#));
+    assert!(run(r#"{"do":"delete"}"#).contains("unknown action"));
+    fs::remove_dir_all(home).unwrap();
+}

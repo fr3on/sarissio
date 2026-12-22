@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use crate::jv::{self, Json};
 
 use sarissio_common::install::HELPER;
-const ACTIONS: [&str; 8] = ["status", "control", "boot", "apply", "logs", "config", "history", "key"];
+const ACTIONS: [&str; 9] = [
+    "status", "control", "boot", "apply", "logs", "config", "history", "key", "update",
+];
 
 pub struct Remote {
     command: Vec<String>,
@@ -85,7 +87,11 @@ impl Remote {
         let input = args
             .filter(|a| jv::truthy(Some(a)))
             .map_or_else(|| "{}".into(), jv::out);
-        let limit = Duration::from_secs(if action == "apply" { 600 } else { 30 });
+        let limit = Duration::from_secs(match action {
+            "apply" => 600,
+            "update" => 60, // fetching from the source can be slow
+            _ => 30,
+        });
         match self.run(&format!("{HELPER} {action}"), input, limit) {
             Ok(out) => Json::parse(&out).unwrap_or_else(|| jv::error("Cannot reach the server: bad answer")),
             Err(e) => jv::error(e),

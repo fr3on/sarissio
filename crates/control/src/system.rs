@@ -17,6 +17,19 @@ pub fn run(program: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&done.stdout).into_owned())
 }
 
+/// Like `run`, but a program that fails is an error, told in its last words.
+pub fn run_checked(program: &str, args: &[&str]) -> Result<()> {
+    let done = Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{program}: {e}"))?;
+    if done.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&done.stderr);
+    Err(said.trim().lines().last().unwrap_or("it failed").to_owned())
+}
+
 pub fn systemctl(args: &[&str]) -> Result<String> {
     run("systemctl", &[&["--user"], args].concat())
 }

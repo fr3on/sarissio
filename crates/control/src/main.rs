@@ -14,6 +14,7 @@ mod services;
 mod settings;
 mod status;
 mod system;
+mod update;
 
 use std::env;
 use std::io::Read;
@@ -42,6 +43,7 @@ fn command(action: &str) -> Option<Command> {
         "config" => |paths, _| status::config(paths),
         "key" => |paths, _| keys::key(paths),
         "history" => past::past,
+        "update" => update::update,
         _ => return None,
     })
 }

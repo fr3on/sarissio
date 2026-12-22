@@ -19,6 +19,7 @@ pub fn note(paths: &Paths, action: &str, args: &Json, result: &Json) {
                 "off"
             }
         ),
+        "update" if text("do") == "run" => "update".to_owned(),
         "apply" => {
             if args.get("rehearse") == Some(&Json::Bool(true)) {
                 let outcome = if result.get("ok") == Some(&Json::Bool(true)) {
@@ -43,6 +44,7 @@ pub fn note(paths: &Paths, action: &str, args: &Json, result: &Json) {
     }
     let outcome = match (result.get("error").and_then(Json::as_str), result.get("restored")) {
         (Some(error), _) => error.to_owned(),
+        _ if result.get("started").is_some() => "started".to_owned(),
         (None, Some(_)) => "failed, the old settings are back".to_owned(),
         _ => "done".to_owned(),
     };

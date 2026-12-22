@@ -1,0 +1,63 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: "1.94.1"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev
+      - name: Rust
+        run: rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt && rustup default "$RUST"
+      - name: Web page
+        working-directory: web
+        run: npm ci --ignore-scripts && npm run build
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Scripts
+        run: bash -n install.sh deploy/update.sh tests/install.sh && sh -n deploy/push.sh
+      - name: Installer and updater
+        run: tests/install.sh
+
+  # The sync program people download from the web app.
+  macos:
+    if: github.ref == 'refs/heads/main'
+    needs: linux
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Rust
+        run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - name: Build
+        run: |
+          (cd web && npm ci --ignore-scripts && npm run build)
+          cargo build --release
+          cp target/release/sarissio sarissio-macos-arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sarissio-macos-arm64
+          path: sarissio-macos-arm64

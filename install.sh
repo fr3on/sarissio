@@ -54,7 +54,7 @@ engine_dir=$(cd "$engine_dir" && pwd -P)
 if [ ! -f web/dist/index.html ] || [ -n "$(find web/src web/index.html web/package.json -newer web/dist/index.html 2>/dev/null)" ]; then
   command -v npm >/dev/null || die "web/dist is missing or old, and npm is not installed"
   say "Building the web page"
-  (cd web && npm install --ignore-scripts --no-audit --no-fund && npm run build)
+  (cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 fi
 
 say "Testing and building (needs the SQLite and OpenSSL development packages)"
@@ -126,7 +126,7 @@ put_back() {
   for s in $services; do
     # Radiance is only started: restarting it would load the model again for nothing.
     verb=restart
-    if [ "$s" = sarissio-engine ]; then verb=start; fi
+    if [ "$s" = sarissio-engine ] && [ "$restart_engine" = 0 ]; then verb=start; fi
     if [ -f "$keep/$s.service" ]; then systemctl --user "$verb" "$s"; fi
   done
   rm -rf "${keep:?}"
@@ -181,6 +181,15 @@ answers "http://$gateway_at/health" || die "the gateway did not answer; see: jou
 systemctl --user restart sarissio-web
 answers "http://$web_at/" || die "the web app did not answer; see: journalctl --user -u sarissio-web"
 done_ok=1
+
+# For the Updates page: what was installed, and the checkout to take updates from.
+if [ -d .git ]; then
+  git rev-parse HEAD >"$data/version"
+  pwd -P >"$data/source"
+else
+  if [ -f VERSION ]; then cp VERSION "$data/version"; else echo unknown >"$data/version"; fi
+  rm -f "${data:?}/source"
+fi
 
 echo
 echo "Web app:  http://$web_at/"

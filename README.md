@@ -51,6 +51,14 @@ one does not, the previous version is put back. Run `./install.sh` again to upda
 From another computer, `deploy/push.sh user@server [ssh-key]` builds the page and the sync
 program, copies the source and runs the installer.
 
+## Update from the web app
+
+When the server was installed from a git checkout, **Settings > Updates** checks that
+checkout's upstream branch, lists the new commits and installs them with `install.sh`.
+The server must be able to fetch without a password (for a private repository, a read-only
+deploy key) and needs npm. Anyone who can sign in to the web app can start an update, so
+whoever can push to that branch can run code on the server.
+
 ## Run the studio on your computer
 
 ```
