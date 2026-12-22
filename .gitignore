@@ -7,3 +7,7 @@ web/dist/
 key
 dist/
 /VERSION
+# The engine and models, if kept in this folder.
+/radiance/
+*.rad
+*.gguf

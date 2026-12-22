@@ -54,10 +54,11 @@ cp deploy/sarissio-engine.example.yaml ~/.config/sarissio/sarissio-engine.yaml
 Set the paths to your Radiance build and model in that file, then:
 
 ```
-./install.sh --engine-dir ~/engine
+./install.sh --engine-dir ~/sarissio
 ```
 
-`~/engine` is your folder that holds `radiance/` and your models.
+`~/sarissio` is the folder that holds `radiance/` and your models. If you cloned into your home
+folder, that is the cloned folder itself; git ignores them there.
 
 The installer tests, builds and installs the three programs into `~/.local/bin`, sets up the
 services `sarissio-engine`, `sarissio-gateway` and `sarissio-web`, and checks that each

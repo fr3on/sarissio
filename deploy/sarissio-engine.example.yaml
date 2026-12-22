@@ -2,12 +2,12 @@
 server:
   host: 127.0.0.1
   port: 25603
-  radiance-home: /home/you/engine/radiance/build/radiance_home
+  radiance-home: /home/you/sarissio/radiance/build/radiance_home
 memory:
   gpu-headroom-mib: 384
 models:
   qwen4:
-    model: /home/you/engine/model.rad
+    model: /home/you/sarissio/model.rad
     max-model-len: 262144
     max-num-seqs: 12
     kv-cache-dtype: i8
