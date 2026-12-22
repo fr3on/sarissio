@@ -1,0 +1,78 @@
+//! `history`: what was recorded, for the charts and lists.
+
+use sarissio_common::history;
+use sarissio_common::json::Json;
+use sarissio_common::jv::{n, obj};
+use sarissio_common::sqlite::Value;
+
+use crate::paths::Paths;
+use crate::Result;
+
+pub fn number_in(entry: &Json, key: &str) -> Option<f64> {
+    match entry.get(key) {
+        Some(Json::Number(n)) => n.parse().ok(),
+        _ => None,
+    }
+}
+
+/// What was recorded in the last `minutes` (0: everything): the charts in at most 300 steps,
+/// the latest requests and events, and how many requests there were.
+pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
+    const STEPS: u64 = 300;
+    let minutes = number_in(args, "minutes").unwrap_or(1440.0).max(0.0) as u64;
+    let since = if minutes == 0 {
+        0
+    } else {
+        history::now().saturating_sub(minutes * 60)
+    };
+    let db = history::open(&paths.history)?;
+    let from = Value::Int(since as i64);
+    // The steps cover what was recorded, not the whole range, so a young history is not squashed.
+    let first = db
+        .query("SELECT min(at) FROM (SELECT min(at) AS at FROM samples WHERE at >= ?1 UNION ALL SELECT min(at) FROM requests WHERE at >= ?1)", &[Value::Int(since as i64)])?
+        .first()
+        .map_or(0, |r| r.int(0) as u64);
+    let start = if first == 0 { history::now() } else { first };
+    let step = Value::Int((history::now().saturating_sub(start) / STEPS).max(10) as i64);
+    // The card and the context come from the samples; the speeds from the requests
+    // themselves, so they also cover the time before sampling began. No value, no point.
+    let samples = history::rows(
+        &db,
+        "SELECT json_object('at', min(at), 'busy', round(avg(busy), 1), 'speed', round(avg(speed), 1),
+           'read', round(avg(\"read\"), 1), 'context', round(max(context), 1))
+         FROM (
+           SELECT at, busy, NULL AS speed, NULL AS \"read\", 100.0 * used / pool AS context FROM samples WHERE at >= ?1
+           UNION ALL
+           SELECT at, NULL, iif(output >= 16, speed, NULL), iif(first > 0 AND context - cached >= 256, (context - cached) / first, NULL), NULL
+           FROM requests WHERE at >= ?1
+         ) GROUP BY at / ?2 ORDER BY at / ?2",
+        &[from, step],
+    )?;
+    let from = || Value::Int(since as i64);
+    let requests = history::rows(
+        &db,
+        "SELECT json_object('t', at, 'path', path, 'ok', json(iif(ok, 'true', 'false')), 'first', iif(typeof(first) = 'text', NULL, first), 'total', iif(typeof(total) = 'text', NULL, total),
+           'messages', messages, 'context', context, 'thoughts', thoughts, 'repeats', repeats,
+           'id', engine_id, 'tools', tools, 'cached', cached, 'output', output, 'reasoning', reasoning, 'speed', iif(typeof(speed) = 'text', NULL, speed), 'finish', finish)
+         FROM requests WHERE at >= ?1 ORDER BY at DESC, rowid DESC LIMIT 500",
+        &[from()],
+    )?;
+    let events = history::rows(
+        &db,
+        "SELECT json_object('t', at, 'what', what, 'outcome', outcome)
+         FROM events WHERE at >= ?1 ORDER BY at DESC, rowid DESC LIMIT 200",
+        &[from()],
+    )?;
+    let counts = db.query(
+        "SELECT count(*), coalesce(sum(NOT ok), 0) FROM requests WHERE at >= ?1",
+        &[from()],
+    )?;
+    let count = |i| n(counts.first().map_or(0, |r| r.int(i)));
+    Ok(obj([
+        ("samples", Json::Array(samples)),
+        ("requests", Json::Array(requests)),
+        ("events", Json::Array(events)),
+        ("total", count(0)),
+        ("failed", count(1)),
+    ]))
+}
