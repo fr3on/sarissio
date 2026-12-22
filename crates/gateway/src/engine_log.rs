@@ -31,6 +31,8 @@ fn field<'a>(words: &[&'a str], name: &str) -> Option<&'a str> {
 fn path(id: &str) -> &'static str {
     if id.starts_with("msg_") {
         "/v1/messages"
+    } else if id.starts_with("resp_") {
+        "/v1/responses"
     } else if id.starts_with("cmpl-") {
         "/v1/completions"
     } else {

@@ -2,7 +2,7 @@
 
 /// What may be asked of the model server. Its admin routes (reload, adapters,
 /// fleet control) share the port and must not be reachable from the network.
-const PASSED_ON: [(&str, &str); 9] = [
+const PASSED_ON: [(&str, &str); 10] = [
     ("GET", "/health"),
     ("GET", "/v1/models"),
     ("GET", "/metrics"),
@@ -11,6 +11,8 @@ const PASSED_ON: [(&str, &str); 9] = [
     ("POST", "/v1/completions"),
     ("POST", "/v1/messages"),
     ("POST", "/v1/messages/count_tokens"),
+    // Codex speaks only this one.
+    ("POST", "/v1/responses"),
     ("POST", "/v1/embeddings"),
 ];
 

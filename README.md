@@ -110,6 +110,24 @@ No chat text is sent until you switch a project on in the web app. Before that, 
 sends the computer's name and the list of projects with their chat counts and sizes, so that
 you can choose.
 
+## Use it from Codex
+
+The gateway passes on the Responses API. In `~/.codex/config.toml`:
+
+```toml
+model = "qwen4"
+model_provider = "sarissio"
+
+[model_providers.sarissio]
+name = "Sarissio"
+base_url = "http://SERVER:25601/v1"
+wire_api = "responses"
+```
+
+Tried with Codex 0.36.0. The engine accepts function tools only and refuses a request that
+carries another kind, so a newer Codex may need those tools switched off. The gateway does not
+yet trim or pin effort on this API.
+
 ## Search past chats from an agent
 
 `sarissio mcp` is an MCP server (stdio) with `search` and `read` over opencode's chats and
