@@ -80,15 +80,21 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
               </tr>
             ))}
             {published.map((m) => (
-              <tr key={`${m.repo}/${m.file}`}>
+              <tr key={`${m.repo}/${m.file}`} className="row-hover cursor-pointer" onClick={() => navigate(to("models", m.file))}>
                 <td className="py-3.5 pl-8 pr-4">
-                  <a href={`https://huggingface.co/${m.repo}`} target="_blank" rel="noreferrer" className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{m.repo}</a>
+                  <a href={to("models", m.file)} className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{m.repo}</a>
                   <div className="mono text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{m.file}</div>
                   <ModelTags model={m} />
                 </td>
                 <td className="py-3.5 px-4 mono text-[11.5px]" style={{ color: "var(--ink-sec)" }}>RAD</td>
                 <td className="py-3.5 px-4 mono text-[12px] text-right">{gigabytes(m.bytes)}</td>
-                <td className="py-3.5 pl-4 pr-8 text-right whitespace-nowrap"><Fetch model={m} catalog={catalog} /></td>
+                <td className="py-3.5 pl-4 pr-8 text-right whitespace-nowrap">
+                  <span className="inline-flex items-center gap-3 justify-end">
+                    {/* The button's click is its own: it does not also open the row. */}
+                    <span onClick={(e) => e.stopPropagation()}><Fetch model={m} catalog={catalog} /></span>
+                    <ChevronRight size={13} style={{ color: "var(--ink-mut)" }} />
+                  </span>
+                </td>
               </tr>
             ))}
             {!rows.length && !published.length && (

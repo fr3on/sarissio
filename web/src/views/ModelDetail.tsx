@@ -6,6 +6,7 @@ import { SERVED, snippet, type Snippet } from "@/lib/agents"
 import { k } from "@/lib/format"
 import { remote, type Status } from "@/lib/studio"
 import type { Ui } from "@/App"
+import { Fetch, useCatalog } from "./Catalog"
 import { gigabytes, modelName, vision } from "./Models"
 
 const TABS: [Snippet, string][] = [["opencode", "opencode"], ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["claude", "Claude Code"]]
@@ -23,6 +24,62 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
           <span className="mono text-right break-all">{value}</span>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** A published model that is not on the server yet: what it is, and the way to get it. */
+function Offered({ file, status, back }: { file: string; status: Status; back: ReactNode }) {
+  const catalog = useCatalog()
+  const m = catalog.models?.find((x) => x.file === file)
+  if (!m)
+    return (
+      <div className="px-8 pt-6">
+        {back}
+        <div className="text-[13px]" role="status">
+          {catalog.error || (!catalog.models ? "Asking Hugging Face…" : <>There is no model file called <span className="mono">{file}</span>, here or published.</>)}
+        </div>
+      </div>
+    )
+
+  const card = `https://huggingface.co/${m.repo}`
+  const free = status.disk?.free
+  return (
+    <div className="flex flex-col min-h-full" style={{ background: "var(--bg-canvas)" }}>
+      <div className="px-6 md:px-8 pt-6 pb-5 b-b">
+        {back}
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0 break-all">{m.repo}</h1>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ color: "var(--ink-sec)", background: "var(--bg-hover)" }}>Not downloaded</span>
+            </div>
+            <ModelTags model={m} />
+            <div className="mt-1.5 mono text-[11.5px] break-all" style={{ color: "var(--ink-mut)" }}>{m.file}</div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <a href={card} target="_blank" rel="noreferrer" className="btn">Model card</a>
+            <Fetch model={m} catalog={catalog} />
+          </div>
+        </div>
+        {catalog.error && <div className="mt-2 text-[12px]" style={{ color: "var(--warn)" }} role="status">{catalog.error}</div>}
+      </div>
+
+      <div className="px-6 md:px-8 py-6 max-w-[760px]">
+        <Title>Overview</Title>
+        <p className="text-[13.5px] mt-2 leading-relaxed" style={{ color: "var(--ink-sec)" }}>
+          Published under huggingface.co/sarissio in the engine's own format.
+          {m.vision ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
+          {" "}Its model card says how it was built and what has been tested.
+        </p>
+        <Facts rows={[
+          ["Converted from", m.base || "unknown"],
+          ["Modality", m.vision ? "Text + Vision" : "Text only"],
+          ["Download size", gigabytes(m.bytes)],
+          ["Free on disk", free === undefined ? "unknown" : gigabytes(free)],
+          ["Repository", <a href={card} target="_blank" rel="noreferrer">{m.repo}</a>],
+        ]} />
+      </div>
     </div>
   )
 }
@@ -47,7 +104,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
       <ChevronLeft size={13} />Back to Models
     </a>
   )
-  if (!m) return <div className="px-8 pt-6">{back}<div className="text-[13px]">There is no model file called <span className="mono">{file}</span> on the server.</div></div>
+  if (!m) return <Offered file={file} status={status} back={back} />
 
   const { gpu, engine, settings } = status
   const pool = engine?.kv_tokens_total ?? 0
