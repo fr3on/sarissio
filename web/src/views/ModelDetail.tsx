@@ -117,6 +117,8 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const [events, setEvents] = useState<string[] | null>(null)
   const m = status.models.find((x) => x.file === file)
   const loaded = m?.file === status.settings.model
+  const catalog = useCatalog()
+  const repo = catalog.models?.find((x) => x.file === file)?.repo
 
   // The engine's log names models by their served name, so only the loaded file has lines.
   useEffect(() => {
@@ -145,7 +147,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0">{modelName(m)}</h1>
+              <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0 break-all">{repo ?? modelName(m)}</h1>
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11.5px] font-medium"
                 style={loaded ? { color: "var(--ok)", background: "var(--ok-soft)" } : { color: "var(--ink-sec)", background: "var(--bg-hover)" }}>
                 {loaded && <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />}

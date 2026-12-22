@@ -17,7 +17,9 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
   const catalog = useCatalog()
   const found = (text: string, m: { base: string; vision: boolean; reasoning: boolean }) =>
     `${text} ${m.base} ${m.vision ? "vision" : ""} ${m.reasoning ? "reasoning" : ""}`.toLowerCase().includes(query.trim().toLowerCase())
-  const rows = status.models.filter((m) => found(`${m.file} local`, m))
+  // A file that is one of the published ones goes by its repository's name, as it did before download.
+  const repoOf = (file: string) => catalog.models?.find((m) => m.file === file)?.repo
+  const rows = status.models.filter((m) => found(`${repoOf(m.file) ?? ""} ${m.file} local`, m))
   // A published model that is already on the server is its local row.
   const offered = (catalog.models ?? []).filter((m) => !status.models.some((local) => local.file === m.file))
   const published = offered.filter((m) => found(`${m.repo} ${m.file}`, m))
@@ -57,7 +59,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
             {rows.map((m) => (
               <tr key={m.file} className="row-hover cursor-pointer" onClick={() => navigate(to("models", m.file))}>
                 <td className="py-3.5 pl-8 pr-4">
-                  <a href={to("models", m.file)} className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{modelName(m)}</a>
+                  <a href={to("models", m.file)} className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{repoOf(m.file) ?? modelName(m)}</a>
                   <div className="mono text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>served as {SERVED} · {m.file}</div>
                   <ModelTags model={m} local />
                 </td>
