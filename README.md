@@ -38,7 +38,7 @@ PRO R9700 (32 GB). Reports from other hardware are welcome.
 On the server:
 
 ```
-git clone https://github.com/sarissio/sarissio.git
+git clone https://github.com/fr3on/sarissio.git
 cd sarissio
 mkdir -p ~/.config/sarissio
 cp deploy/sarissio-engine.example.yaml ~/.config/sarissio/sarissio-engine.yaml
