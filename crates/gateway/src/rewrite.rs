@@ -83,6 +83,19 @@ fn estimate(value: &Json) -> usize {
     chars(value) * 2 / 7
 }
 
+/// How large a request is, for the live list, where it is passed on unchanged.
+pub fn measure(request: &Json) -> Report {
+    let messages = match request.get("messages").or_else(|| request.get("input")) {
+        Some(Json::Array(items)) => items.len(),
+        _ => 1,
+    };
+    Report {
+        messages,
+        estimate: estimate(request),
+        ..Report::default()
+    }
+}
+
 fn role(message: &Json) -> &str {
     message.get("role").and_then(Json::as_str).unwrap_or("")
 }

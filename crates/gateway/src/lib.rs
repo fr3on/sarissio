@@ -111,7 +111,16 @@ impl Gateway {
             return;
         }
         let start = Instant::now();
-        let id = report.as_ref().map(|r| lock(&self.stats).start(r));
+        // The other ways of asking for an answer are only listed while they run.
+        let other = (request.method == "POST")
+            .then(|| request.path.split('?').next().unwrap_or_default())
+            .filter(|path| matches!(*path, "/v1/messages" | "/v1/responses"))
+            .and_then(|_| std::str::from_utf8(&request.body).ok().and_then(Json::parse))
+            .map(|json| rewrite::measure(&json));
+        let id = report
+            .as_ref()
+            .or(other.as_ref())
+            .map(|r| lock(&self.stats).start(stats::agent(&request.headers), r));
         // Every request for an answer is kept in the history, whichever API it uses.
         let asked = (request.method == "POST").then(|| request.path.split('?').next().unwrap_or_default().to_owned());
         let outcome = http::forward(client, &self.config.upstream, &request, &|| {

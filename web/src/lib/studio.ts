@@ -13,7 +13,7 @@ export type Request = {
   total: number
   ok: boolean
 }
-export type Active = { seconds: number; messages: number; context: number; writing: boolean; removed?: number }
+export type Active = { agent?: string; seconds: number; messages: number; context: number; writing: boolean; removed?: number }
 export type Model = { file: string; bytes: number; note: string; from: string; vision: boolean; reasoning: boolean; task: string; base: string; path: string; modified: number }
 export type Status = {
   gpu: { used: number; total: number; busy: number; temp: number; watts: number } | null

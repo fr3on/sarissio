@@ -41,6 +41,7 @@ pub fn render(stats: &Mutex<Stats>, upstream: &str) -> String {
         .values()
         .map(|a| {
             object(vec![
+                ("agent", Json::String(a.agent.clone())),
                 ("seconds", number(a.since.elapsed().as_secs())),
                 ("messages", number(a.messages)),
                 ("context", number(a.context)),

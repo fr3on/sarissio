@@ -5,11 +5,45 @@ import { Inspector, Pill } from "@/components/Inspector"
 import { Totals } from "@/components/Totals"
 import { k, secs } from "@/lib/format"
 import { RANGES, reused, usePast, when } from "@/lib/past"
-import type { Status } from "@/lib/studio"
+import type { Active, Status } from "@/lib/studio"
 import type { Ui } from "@/App"
 
 const API: Record<string, string> = { "/v1/chat/completions": "chat", "/v1/messages": "messages", "/v1/responses": "responses", "/v1/completions": "completions", "/v1/embeddings": "embeddings" }
 const or = (v: number | null, show: (n: number) => string = String) => (v === null ? "—" : show(v))
+
+const shade = (r: Active) => (r.writing ? "var(--ink)" : "var(--idle)")
+
+/** One mark for each request the server can answer at once; dark is writing, light is reading. */
+function Slots({ seqs, active }: { seqs: number; active: Active[] }) {
+  return (
+    <div className="px-6 md:px-8 py-3 b-b shrink-0 flex gap-[3px]" role="img" aria-label={`${active.length} of ${seqs} slots in use`}>
+      {Array.from({ length: Math.max(seqs, active.length) }, (_, i) => (
+        <div key={i} className="h-[6px] flex-1 rounded-[2px]" style={{ background: active[i] ? shade(active[i]) : "var(--bg-hover)" }} />
+      ))}
+    </div>
+  )
+}
+
+/** A request being answered: who asked, how much of the context it holds, and for how long. */
+function Line({ n, r, limit, onClick }: { n: number; r: Active; limit: number; onClick: () => void }) {
+  return (
+    <button type="button" className="w-full text-left flex items-center gap-4 px-6 md:px-8 py-3 b-b row-hover cursor-pointer" onClick={onClick}>
+      <span className="mono text-[11.5px] w-5 shrink-0" style={{ color: "var(--ink-mut)" }}>{n}</span>
+      <span className="w-[190px] max-md:flex-1 min-w-0 shrink-0">
+        <span className="block truncate text-[13px] font-semibold">{r.agent ?? "agent"}</span>
+        <span className="block truncate mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{r.messages} messages{r.removed ? ` · ${r.removed} removed` : ""}</span>
+      </span>
+      <span className="flex-1 h-[4px] rounded-full overflow-hidden max-md:hidden" style={{ background: "var(--bg-hover)" }} title={`about ${k(r.context)} of ${k(limit)}`}>
+        <span className="block h-full" style={{ width: `${Math.min(100, (100 * r.context) / (limit || 1))}%`, background: shade(r) }} />
+      </span>
+      <span className="mono text-[11.5px] w-[44px] text-right shrink-0" style={{ color: "var(--ink-sec)" }}>{k(r.context)}</span>
+      <span className="flex items-center gap-1.5 w-[70px] text-[11.5px] shrink-0" style={{ color: "var(--ink-sec)" }}>
+        <span className="dot" style={{ width: 6, height: 6, background: shade(r) }} />{r.writing ? "Writing" : "Reading"}
+      </span>
+      <span className="mono text-[12.5px] font-semibold w-[44px] text-right shrink-0">{r.seconds}s</span>
+    </button>
+  )
+}
 
 export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "live" | "finished" }) {
   const [filter, setFilter] = useState("all")
@@ -29,8 +63,6 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
 
   const used = e?.kv_tokens_used ?? 0
   const total = e?.kv_tokens_total || 1
-  const asked = active.reduce((sum, r) => sum + r.context, 0)
-  const scale = asked > used && asked ? used / asked : 1
   const go = (next: "live" | "finished") => (setFilter("all"), setPicked(null), navigate(next === "live" ? "/requests" : "/requests/finished"))
 
   return (
@@ -40,25 +72,15 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
           <h1 className="text-[20px] font-semibold tracking-[-0.025em] m-0">Requests</h1>
           <div className="mono text-[11.5px] mt-1 flex items-center gap-2 flex-wrap" style={{ color: "var(--ink-mut)" }}>
             <span className="inline-flex items-center gap-1.5" style={{ color: active.length ? "var(--ok)" : "var(--ink-mut)" }}>
-              <span className="dot" style={{ width: 6, height: 6, background: active.length ? "var(--ok)" : "var(--idle)" }} />{e?.running ?? 0} / {status.settings.seqs} slots
+              <span className="dot" style={{ width: 6, height: 6, background: active.length ? "var(--ok)" : "var(--idle)" }} />{e?.running ?? 0} / {status.settings.seqs} agents
             </span>
-            {e && <span>· {k(used)} / {k(total)} ctx{e.running ? ` · ${Math.round(e.decode_tps)} tok/s` : ""}</span>}
+            {e && <span>· {k(used)} / {k(total)} ctx{e.running ? ` · ${Math.round(e.decode_tps)} tok/s` : ""} · {Math.round(100 * e.prefix_hit_rate)}% cache hit</span>}
           </div>
         </div>
         <a href="/logs" className="btn btn-sm h-[30px]">View logs</a>
       </div>
 
-      {tab === "live" && active.length > 0 && (
-        <div className="px-6 md:px-8 py-3 b-b shrink-0 flex flex-col gap-2">
-          <div className="h-[10px] w-full rounded-[4px] overflow-hidden flex gap-[1px]" style={{ background: "var(--bg-hover)" }} role="img" aria-label="Context pool in use">
-            {active.map((r, i) => <div key={i} title={`about ${k(r.context)}`} style={{ width: `${(100 * r.context * scale) / total}%`, background: r.writing ? "var(--accent)" : "var(--warn)" }} />)}
-          </div>
-          <div className="flex items-center justify-between gap-3 flex-wrap mono text-[11px]" style={{ color: "var(--ink-mut)" }}>
-            <span>{writing} writing · {active.length - writing} reading · {k(Math.max(0, total - used))} free</span>
-            <span>{e && <span style={{ color: "var(--ok)" }}>{Math.round(100 * e.prefix_hit_rate)}% cache hit · </span>}{k(used)} / {k(total)}</span>
-          </div>
-        </div>
-      )}
+      {tab === "live" && <Slots seqs={status.settings.seqs} active={active} />}
 
       <div className="px-6 md:px-8 py-2.5 b-b flex items-center justify-between gap-3 flex-wrap shrink-0" style={{ background: "var(--bg-subtle)" }}>
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -66,8 +88,8 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
           {tab === "live" ? (
             <>
               <Pill on={filter === "all"} label="All" count={active.length} onClick={() => setFilter("all")} />
-              <Pill on={filter === "writing"} label="Writing" count={writing} dot="var(--accent)" onClick={() => setFilter("writing")} />
-              <Pill on={filter === "reading"} label="Reading" count={active.length - writing} dot="var(--warn)" onClick={() => setFilter("reading")} />
+              <Pill on={filter === "writing"} label="Writing" count={writing} dot="var(--ink)" onClick={() => setFilter("writing")} />
+              <Pill on={filter === "reading"} label="Reading" count={active.length - writing} dot="var(--idle)" onClick={() => setFilter("reading")} />
             </>
           ) : (
             <>
@@ -89,18 +111,9 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
       {tab === "live" ? (
         <div className="flex-1 overflow-auto">
           {ui.blocked ?? (!live.length ? <Empty title="Idle">Listening on <span className="mono">http://{status.address}/v1</span>.</Empty> : (
-            <Table head={[["Slot"], ["Phase"], ["Messages", true], ["Context (est.)", true], ["Removed", true], ["Elapsed", true]]}>
-              {live.map((r, i) => (
-                <tr key={i} className="row-hover" onClick={() => ui.inspect(`Request ${i + 1}`, r)}>
-                  <td className={`${td} mono text-[11.5px]`} style={{ color: "var(--ink-mut)" }}>{String(i + 1).padStart(2, "0")}</td>
-                  <td className={td} style={{ color: r.writing ? "var(--accent)" : "var(--warn)" }}>{r.writing ? "writing" : "reading"}</td>
-                  <td className={num}>{r.messages}</td>
-                  <td className={num}>~{k(r.context)}</td>
-                  <td className={num}>{r.removed ?? "—"}</td>
-                  <td className={num}>{r.seconds}s</td>
-                </tr>
-              ))}
-            </Table>
+            <div>
+              {live.map((r, i) => <Line key={i} n={active.indexOf(r) + 1} r={r} limit={status.settings.context} onClick={() => ui.inspect(`Request ${active.indexOf(r) + 1}`, r)} />)}
+            </div>
           ))}
         </div>
       ) : (

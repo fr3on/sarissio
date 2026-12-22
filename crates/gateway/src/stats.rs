@@ -19,6 +19,7 @@ pub struct Chat {
 
 /// A request being answered now.
 pub(crate) struct Active {
+    pub(crate) agent: String,
     pub(crate) since: Instant,
     pub(crate) removed: usize,
     pub(crate) messages: usize,
@@ -36,9 +37,10 @@ pub struct Stats {
 
 impl Stats {
     /// Note a request as in progress; returns the number to `finish` it with.
-    pub fn start(&mut self, report: &Report) -> u64 {
+    pub fn start(&mut self, agent: String, report: &Report) -> u64 {
         self.started += 1;
         let active = Active {
+            agent,
             since: Instant::now(),
             removed: report.thoughts_dropped + report.repeats_dropped,
             messages: report.messages,
@@ -73,6 +75,34 @@ impl Stats {
     }
 }
 
+/// The program that asked, as its `User-Agent` names it.
+pub fn agent(headers: &[String]) -> String {
+    let value = headers.iter().find_map(|h| {
+        let (name, value) = h.split_once(':')?;
+        name.eq_ignore_ascii_case("user-agent").then(|| value.trim())
+    });
+    let value = value.unwrap_or_default();
+    let low = value.to_ascii_lowercase();
+    let known = [
+        ("opencode", "opencode"),
+        ("codex", "Codex"),
+        ("claude-cli", "Claude Code"),
+    ];
+    if let Some((_, name)) = known.iter().find(|(mark, _)| low.contains(mark)) {
+        return (*name).to_owned();
+    }
+    let first: String = value
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || "._-".contains(*c))
+        .take(24)
+        .collect();
+    if first.is_empty() {
+        "agent".to_owned()
+    } else {
+        first
+    }
+}
+
 /// A finished request, as the history keeps it.
 pub fn entry(
     path: &str,
@@ -98,4 +128,22 @@ pub fn entry(
         fields.push(("repeats", number(r.repeats_dropped.to_string())));
     }
     fields
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agent;
+
+    #[test]
+    fn the_agent_is_named_from_its_user_agent() {
+        for (header, name) in [
+            ("User-Agent: opencode/1.2.3 ai-sdk/openai-compatible", "opencode"),
+            ("user-agent: codex_exec/0.36.0 (Mac OS)", "Codex"),
+            ("User-Agent: claude-cli/2.0 (external, cli)", "Claude Code"),
+            ("User-Agent: curl/8.7.1", "curl"),
+            ("Host: x", "agent"),
+        ] {
+            assert_eq!(agent(&[header.to_owned()]), name);
+        }
+    }
 }
