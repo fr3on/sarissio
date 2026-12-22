@@ -34,6 +34,7 @@ pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
         "list" => published(paths),
         "download" => download(paths, text(args, "repo"), text(args, "file")),
+        "card" => readme(text(args, "repo")),
         "state" => state(paths),
         "cancel" => cancel(paths),
         _ => Err("unknown action".into()),
@@ -68,6 +69,23 @@ fn items(value: &Json) -> &[Json] {
         Json::Array(items) => items,
         _ => &[],
     }
+}
+
+/// A model's card as written, for the app to show. Only our own repositories, and only so much.
+fn readme(repo: &str) -> Result<Json> {
+    if !ours(repo) {
+        return Err(format!("Only models under {AUTHOR} can be shown."));
+    }
+    let done = Command::new("curl")
+        .args(["-sfL", "--max-time", "15", "--max-filesize", "200000"])
+        .arg(format!("{HUB}/{repo}/raw/main/README.md"))
+        .output()
+        .map_err(|e| format!("curl: {e}"))?;
+    if !done.status.success() {
+        return Err("The model card could not be read.".into());
+    }
+    let card = String::from_utf8_lossy(&done.stdout);
+    Ok(obj([("readme", s(card.as_ref()))]))
 }
 
 struct File {

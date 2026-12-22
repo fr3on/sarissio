@@ -51,7 +51,7 @@ export function useCatalog() {
 }
 
 /** Where a model that is not on the server yet stands, and what can be done about it. */
-export function Fetch({ model, catalog }: { model: Published; catalog: ReturnType<typeof useCatalog> }) {
+export function Fetch({ model, catalog, primary }: { model: Published; catalog: ReturnType<typeof useCatalog>; primary?: boolean }) {
   const { download, running, start, cancel } = catalog
   const mine = download.file === model.file
   const done = mine && model.bytes ? Math.min(100, Math.round((100 * (download.got ?? 0)) / model.bytes)) : 0
@@ -63,7 +63,7 @@ export function Fetch({ model, catalog }: { model: Published; catalog: ReturnTyp
         </>
       : <>
           {mine && download.state === "failed" && <span className="text-[12px]" style={{ color: "var(--err)" }}>Download failed</span>}
-          <button className="btn btn-sm" disabled={running} onClick={() => start(model)}>{!mine || download.state === "ok" ? "Download" : download.state === "failed" ? "Retry" : "Resume"}</button>
+          <button className={primary ? "btn btn-primary" : "btn btn-sm"} disabled={running} onClick={() => start(model)}>{!mine || download.state === "ok" ? "Download" : download.state === "failed" ? "Retry" : "Resume"}</button>
         </>}
     </span>
   )

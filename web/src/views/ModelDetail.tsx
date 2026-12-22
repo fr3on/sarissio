@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { Seg } from "@/components/bits"
+import { Markdown, frontMatter } from "@/components/Markdown"
 import { ModelTags } from "@/components/ModelTags"
 import { SERVED, snippet, type Snippet } from "@/lib/agents"
 import { k } from "@/lib/format"
@@ -28,10 +29,18 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   )
 }
 
-/** A published model that is not on the server yet: what it is, and the way to get it. */
+/** A published model that is not on the server yet: what it is, its card, and the way to get it. */
 function Offered({ file, status, back }: { file: string; status: Status; back: ReactNode }) {
   const catalog = useCatalog()
   const m = catalog.models?.find((x) => x.file === file)
+  const [card, setCard] = useState<{ readme?: string; error?: string }>({})
+  const repo = m?.repo
+
+  useEffect(() => {
+    setCard({})
+    if (repo) remote<{ readme: string }>("hub", { do: "card", repo }).then(setCard)
+  }, [repo])
+
   if (!m)
     return (
       <div className="px-8 pt-6">
@@ -42,43 +51,62 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
       </div>
     )
 
-  const card = `https://huggingface.co/${m.repo}`
+  const url = `https://huggingface.co/${m.repo}`
+  const [owner, name] = m.repo.split("/")
+  const { fields, body } = frontMatter(card.readme ?? "")
   const free = status.disk?.free
+  const facts: [string, ReactNode][] = [
+    ["Download", gigabytes(m.bytes)],
+    ["Model context", fields.context ?? "not stated"],
+    ["Modality", m.vision ? "Text + Vision" : "Text only"],
+    ["Licence", fields.license ?? "see the card"],
+  ]
   return (
     <div className="flex flex-col min-h-full" style={{ background: "var(--bg-canvas)" }}>
-      <div className="px-6 md:px-8 pt-6 pb-5 b-b">
+      <div className="px-6 md:px-8 pt-6 pb-6 b-b">
         {back}
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
+            <div className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{owner}</div>
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0 break-all">{m.repo}</h1>
+              <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0 break-all">{name}</h1>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ color: "var(--ink-sec)", background: "var(--bg-hover)" }}>Not downloaded</span>
             </div>
+            {fields.summary && <p className="text-[13.5px] mt-1.5 mb-0 max-w-[72ch]" style={{ color: "var(--ink-sec)" }}>{fields.summary}</p>}
             <ModelTags model={m} />
-            <div className="mt-1.5 mono text-[11.5px] break-all" style={{ color: "var(--ink-mut)" }}>{m.file}</div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <a href={card} target="_blank" rel="noreferrer" className="btn">Model card</a>
-            <Fetch model={m} catalog={catalog} />
+            <a href={url} target="_blank" rel="noreferrer" className="btn">Open on Hugging Face</a>
+            <Fetch model={m} catalog={catalog} primary />
           </div>
         </div>
         {catalog.error && <div className="mt-2 text-[12px]" style={{ color: "var(--warn)" }} role="status">{catalog.error}</div>}
+        <div className="grid grid-cols-2 sm:grid-cols-4 mt-5 pt-5 b-t gap-y-4 gap-x-6">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{label}</div>
+              <div className="mono text-[15px] font-semibold mt-0.5">{value}</div>
+            </div>
+          ))}
+        </div>
       </div>
 
-      <div className="px-6 md:px-8 py-6 max-w-[760px]">
-        <Title>Overview</Title>
-        <p className="text-[13.5px] mt-2 leading-relaxed" style={{ color: "var(--ink-sec)" }}>
-          Published under huggingface.co/sarissio in the engine's own format.
-          {m.vision ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
-          {" "}Its model card says how it was built and what has been tested.
-        </p>
-        <Facts rows={[
-          ["Converted from", m.base || "unknown"],
-          ["Modality", m.vision ? "Text + Vision" : "Text only"],
-          ["Download size", gigabytes(m.bytes)],
-          ["Free on disk", free === undefined ? "unknown" : gigabytes(free)],
-          ["Repository", <a href={card} target="_blank" rel="noreferrer">{m.repo}</a>],
-        ]} />
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
+        <section className="xl:col-span-8 min-w-0 b-r px-6 md:px-8 py-6" aria-label="Model card">
+          {card.readme ? <Markdown text={body} /> : (
+            <div className="text-[12.5px]" style={{ color: "var(--ink-mut)" }} role="status">{card.error ?? "Reading the model card…"}</div>
+          )}
+        </section>
+        <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7" style={{ background: "var(--bg-subtle)" }}>
+          <div>
+            <Title>File</Title>
+            <Facts rows={[["Name", m.file], ["Size", gigabytes(m.bytes)], ["Free on disk", free === undefined ? "unknown" : gigabytes(free)]]} />
+          </div>
+          <div>
+            <Title>Source</Title>
+            <Facts rows={[["Converted from", m.base || "unknown"], ["Repository", <a href={url} target="_blank" rel="noreferrer">{m.repo}</a>]]} />
+          </div>
+        </aside>
       </div>
     </div>
   )
