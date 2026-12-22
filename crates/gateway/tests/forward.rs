@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use sarissio_gateway::config::Config;
-use sarissio_gateway::Proxy;
+use sarissio_gateway::Gateway;
 
 fn start_proxy(upstream: String) -> std::net::SocketAddr {
     start(Config::new(upstream))
@@ -15,7 +15,7 @@ fn start_proxy(upstream: String) -> std::net::SocketAddr {
 fn start(config: Config) -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let proxy = Proxy::new(config);
+    let proxy = Gateway::new(config);
     thread::spawn(move || proxy.serve(listener));
     address
 }

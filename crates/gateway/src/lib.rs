@@ -1,26 +1,35 @@
-//! A small proxy between a coding agent and an OpenAI-compatible server.
+//! A small gateway between coding agents and an OpenAI-compatible model server.
+//!
+//! `server` accepts, `routes` decides what a request may do, `rewrite` changes chat
+//! requests, `http` passes them on, and `views` shows what has happened.
 
 pub mod auth;
 pub mod config;
+pub mod engine;
 pub mod engine_log;
 pub mod http;
 pub mod rewrite;
-pub mod status;
+pub mod routes;
+mod sampler;
+mod server;
+pub mod stats;
+mod views;
 
 use std::io;
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::net::TcpStream;
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use config::Config;
 use sarissio_common::history;
 use sarissio_common::json::Json;
-use rewrite::{Report, Rewriter};
-use status::Stats;
 
-pub struct Proxy {
+use config::Config;
+use rewrite::{Report, Rewriter};
+use routes::Route;
+use stats::Stats;
+
+pub struct Gateway {
     config: Config,
     rewriter: Mutex<Rewriter>,
     stats: Mutex<Stats>,
@@ -32,30 +41,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Counts a connection for as long as it lives.
-struct Slot(Arc<Proxy>);
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        self.0.active.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// What may be asked of the model server. Its admin routes (reload, adapters,
-/// fleet control) share the port and must not be reachable from the network.
-const PASSED_ON: [(&str, &str); 9] = [
-    ("GET", "/health"),
-    ("GET", "/v1/models"),
-    ("GET", "/metrics"),
-    ("POST", "/v1/chat/completions"),
-    ("POST", "/v1/chat/completions/input_tokens"),
-    ("POST", "/v1/completions"),
-    ("POST", "/v1/messages"),
-    ("POST", "/v1/messages/count_tokens"),
-    ("POST", "/v1/embeddings"),
-];
-
-impl Proxy {
+impl Gateway {
     pub fn new(config: Config) -> Arc<Self> {
         Arc::new(Self {
             config,
@@ -63,40 +49,6 @@ impl Proxy {
             stats: Mutex::default(),
             active: AtomicUsize::new(0),
         })
-    }
-
-    /// Accept connections forever, one thread each.
-    pub fn serve(self: Arc<Self>, listener: TcpListener) {
-        if let Some(folder) = self.config.history.clone() {
-            history::add(
-                &folder,
-                "events",
-                vec![("what", Json::String("gateway started".into()))],
-            );
-            let upstream = self.config.upstream.clone();
-            thread::spawn(move || status::sample(&folder, &upstream));
-        }
-        for client in listener.incoming() {
-            let client = match client {
-                Ok(client) => client,
-                Err(e) => {
-                    // Usually out of file handles; do not spin on it.
-                    eprintln!("accept: {e}");
-                    thread::sleep(Duration::from_millis(200));
-                    continue;
-                }
-            };
-            let full = self.active.fetch_add(1, Ordering::SeqCst) >= self.config.limits.connections;
-            let slot = Slot(Arc::clone(&self));
-            if full {
-                http::respond_error(&client, "503 Service Unavailable", "too many requests");
-                http::linger(&client);
-                continue;
-            }
-            if let Err(e) = thread::Builder::new().spawn(move || slot.0.handle(&client)) {
-                eprintln!("cannot start a thread: {e}");
-            }
-        }
     }
 
     fn handle(&self, client: &TcpStream) {
@@ -111,8 +63,7 @@ impl Proxy {
         };
         // The password is checked before the body is read.
         if let Some(key) = &self.config.key {
-            // Health stays open so that scripts can tell the server is up.
-            if head.path != "/health" && !auth::allowed(&head.headers, key) {
+            if !Route::open(&head.path) && !auth::allowed(&head.headers, key) {
                 http::respond(
                     client,
                     "401 Unauthorized",
@@ -129,25 +80,26 @@ impl Proxy {
         if self.config.key.is_some() {
             request.headers.retain(|h| !auth::is_authorization(h));
         }
-        if request.method == "GET" && request.path == "/status" {
-            let page = status::page(&self.stats, &self.config.upstream);
-            let html = "Content-Type: text/html; charset=utf-8\r\n";
-            return http::respond(client, "200 OK", html, &page);
-        }
-        if request.method == "GET" && request.path == "/status.json" {
-            let body = status::json(&self.stats, &self.config.upstream);
-            return http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
-        }
-        // Clients add queries (Claude Code asks for ?beta=true); the path decides.
-        let route = request.path.split('?').next().unwrap_or_default();
-        if !PASSED_ON.contains(&(request.method.as_str(), route)) {
-            if PASSED_ON.iter().any(|(_, known)| *known == route) {
-                let hint = "this address is for agents: a browser visit cannot use it (wrong request method)";
-                return http::respond_error(client, "405 Method Not Allowed", hint);
+        let upstream = &self.config.upstream;
+        let html = "Content-Type: text/html; charset=utf-8\r\n";
+        match Route::of(&request.method, &request.path, &request.headers) {
+            Route::HealthPage => {
+                let (up, page) = views::health::render(upstream);
+                let status = if up { "200 OK" } else { "503 Service Unavailable" };
+                http::respond(client, status, html, &page);
             }
-            return http::respond_error(client, "404 Not Found", "not offered here");
+            Route::StatusPage => http::respond(client, "200 OK", html, &views::status::render(&self.stats, upstream)),
+            Route::StatusJson => {
+                let body = views::json::render(&self.stats, upstream);
+                http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
+            }
+            Route::Engine => self.pass_on(client, request),
+            Route::WrongMethod => {
+                let hint = "this address is for agents: a browser visit cannot use it (wrong request method)";
+                http::respond_error(client, "405 Method Not Allowed", hint);
+            }
+            Route::Unknown => http::respond_error(client, "404 Not Found", "not offered here"),
         }
-        self.pass_on(client, request);
     }
 
     fn pass_on(&self, client: &TcpStream, mut request: http::Request) {
@@ -180,7 +132,7 @@ impl Proxy {
         let ok = outcome.error.is_none() && outcome.status.is_some_and(|s| s < 400);
         if let (Some(folder), Some(path)) = (&self.config.history, asked) {
             if !path.ends_with("tokens") {
-                let entry = status::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
+                let entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
                 history::add(folder, "requests", entry);
             }
         }

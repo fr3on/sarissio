@@ -5,7 +5,6 @@ use std::process::Command;
 
 use sarissio_common::sqlite::{Db, Value};
 
-
 /// A finished request.
 #[derive(Debug, PartialEq)]
 pub struct Done {

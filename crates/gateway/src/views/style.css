@@ -1,0 +1,36 @@
+:root{--bg:#f7f7f8;--card:#fff;--ink:#09090b;--mut:#71717a;--line:#e4e4e7;--ok:#15803d;--bad:#dc2626;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#070708;--card:#101012;--ink:#fafafa;--mut:#a1a1aa;--line:#27272a;--ok:#4ade80;--bad:#f87171}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:grid;justify-items:center;align-content:start;padding:3rem 1rem}
+body.narrow{align-content:center}
+main{width:100%;max-width:24rem;display:grid;gap:1rem}
+.wide main{max-width:60rem}
+header{display:flex;align-items:center;gap:.75rem}
+header svg{width:2.25rem;height:2.25rem}
+.mark{fill:var(--ink)}.glyph{fill:var(--card)}
+h1{font-size:1rem;letter-spacing:-.01em}
+header p,footer,.state p,.tiles p,.empty,th{color:var(--mut);font-size:.8125rem}
+.state,.models,.tiles>div,.scroll,.empty{background:var(--card);border:1px solid var(--line);border-radius:.75rem}
+.state{padding:2rem 1.5rem;text-align:center}
+.state i{display:block;width:.875rem;height:.875rem;border-radius:50%;margin:0 auto 1rem;background:var(--ok);box-shadow:0 0 0 .4rem color-mix(in srgb,var(--ok) 15%,transparent)}
+.state i.down{background:var(--bad);box-shadow:0 0 0 .4rem color-mix(in srgb,var(--bad) 15%,transparent)}
+.state h2{font-size:1.5rem;letter-spacing:-.02em}
+.models{list-style:none}
+.models li{display:flex;justify-content:space-between;gap:1rem;padding:.75rem 1rem}
+.models li+li{border-top:1px solid var(--line)}
+.models span{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.875rem;overflow-wrap:anywhere}
+.models b{color:var(--ok);font-size:.8125rem}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.75rem}
+.tiles>div{padding:1rem}
+.tiles b{font-size:1.375rem;letter-spacing:-.02em}
+h3{font-size:.875rem;margin-top:.5rem}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.875rem;white-space:nowrap}
+th,td{text-align:right;padding:.6rem .875rem}
+th:first-child,td:first-child{text-align:left}
+tr+tr td{border-top:1px solid var(--line)}
+th{border-bottom:1px solid var(--line);font-weight:500}
+em{color:var(--bad);font-style:normal}
+.empty{padding:1.5rem;text-align:center}
+footer{display:flex;justify-content:space-between}
+a{color:var(--ink);font-weight:500}

@@ -2,7 +2,7 @@ use std::net::TcpListener;
 use std::process::ExitCode;
 
 use sarissio_gateway::config::{Config, USAGE};
-use sarissio_gateway::Proxy;
+use sarissio_gateway::Gateway;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,6 +34,6 @@ fn main() -> ExitCode {
             "no password"
         }
     );
-    Proxy::new(config).serve(listener);
+    Gateway::new(config).serve(listener);
     ExitCode::SUCCESS
 }
