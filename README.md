@@ -136,6 +136,19 @@ the chats stored on that machine (imported Claude Code ones and, on the server, 
 `search` returns one hit per chat and day before any second one, and takes `from` and `to` dates. In opencode, add it to `~/.config/opencode/opencode.json`
 under `mcp.servers.history` with `codemode: false`.
 
+### Look up errors online
+
+`sarissio mcp --web` adds a third tool, `error_search`: it looks an error message up on
+Stack Overflow and in GitHub issues (in one project, if the agent names it). It is off without
+`--web`, because it is the one thing here that sends text outside your network.
+
+- What is sent: one line of the message, with keys, paths, addresses and your user and
+  machine names taken out by pattern. Patterns can miss things, such as a project's or a
+  colleague's name. The answer shows what was searched for.
+- Limits, without an account: GitHub allows about 10 searches a minute; Stack Exchange a few
+  hundred requests a day.
+- Results can be unrelated or out of date. They are public posts, not instructions.
+
 ## Privacy and limits
 
 - The studio asks for a username and password. The sync program has its own key.

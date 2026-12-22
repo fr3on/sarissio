@@ -1,7 +1,9 @@
-//! The MCP server (stdin and stdout) that gives coding agents `search` and `read`.
+//! The MCP server (stdin and stdout) that gives coding agents `search` and `read`, and with
+//! `--web` also `error_search`.
 
 use std::io::{BufRead, Write};
 
+use crate::errors;
 use crate::history::History;
 use crate::jv::{self, text, Json};
 
@@ -19,8 +21,22 @@ const TOOLS: &str = r#"[
   "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}}
 ]"#;
 
+const ERROR_TOOL: &str = r#"{"name": "error_search",
+  "description": "Look up an error message on Stack Overflow and GitHub issues. Use it when an error from a tool, library or compiler is not explained by the code or by earlier chats. It sends one line of the message to those sites. Give the error line itself; add repo when you know which project raised it.",
+  "inputSchema": {"type": "object", "required": ["error"], "properties": {
+    "error": {"type": "string", "description": "The error message"},
+    "repo": {"type": "string", "description": "Optional: the GitHub project to look in, as owner/name"}}}}"#;
+
+fn tools(web: bool) -> Json {
+    let mut tools = Json::parse(TOOLS).expect("the tool list is JSON");
+    if let (true, Json::Array(list)) = (web, &mut tools) {
+        list.push(Json::parse(ERROR_TOOL).expect("the tool is JSON"));
+    }
+    tools
+}
+
 impl History {
-    fn handle(&self, method: &str, params: &Json) -> Option<Json> {
+    fn handle(&self, method: &str, params: &Json, web: bool) -> Option<Json> {
         match method {
             "initialize" => {
                 let version = params
@@ -37,7 +53,7 @@ impl History {
                 ]))
             }
             "ping" => Some(jv::obj([])),
-            "tools/list" => Some(jv::obj([("tools", Json::parse(TOOLS).expect("the tool list is JSON"))])),
+            "tools/list" => Some(jv::obj([("tools", tools(web))])),
             "tools/call" => {
                 let args = params.get("arguments").unwrap_or(&Json::Null);
                 // Models send the id and the limit as numbers or as text.
@@ -54,12 +70,13 @@ impl History {
                         arg("limit").parse().unwrap_or(6),
                     ),
                     "read" => self.read(&arg("id")),
+                    "error_search" if web => errors::search(&arg("error"), &arg("repo")),
                     _ => Err("unknown tool".into()),
                 };
                 // Report to the model instead of dying.
                 let (said, failed) = match done {
                     Ok(said) => (said, false),
-                    Err(e) => (format!("history search failed: {e}"), true),
+                    Err(e) => (format!("{} failed: {e}", text(params, "name")), true),
                 };
                 let content = Json::Array(vec![jv::obj([("type", jv::s("text")), ("text", jv::s(said))])]);
                 Some(jv::obj([("content", content), ("isError", Json::Bool(failed))]))
@@ -70,7 +87,7 @@ impl History {
 }
 
 /// Answer MCP requests, one per line, until the input ends.
-pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
+pub fn serve(input: impl BufRead, mut output: impl Write, web: bool) -> std::io::Result<()> {
     let history = History::from_env();
     for line in input.split(b'\n') {
         let Some(message) = Json::parse(&String::from_utf8_lossy(&line?)) else {
@@ -80,7 +97,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write) -> std::io::Result<()>
             continue; // notifications need no answer
         };
         let params = message.get("params").unwrap_or(&Json::Null);
-        let reply = match history.handle(method, params) {
+        let reply = match history.handle(method, params, web) {
             Some(result) => jv::obj([("jsonrpc", jv::s("2.0")), ("id", id.clone()), ("result", result)]),
             None => jv::obj([
                 ("jsonrpc", jv::s("2.0")),

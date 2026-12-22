@@ -2,6 +2,7 @@
 pub mod app;
 pub mod auth;
 pub mod claude;
+pub mod errors;
 pub mod history;
 pub mod mcp;
 pub mod redact;

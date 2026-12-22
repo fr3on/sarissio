@@ -4,7 +4,8 @@ const USAGE: &str = "usage: sarissio app [--ssh user@server] [--ssh-key file] [-
        sarissio serve --listen address:port [--name host:port]    the web app, on the server
        sarissio sync --server http://address:port [--new-key] [--once]  send chats to it
        sarissio reset-account   forgotten password: run on the machine with the app
-       sarissio mcp      the history search tool, over stdin and stdout";
+       sarissio mcp [--web]   history search for agents over stdin and stdout; with --web also
+                              error search on Stack Overflow and GitHub";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -14,8 +15,9 @@ fn main() {
         Some("sync") => sarissio::sync::run(&args[1..]),
         Some("sync-admin") => sarissio::app::sync_admin(&args[1..]),
         Some("reset-account") => sarissio::app::reset_account(),
-        Some("mcp") => {
-            sarissio::mcp::serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
+        Some("mcp") if args[1..].iter().all(|a| a == "--web") => {
+            let web = args.len() > 1;
+            sarissio::mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), web).map_err(|e| e.to_string())
         }
         _ => Err(USAGE.to_owned()),
     };
