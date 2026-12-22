@@ -6,7 +6,7 @@ use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, s};
 
 use crate::engine::models;
-use crate::keys::{key_file, make_key};
+use crate::keys::{key_file, key_in_use, make_key};
 use crate::paths::Paths;
 use crate::system::{put, read};
 use crate::Result;
@@ -201,12 +201,28 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
             None => text = format!("{}\nscheduler:\n{line}", text.trim_end_matches('\n')),
         }
     }
+    let mut values = environment(paths)?;
+    // Options added to the gateway by hand stay; only the two the app sets are replaced.
+    let mut others = values
+        .iter()
+        .find(|f| f.0 == "GATEWAY_EXTRA")
+        .map_or("", |f| &f.1)
+        .split_whitespace();
     let mut extra = format!("--timeout {}", value.timeout);
     if value.auth {
-        make_key(paths)?;
-        extra += &format!(" --key-file {}", key_file(paths).display());
+        let key = key_in_use(paths);
+        if key == key_file(paths) {
+            make_key(paths)?;
+        }
+        extra += &format!(" --key-file {}", key.display());
     }
-    let mut values = environment(paths)?;
+    while let Some(word) = others.next() {
+        if word == "--timeout" || word == "--key-file" {
+            others.next();
+        } else {
+            extra += &format!(" {word}");
+        }
+    }
     for (key, new) in [
         ("LISTEN", value.listen.clone()),
         ("CONTEXT", value.context.to_string()),

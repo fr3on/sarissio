@@ -6,7 +6,7 @@ use std::time::Duration;
 use sarissio_common::json::Json;
 
 use crate::client::{fetch, fetch_as};
-use crate::keys::key_file;
+use crate::keys::key_in_use;
 use crate::paths::Paths;
 use crate::settings::Settings;
 
@@ -48,7 +48,7 @@ pub fn models(paths: &Paths) -> Vec<(String, u64)> {
 
 pub fn gateway_status(paths: &Paths, value: &Settings) -> Option<Json> {
     let key = if value.auth {
-        fs::read_to_string(key_file(paths)).unwrap_or_default()
+        fs::read_to_string(key_in_use(paths)).unwrap_or_default()
     } else {
         String::new()
     };

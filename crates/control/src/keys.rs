@@ -9,12 +9,21 @@ use sarissio_common::json::Json;
 use sarissio_common::jv::{obj, s};
 
 use crate::paths::Paths;
-use crate::settings::settings;
+use crate::settings::{environment, settings};
 use crate::system::read;
 use crate::Result;
 
 pub fn key_file(paths: &Paths) -> PathBuf {
     paths.env.with_file_name("api-key")
+}
+
+/// The key file the gateway is told to read: the one named in its settings, which may be
+/// the user's own, or ours.
+pub fn key_in_use(paths: &Paths) -> PathBuf {
+    let env = environment(paths).unwrap_or_default();
+    let extra = env.iter().find(|f| f.0 == "GATEWAY_EXTRA").map_or("", |f| &f.1);
+    let mut words = extra.split_whitespace().skip_while(|w| *w != "--key-file").skip(1);
+    words.next().map_or_else(|| key_file(paths), PathBuf::from)
 }
 
 /// The API key, made the first time it is needed; only this user can read it.
@@ -42,5 +51,5 @@ pub fn key(paths: &Paths) -> Result<Json> {
     if !settings(paths)?.auth {
         return Err("The API key is off.".into());
     }
-    Ok(obj([("key", s(read(&key_file(paths))?.trim()))]))
+    Ok(obj([("key", s(read(&key_in_use(paths))?.trim()))]))
 }

@@ -171,6 +171,44 @@ fn settings_are_checked_applied_and_restored() {
 }
 
 #[test]
+fn what_was_added_to_the_gateway_by_hand_is_kept() {
+    let home = env::temp_dir().join(format!("studio-extra-{}", std::process::id()));
+    for folder in ["bin", ".local/share/sarissio/engine", ".config/sarissio"] {
+        fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    let systemctl = home.join("bin/systemctl");
+    fs::write(&systemctl, "#!/bin/sh\necho ActiveState=active\n").unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let yaml = home.join(".config/sarissio/sarissio-engine.yaml");
+    let env_file = home.join(".config/sarissio/sarissio-gateway.env");
+    let own = home.join("my-key");
+    fs::write(&own, "my-own-key\n").unwrap();
+    fs::write(
+        &yaml,
+        "server:\n  model: /x/a.rad\n  max-num-seqs: 8\n  max-model-len: 262144\n  gpu-headroom-mib: 384\n",
+    )
+    .unwrap();
+    let extra = format!("--key-file {} --model-name mine", own.display());
+    fs::write(&env_file, format!("LISTEN=127.0.0.1:1\nGATEWAY_EXTRA={extra}\n")).unwrap();
+    fs::write(home.join(".local/share/sarissio/engine/a.rad"), "x").unwrap();
+    let engine = engine(yaml.clone());
+    let run = |action: &str, input: &str| call(&home, &engine, action, input);
+
+    let done = run("apply", r#"{"settings":{"threshold":0.7}}"#);
+    assert!(done.contains(r#""ok":true"#), "{done}");
+    let written = fs::read_to_string(&env_file).unwrap();
+    let line = written.lines().find(|l| l.starts_with("GATEWAY_EXTRA=")).unwrap();
+    assert!(line.contains(&format!("--key-file {}", own.display())), "{line}");
+    assert!(
+        line.contains("--model-name mine") && line.contains("--timeout 120"),
+        "{line}"
+    );
+    assert!(run("key", "").contains("my-own-key"), "the key shown is the one in use");
+    assert!(!home.join(".config/sarissio/api-key").exists(), "no second key");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn start_at_boot_names_both_services() {
     let home = env::temp_dir().join(format!("studio-boot-{}", std::process::id()));
     fs::create_dir_all(home.join("bin")).unwrap();
