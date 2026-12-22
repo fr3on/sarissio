@@ -10,7 +10,7 @@ import type { Ui } from "@/App"
 import { Fetch, useCatalog } from "./Catalog"
 import { gigabytes, modelName, vision } from "./Models"
 
-const TABS: [Snippet, string][] = [["opencode", "opencode"], ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["claude", "Claude Code"]]
+const TABS: [Snippet, string][] = [["openai", "OpenAI"], ["opencode", "opencode"], ["anthropic", "Anthropic"], ["claude", "Claude Code"]]
 
 function Title({ children }: { children: ReactNode }) {
   return <h2 className="text-[11px] font-medium uppercase tracking-[0.06em] m-0" style={{ color: "var(--ink-mut)" }}>{children}</h2>
@@ -121,7 +121,7 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
 }
 
 export function ModelDetail({ file, status, ui }: { file: string; status: Status; ui: Ui }) {
-  const [tab, setTab] = useState<Snippet>("opencode")
+  const [tab, setTab] = useState<Snippet>("openai")
   const [events, setEvents] = useState<string[] | null>(null)
   const m = status.models.find((x) => x.file === file)
   const loaded = m?.file === status.settings.model
