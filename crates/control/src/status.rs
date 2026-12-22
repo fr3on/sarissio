@@ -13,7 +13,7 @@ use crate::settings::settings;
 use crate::system::{disk, read, run, service};
 use crate::{Result, UNITS};
 
-/// (file, what it reads, the checkpoint it was converted from)
+/// (file, what it reads, the checkpoint it was converted from), for files made by hand
 const MODELS: [(&str, &str, &str); 2] = [
     ("qwen4-vis.rad", "reads images", "Q4_K_M GGUF"),
     ("qwen4-gguf.rad", "no images", "Q4_K_M GGUF"),
@@ -29,7 +29,26 @@ pub fn status(paths: &Paths) -> Result<Json> {
         let modified = modified
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
+        // A downloaded model brings its card; the two converted by hand have none.
+        let card = fs::read_to_string(path.with_extension("json"))
+            .ok()
+            .and_then(|text| Json::parse(&text));
+        let by_hand = MODELS.iter().any(|m| m.0 == file);
+        let about = |key: &str, fallback: Json| card.as_ref().and_then(|c| c.get(key)).cloned().unwrap_or(fallback);
+        let vision = about("vision", Json::Bool(note == "reads images"));
+        let task = if vision == Json::Bool(true) {
+            "image-text-to-text"
+        } else if by_hand {
+            "text-generation"
+        } else {
+            ""
+        };
+        let base = if by_hand { "Qwen/Qwen4-35B-A3B" } else { "" };
         obj([
+            ("vision", vision),
+            ("reasoning", about("reasoning", Json::Bool(by_hand))),
+            ("task", about("task", s(task))),
+            ("base", about("base", s(base))),
             ("file", s(file)),
             ("bytes", n(bytes)),
             ("note", s(note)),

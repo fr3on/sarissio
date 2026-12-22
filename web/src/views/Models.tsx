@@ -1,18 +1,20 @@
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
+import { ModelTags } from "@/components/ModelTags"
 import { SERVED } from "@/lib/agents"
 import { k } from "@/lib/format"
 import { navigate, to } from "@/lib/router"
 import type { Model, Status } from "@/lib/studio"
 import type { Ui } from "@/App"
+import { Catalog } from "./Catalog"
 
 export const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`
 export const modelName = (m: Model) => m.file.replace(/\.rad$/, "")
-export const vision = (m: Model) => m.note === "reads images"
+export const vision = (m: Model) => m.vision
 
 export function Models({ status, ui }: { status: Status; ui: Ui }) {
   const [query, setQuery] = useState("")
-  const rows = status.models.filter((m) => `${m.file} ${m.note} ${m.from}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const rows = status.models.filter((m) => `${m.file} ${m.base} ${m.vision ? "vision" : ""} ${m.reasoning ? "reasoning" : ""}`.toLowerCase().includes(query.trim().toLowerCase()))
   const used = status.models.reduce((sum, m) => sum + m.bytes, 0)
 
   return (
@@ -26,7 +28,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
       </div>
 
       <div className="px-8 pb-4 b-b flex items-center justify-between gap-3 flex-wrap">
-        <span className="text-[12px]" style={{ color: "var(--ink-mut)" }}>{status.models.length} on the server</span>
+        <span className="text-[12px]" style={{ color: "var(--ink-mut)" }}><b className="font-semibold" style={{ color: "var(--ink)" }}>Local models</b> · {status.models.length} on the server</span>
         <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search models..." className="h-[32px] w-[200px]" />
       </div>
 
@@ -46,9 +48,10 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
                 <td className="py-3.5 pl-8 pr-4">
                   <a href={to("models", m.file)} className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{modelName(m)}</a>
                   <div className="mono text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>served as {SERVED} · {m.file}</div>
+                  <ModelTags model={m} />
                 </td>
                 <td className="py-3.5 px-4 mono text-[11.5px]" style={{ color: "var(--ink-sec)" }}>
-                  RAD · {k(status.settings.context)}{vision(m) && " · Vision"}
+                  RAD · {k(status.settings.context)}
                 </td>
                 <td className="py-3.5 px-4 mono text-[12px] text-right">{gigabytes(m.bytes)}</td>
                 <td className="py-3.5 pl-4 pr-8 text-right whitespace-nowrap">
@@ -71,6 +74,8 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
           </tbody>
         </table>
       </div>
+
+      <Catalog />
     </div>
   )
 }

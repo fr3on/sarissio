@@ -6,6 +6,7 @@
 mod apply;
 mod client;
 mod engine;
+mod hub;
 mod keys;
 mod note;
 mod past;
@@ -44,6 +45,7 @@ fn command(action: &str) -> Option<Command> {
         "key" => |paths, _| keys::key(paths),
         "history" => past::past,
         "update" => update::update,
+        "hub" => hub::hub,
         _ => return None,
     })
 }

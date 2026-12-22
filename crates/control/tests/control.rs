@@ -260,3 +260,67 @@ fn updates_are_listed_and_started_from_the_checkout_only() {
     assert!(run(r#"{"do":"delete"}"#).contains("unknown action"));
     fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn models_come_from_one_account_and_are_checked() {
+    let home = env::temp_dir().join(format!("studio-hub-{}", std::process::id()));
+    let engine = home.join(".local/share/sarissio/engine");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    fs::create_dir_all(&engine).unwrap();
+    let sha = "a".repeat(64);
+    let hub = format!(
+        r#"#!/bin/sh
+case "$*" in
+  *author=sarissio*) echo '[{{"id":"sarissio/coder","pipeline_tag":"image-text-to-text","tags":["reasoning","base_model:Qwen/Qwen4-35B-A3B","base_model:quantized:Qwen/Qwen4-35B-A3B"]}},{{"id":"someone/else","tags":[]}}]' ;;
+  *sarissio/coder/tree*) echo '[{{"path":"coder.rad","lfs":{{"oid":"{sha}","size":1000}}}},{{"path":"../evil.rad","lfs":{{"oid":"{sha}","size":1}}}},{{"path":"loose.rad","size":5}},{{"path":"README.md","size":5}}]' ;;
+  *) exit 22 ;;
+esac
+"#
+    );
+    for (name, script) in [
+        ("curl", hub.as_str()),
+        ("systemctl", "#!/bin/sh\necho inactive\n"),
+        ("systemd-run", "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$HOME/started\"\n"),
+    ] {
+        let path = home.join("bin").join(name);
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let run = |input: &str| call(&home, "127.0.0.1:1", "hub", input);
+
+    let found = run(r#"{"do":"list"}"#);
+    assert!(
+        found.contains(r#""repo":"sarissio/coder""#) && found.contains(r#""file":"coder.rad""#),
+        "{found}"
+    );
+    assert!(
+        found.contains(r#""base":"Qwen/Qwen4-35B-A3B""#) && found.contains(r#""vision":true"#),
+        "{found}"
+    );
+    for hidden in ["someone", "evil", "loose", "README"] {
+        assert!(!found.contains(hidden), "{found}");
+    }
+    for bad in [
+        r#"{"do":"download","repo":"someone/else","file":"coder.rad"}"#,
+        r#"{"do":"download","repo":"sarissio/../x","file":"coder.rad"}"#,
+        r#"{"do":"download","repo":"sarissio/coder","file":"../evil.rad"}"#,
+        r#"{"do":"download","repo":"sarissio/coder","file":"loose.rad"}"#,
+    ] {
+        assert!(run(bad).contains("error"), "{bad}");
+    }
+    assert!(!home.join("started").exists());
+    let started = run(r#"{"do":"download","repo":"sarissio/coder","file":"coder.rad","url":"http://elsewhere"}"#);
+    assert!(started.contains(r#""started":true"#), "{started}");
+    let command = fs::read_to_string(home.join("started")).unwrap();
+    assert!(
+        command.contains("https://huggingface.co/sarissio/coder/resolve/main/coder.rad"),
+        "{command}"
+    );
+    assert!(command.contains(&sha) && !command.contains("elsewhere"), "{command}");
+    assert!(engine.join("coder.json").exists());
+    assert!(
+        run("{}").contains(r#""state":"failed""#),
+        "the unit is gone without a result"
+    );
+    fs::remove_dir_all(home).unwrap();
+}

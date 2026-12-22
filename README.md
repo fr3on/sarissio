@@ -59,6 +59,14 @@ The server must be able to fetch without a password (for a private repository, a
 deploy key) and needs npm. Anyone who can sign in to the web app can start an update, so
 whoever can push to that branch can run code on the server.
 
+## Models from Hugging Face
+
+The Models page lists the public repositories under
+[huggingface.co/sarissio](https://huggingface.co/sarissio) and downloads from them only.
+A repository needs one `.rad` file per model; its card's `pipeline_tag`, `tags`
+(`vision`, `reasoning`) and `base_model` become the tags shown. Downloads run on the server,
+resume where they stopped, and are checked against the checksum Hugging Face publishes.
+
 ## Run the studio on your computer
 
 ```

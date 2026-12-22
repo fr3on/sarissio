@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { Seg } from "@/components/bits"
+import { ModelTags } from "@/components/ModelTags"
 import { SERVED, snippet, type Snippet } from "@/lib/agents"
 import { k } from "@/lib/format"
 import { remote, type Status } from "@/lib/studio"
@@ -66,6 +67,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
                 {loaded ? "Loaded" : "On disk"}
               </span>
             </div>
+            <ModelTags model={m} />
             <div className="mt-1.5 mono text-[11.5px] break-all" style={{ color: "var(--ink-mut)" }}>{m.path}</div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
