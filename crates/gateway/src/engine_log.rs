@@ -169,6 +169,12 @@ pub fn journal(since: u64) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_path_comes_from_the_id() {
+        assert_eq!(path("resp_1"), "/v1/responses");
+        assert_eq!(path("chatcmpl-1"), "/v1/chat/completions");
+    }
+
     const LINES: &str = "\
 1797944026.39 h radiance[1]: I req chatcmpl-a chat stream from 127.0.0.1:1 model=qwen4 msgs=3 tools=14 prompt=7131 tok n=1 max_tokens=9
 1797944027.90 h radiance[1]: I req chatcmpl-a done from 127.0.0.1:1 finish=stop prompt=7131 (cache 6000) gen=40 reason=12 ttft=0.20s 31.5 tok/s 1.47s

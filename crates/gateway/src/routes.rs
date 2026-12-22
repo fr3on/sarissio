@@ -74,6 +74,7 @@ mod tests {
         assert_eq!(Route::of("GET", "/health", &[]), Route::Engine);
         assert_eq!(Route::of("GET", "/v1/models", &browser), Route::Engine);
         assert_eq!(Route::of("POST", "/v1/messages?beta=true", &[]), Route::Engine);
+        assert_eq!(Route::of("POST", "/v1/responses", &[]), Route::Engine);
         assert_eq!(Route::of("GET", "/v1/messages", &browser), Route::WrongMethod);
         assert_eq!(Route::of("POST", "/reload", &[]), Route::Unknown);
     }
