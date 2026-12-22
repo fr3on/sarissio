@@ -29,17 +29,27 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   )
 }
 
-/** A published model that is not on the server yet: what it is, its card, and the way to get it. */
-function Offered({ file, status, back }: { file: string; status: Status; back: ReactNode }) {
-  const catalog = useCatalog()
-  const m = catalog.models?.find((x) => x.file === file)
+/** The card of a published repository, once there is one to ask for. */
+function useCard(repo?: string) {
   const [card, setCard] = useState<{ readme?: string; error?: string }>({})
-  const repo = m?.repo
-
   useEffect(() => {
     setCard({})
     if (repo) remote<{ readme: string }>("hub", { do: "card", repo }).then(setCard)
   }, [repo])
+  return card
+}
+
+function Card({ card }: { card: ReturnType<typeof useCard> }) {
+  return card.readme ? <Markdown text={frontMatter(card.readme).body} /> : (
+    <div className="text-[12.5px]" style={{ color: "var(--ink-mut)" }} role="status">{card.error ?? "Reading the model card…"}</div>
+  )
+}
+
+/** A published model that is not on the server yet: what it is, its card, and the way to get it. */
+function Offered({ file, status, back }: { file: string; status: Status; back: ReactNode }) {
+  const catalog = useCatalog()
+  const m = catalog.models?.find((x) => x.file === file)
+  const card = useCard(m?.repo)
 
   if (!m)
     return (
@@ -53,7 +63,7 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
 
   const url = `https://huggingface.co/${m.repo}`
   const [owner, name] = m.repo.split("/")
-  const { fields, body } = frontMatter(card.readme ?? "")
+  const { fields } = frontMatter(card.readme ?? "")
   const free = status.disk?.free
   const facts: [string, ReactNode][] = [
     ["Download", gigabytes(m.bytes)],
@@ -93,9 +103,7 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
 
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
         <section className="xl:col-span-8 min-w-0 b-r px-6 md:px-8 py-6" aria-label="Model card">
-          {card.readme ? <Markdown text={body} /> : (
-            <div className="text-[12.5px]" style={{ color: "var(--ink-mut)" }} role="status">{card.error ?? "Reading the model card…"}</div>
-          )}
+          <Card card={card} />
         </section>
         <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7" style={{ background: "var(--bg-subtle)" }}>
           <div>
@@ -118,7 +126,10 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const m = status.models.find((x) => x.file === file)
   const loaded = m?.file === status.settings.model
   const catalog = useCatalog()
-  const repo = catalog.models?.find((x) => x.file === file)?.repo
+  const published = catalog.models?.find((x) => x.file === file)
+  const repo = published?.repo
+  const card = useCard(repo)
+  const [view, setView] = useState<"server" | "card">("server")
 
   // The engine's log names models by their served name, so only the loaded file has lines.
   useEffect(() => {
@@ -139,6 +150,8 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const { gpu, engine, settings } = status
   const pool = engine?.kv_tokens_total ?? 0
   const code = snippet(tab, status)
+  const from = m.from || published?.base
+  const showCard = view === "card" && !!repo
 
   return (
     <div className="flex flex-col min-h-full" style={{ background: "var(--bg-canvas)" }}>
@@ -173,14 +186,20 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
 
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
         <div className="xl:col-span-8 min-w-0 b-r">
+          {repo && (
+            <div className="px-6 md:px-8 pt-4">
+              <Seg value={view} onChange={setView} options={[["server", "On this server"], ["card", "Model card"]]} />
+            </div>
+          )}
+          {showCard ? <section className="px-6 md:px-8 py-6" aria-label="Model card"><Card card={card} /></section> : <>
           <section className="px-6 md:px-8 py-6 b-b">
             <Title>Overview</Title>
             <p className="text-[13.5px] mt-2 leading-relaxed max-w-[72ch]" style={{ color: "var(--ink-sec)" }}>
-              Converted to the engine's own format from a {m.from || "checkpoint"}.
+              Converted to the engine's own format from {from || "a checkpoint"}.
               {vision(m) ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 mt-5 pt-5 b-t gap-y-4 gap-x-6">
-              {([["Converted from", m.from || "unknown"], ["Context window", k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", SERVED]] as const).map(([name, value]) => (
+              {([["Converted from", from || "unknown"], ["Context window", k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", SERVED]] as const).map(([name, value]) => (
                 <div key={name}>
                   <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{name}</div>
                   <div className="mono text-[14px] font-semibold mt-0.5">{value}</div>
@@ -221,6 +240,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
             </div>
             <pre className="m-0 p-4 rounded-[6px] b-all mono text-[11.5px] leading-[1.65] overflow-x-auto" style={{ background: "var(--bg-subtle)" }}>{code}</pre>
           </section>
+          </>}
         </div>
 
         <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7" style={{ background: "var(--bg-subtle)" }}>
