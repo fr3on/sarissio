@@ -6,11 +6,7 @@ Sarissio puts a gateway, a control helper and a web app around the
 [Radiance](https://codeberg.org/StillDeadcode/radiance) inference engine. Radiance is used
 unmodified; it is a separate project and is not part of this repository.
 
-```
-agents (opencode, Claude Code, ...) ──> gateway ──> Radiance
-browser ──> studio ──> control helper ──> systemd, settings, logs
-your computer ── sync ──> studio (past chats, secrets removed)
-```
+![Coding agents reach Radiance through the Sarissio gateway; the web studio manages the server through a control helper](docs/architecture.svg)
 
 ## Features
 
@@ -39,31 +35,41 @@ PRO R9700 (32 GB). Reports from other hardware are welcome.
 
 ## Install
 
-Write the engine's settings to `~/.config/sarissio/sarissio-engine.yaml`, starting from
-[`deploy/sarissio-engine.example.yaml`](deploy/sarissio-engine.example.yaml). Then, on the
-server:
+On the server:
 
 ```
-git clone https://github.com/fr3on/sarissio.git
+git clone https://github.com/sarissio/sarissio.git
 cd sarissio
+mkdir -p ~/.config/sarissio
+cp deploy/sarissio-engine.example.yaml ~/.config/sarissio/sarissio-engine.yaml
+```
+
+Set the paths to your Radiance build and model in that file, then:
+
+```
 ./install.sh --engine-dir ~/engine
 ```
 
-`~/engine` is the folder that holds `radiance/` and your models.
+`~/engine` is your folder that holds `radiance/` and your models.
 
 The installer tests, builds and installs the three programs into `~/.local/bin`, sets up the
 services `sarissio-engine`, `sarissio-gateway` and `sarissio-web`, and checks that each
 answers. If one does not, the previous version is put back. Run `./install.sh` again to
 update, and add `--restart-engine` after changing the engine's settings. No sudo is used.
 
-The installer prints the address of the web app (port 25600) and of the models (port 25601).
+## First sign-in
+
+Open the web app at the address the installer prints (port 25600). It asks you to create an
+account with a setup code, and shows the command that reads the code on the server.
+
+Point your coding agents at `http://<server>:25601/v1`.
 
 ## Update from the web app
 
 When the server was installed from a git checkout, **Settings > Updates** checks that
 checkout's upstream branch, lists the new commits and installs them with `install.sh`.
-The server must be able to fetch without a password (for a private repository, a read-only
-deploy key) and needs npm. Anyone who can sign in to the web app can start an update, so
+The server needs npm, and must be able to fetch without a password (a private fork needs a
+read-only deploy key). Anyone who can sign in to the web app can start an update, so
 whoever can push to that branch can run code on the server.
 
 ## Models from Hugging Face
@@ -105,6 +111,10 @@ under `mcp.servers.history` with `codemode: false`.
 ## Privacy and limits
 
 - The studio asks for a username and password. The sync program has its own key.
+- The models port (25601) has **no password by default**: anyone who can reach it can use the
+  model. To require one, put it in a file only you can read, add
+  `GATEWAY_EXTRA=--key-file /full/path/to/that/file` to
+  `~/.config/sarissio/sarissio-gateway.env`, and restart `sarissio-gateway`.
 - Traffic is plain HTTP. Use it on a network you trust, or put TLS in front.
 - Keys, tokens and passwords are removed from chats by pattern before storing. Patterns can miss things.
 - Stored: what you wrote, the answers, commands, edited paths, the first 500 characters of each
