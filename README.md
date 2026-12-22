@@ -117,6 +117,7 @@ The gateway passes on the Responses API. In `~/.codex/config.toml`:
 ```toml
 model = "qwen4"
 model_provider = "sarissio"
+web_search = "disabled"   # newer Codex offers a web search tool the engine refuses
 
 [model_providers.sarissio]
 name = "Sarissio"
