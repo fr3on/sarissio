@@ -32,7 +32,7 @@ services="sarissio-engine sarissio-gateway sarissio-web"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 say "Checking this machine"
-[ "$(uname -s)" = Linux ] || die "the server needs Linux; on a Mac use deploy/push.sh"
+[ "$(uname -s)" = Linux ] || die "the server needs Linux"
 for tool in cargo curl systemctl; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done

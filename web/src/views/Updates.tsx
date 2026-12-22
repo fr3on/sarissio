@@ -85,7 +85,7 @@ export function Updates({ status }: { status: Status }) {
         </>}>
         <Row title="Installed version"><Mono>{state?.version || "unknown"}</Mono></Row>
         <Row title="Engine" help="Radiance is installed on its own; updates here leave it as it is."><Mono>{status.engine?.version ?? "not running"}</Mono></Row>
-        {state && !state.source && <Row title="Updates are off" help="This server was installed from a copy, not from a git checkout. Clone the repository on the server and run install.sh there, or keep pushing new versions with deploy/push.sh."><Mono>no source</Mono></Row>}
+        {state && !state.source && <Row title="Updates are off" help="This server was installed from a copy, not from a git checkout. Clone the repository on the server and run install.sh there."><Mono>no source</Mono></Row>}
         {asking && <Row title="Before you update" help="The gateway and this app restart, so agents lose their connection for a moment and you sign in again. If the new version does not answer, the previous one is put back."><Mono>{found?.behind} to install</Mono></Row>}
         {!!found?.changes.length && (
           <div className="px-5 py-4">

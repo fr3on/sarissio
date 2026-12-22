@@ -1,8 +1,10 @@
 # Sarissio
 
-A server studio for coding agents on one GPU. It puts a gateway, a control helper and a web
-app around the [Radiance](https://codeberg.org/StillDeadcode/radiance) inference engine,
-which is used unmodified (Apache-2.0, a separate project; it is not part of this repository).
+A local inference server for coding agents, on one GPU.
+
+Sarissio puts a gateway, a control helper and a web app around the
+[Radiance](https://codeberg.org/StillDeadcode/radiance) inference engine. Radiance is used
+unmodified; it is a separate project and is not part of this repository.
 
 ```
 agents (opencode, Claude Code, ...) ──> gateway ──> Radiance
@@ -10,46 +12,51 @@ browser ──> studio ──> control helper ──> systemd, settings, logs
 your computer ── sync ──> studio (past chats, secrets removed)
 ```
 
-## What is here
+## Features
 
-| Folder | Program | What it does |
-|---|---|---|
-| `crates/gateway` | `sarissio-gateway` | Keeps long chats inside the context window, passes on only the model routes, shows health and status pages. |
-| `crates/control` | `sarissio-control` | State, start and stop, settings with rollback, logs and history. It takes only listed actions. |
-| `crates/studio` | `sarissio` | The web app, accounts, chat sync, and an MCP tool that searches past chats. |
-| `crates/common` | | JSON, SQLite and the few things the programs share. |
-| `web` | | The web app's pages (React, Tailwind, shadcn/ui), built into `sarissio`. |
-| `install.sh`, `deploy` | | The installer, the systemd units and a script to push from another computer. |
+- **Agent gateway.** OpenAI-compatible requests. It holds a chat's reasoning effort so the
+  prompt cache stays usable (a change waits until the next context cut), and trims repeated
+  tool output when a chat grows long.
+- **Web studio.** Models, settings with rollback, requests, logs, history and updates, behind
+  a username and password.
+- **Models.** Local models and the ones published at
+  [huggingface.co/sarissio](https://huggingface.co/sarissio) in one list.
+- **Chat history.** Sync past chats from your computers and let agents search them over MCP.
 
-The Rust code uses no crates from outside. It links the system's SQLite, and on Linux also
-OpenSSL's libcrypto (for password hashing), so both need their development packages.
+Measurements and method: [sarissio.com/engine](https://sarissio.com/engine).
 
-## Build and test
+## Status
+
+Early software. It is developed and tested on one setup: Fedora Linux with an AMD Radeon AI
+PRO R9700 (32 GB). Reports from other hardware are welcome.
+
+## Requirements
+
+- A Linux server with systemd user services and a GPU that Radiance supports.
+- Radiance, built, with a model converted to its format.
+- Rust (CI uses 1.94.1), Node.js 22 with npm, and the SQLite and OpenSSL development packages.
+- For the sync program or a studio on your own computer: macOS or Linux.
+
+## Install
+
+Write the engine's settings to `~/.config/sarissio/sarissio-engine.yaml`, starting from
+[`deploy/sarissio-engine.example.yaml`](deploy/sarissio-engine.example.yaml). Then, on the
+server:
 
 ```
-(cd web && npm install --ignore-scripts && npm run build)
-cargo build --release
-cargo test
-```
-
-## Install on the server
-
-The server is Linux with systemd user units, Rust, and the SQLite and OpenSSL development
-packages. It also needs npm, unless you copy it a built `web/dist` (as `deploy/push.sh` does). Build [Radiance](https://codeberg.org/StillDeadcode/radiance) in a
-folder of your choice, next to your converted model, and write its settings to
-`~/.config/sarissio/sarissio-engine.yaml` (see `deploy/sarissio-engine.example.yaml`). Then:
-
-```
+git clone https://github.com/fr3on/sarissio.git
+cd sarissio
 ./install.sh --engine-dir ~/engine
 ```
 
-It tests, builds and installs the three programs into `~/.local/bin`, sets up the services
-`sarissio-engine`, `sarissio-gateway` and `sarissio-web`, and checks that each answers. If
-one does not, the previous version is put back. Run `./install.sh` again to update, and add
-`--restart-engine` after changing the engine's settings. No sudo is used.
+`~/engine` is the folder that holds `radiance/` and your models.
 
-From another computer, `deploy/push.sh user@server [ssh-key]` builds the page and the sync
-program, copies the source and runs the installer.
+The installer tests, builds and installs the three programs into `~/.local/bin`, sets up the
+services `sarissio-engine`, `sarissio-gateway` and `sarissio-web`, and checks that each
+answers. If one does not, the previous version is put back. Run `./install.sh` again to
+update, and add `--restart-engine` after changing the engine's settings. No sudo is used.
+
+The installer prints the address of the web app (port 25600) and of the models (port 25601).
 
 ## Update from the web app
 
@@ -68,6 +75,8 @@ A repository needs one `.rad` file per model; its card's `pipeline_tag`, `tags`
 resume where they stopped, and are checked against the checksum Hugging Face publishes.
 
 ## Run the studio on your computer
+
+Build first (see [CONTRIBUTING.md](CONTRIBUTING.md)), then:
 
 ```
 ./target/release/sarissio app --ssh <user>@<server> --ssh-key ~/.ssh/<key> --open
@@ -102,3 +111,7 @@ under `mcp.servers.history` with `codemode: false`.
   edit or written file, questions and the end of errors. Not stored: thinking, images, files
   read by the agent and injected messages.
 - What an agent finds by searching is sent to the model server.
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

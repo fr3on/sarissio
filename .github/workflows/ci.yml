@@ -37,7 +37,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - name: Scripts
-        run: bash -n install.sh deploy/update.sh tests/install.sh && sh -n deploy/push.sh
+        run: bash -n install.sh deploy/update.sh tests/install.sh
       - name: Installer and updater
         run: tests/install.sh
 
