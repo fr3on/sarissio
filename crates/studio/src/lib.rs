@@ -3,6 +3,7 @@ pub mod app;
 pub mod auth;
 pub mod claude;
 pub mod history;
+pub mod mcp;
 pub mod redact;
 pub use sarissio_common::{jv, sqlite};
 pub mod studio;

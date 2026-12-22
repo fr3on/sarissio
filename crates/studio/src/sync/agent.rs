@@ -1,0 +1,227 @@
+//! The program on your computer: `sarissio sync`.
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use super::sources::{ClaudeCode, Opencode, Source};
+use super::store::number;
+use crate::history::History;
+use crate::jv::{self, list, text, Json};
+
+const BATCH: usize = 2 << 20;
+
+/// How often the agent asks whether there is anything to do.
+const CHECK: Duration = Duration::from_secs(15);
+
+struct Agent {
+    /// host:port of the web app.
+    server: String,
+    key: String,
+    computer: String,
+    history: History,
+}
+
+impl Agent {
+    fn send(&self, mut fields: Vec<(&str, Json)>) -> Result<Json, String> {
+        fields.push(("computer", jv::s(self.computer.clone())));
+        let message = Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
+        let answer = post(&self.server, &self.key, &jv::out(&message))?;
+        let answer = Json::parse(&answer).ok_or("the server's answer was not understood")?;
+        match text(&answer, "error") {
+            "" => Ok(answer),
+            error => Err(error.into()),
+        }
+    }
+
+    /// One round; returns how many chats were sent.
+    fn round(&self) -> Result<usize, String> {
+        let opencode = Opencode::read(&self.history)?;
+        let mut tools: [Box<dyn Source + '_>; 2] = [Box::new(ClaudeCode(&self.history.claude)), Box::new(opencode)];
+        let mut sources = Vec::new();
+        for tool in &tools {
+            for project in tool.projects()? {
+                sources.push(jv::obj([
+                    ("tool", jv::s(tool.tool())),
+                    ("project", jv::s(project.name)),
+                    ("chats", jv::n(project.chats)),
+                    ("bytes", jv::n(project.bytes)),
+                ]));
+            }
+        }
+        let answer = self.send(vec![("sources", Json::Array(sources))])?;
+        let stamps = answer.get("stamps").cloned().unwrap_or(Json::Null);
+        let skip = text(&answer, "conflict") == "skip";
+        let mut chats = Vec::new();
+        for tool in &mut tools {
+            let enabled: Vec<String> = list(&answer, "enabled")
+                .iter()
+                .filter(|e| text(e, "tool") == tool.tool())
+                .map(|e| text(e, "project").to_owned())
+                .collect();
+            chats.extend(tool.changed(&enabled, &stamps, skip)?);
+        }
+        let total = chats.len();
+        let (mut batch, mut size) = (Vec::new(), 0);
+        for chat in chats {
+            let chat = chat.json();
+            size += jv::out(&chat).len();
+            batch.push(chat);
+            if size >= BATCH {
+                self.send(vec![("chats", Json::Array(std::mem::take(&mut batch)))])?;
+                size = 0;
+            }
+        }
+        if !batch.is_empty() {
+            self.send(vec![("chats", Json::Array(batch))])?;
+        }
+        Ok(total)
+    }
+}
+
+fn computer_name() -> String {
+    let said = |program: &str, args: &[&str]| {
+        let out = std::process::Command::new(program).args(args).output().ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().replace('/', "-");
+        (!name.is_empty()).then_some(name)
+    };
+    said("scutil", &["--get", "ComputerName"])
+        .or_else(|| said("hostname", &[]))
+        .unwrap_or_else(|| "computer".into())
+}
+
+/// One call to the web app. Plain HTTP, as the app itself is.
+fn post(server: &str, key: &str, body: &str) -> Result<String, String> {
+    let cannot = |e: std::io::Error| format!("Cannot reach {server}: {e}");
+    let mut stream = TcpStream::connect(server).map_err(cannot)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(120)))
+        .map_err(cannot)?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(120)))
+        .map_err(cannot)?;
+    write!(
+        stream,
+        "POST /api/agent HTTP/1.1\r\nHost: {server}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .map_err(cannot)?;
+    let mut reply = Vec::new();
+    stream.take(64 << 20).read_to_end(&mut reply).map_err(cannot)?;
+    let reply = String::from_utf8_lossy(&reply);
+    let (head, body) = reply.split_once("\r\n\r\n").ok_or(format!("{server} did not answer"))?;
+    match head.split_whitespace().nth(1) {
+        Some("200") => Ok(body.to_owned()),
+        Some("401") => Err("The sync key is not right. Make a new one in the app, then run with --new-key.".into()),
+        _ => Err(format!("{server} said: {}", head.lines().next().unwrap_or(""))),
+    }
+}
+
+/// The key from SARISSIO_KEY, the file it was saved to, or asked for once.
+fn sync_key(folder: &std::path::Path, fresh: bool) -> Result<String, String> {
+    if let Ok(key) = std::env::var("SARISSIO_KEY") {
+        return Ok(key.trim().to_owned());
+    }
+    let file = folder.join("sync-key");
+    if !fresh {
+        if let Ok(key) = std::fs::read_to_string(&file) {
+            return Ok(key.trim().to_owned());
+        }
+    }
+    eprint!("Paste the sync key from the app and press Enter (it stays hidden): ");
+    let mut key = String::new();
+    // Not shown while typed, so that it is not left on screen. Without a terminal `stty` does nothing.
+    let echo = |how: &str| {
+        std::process::Command::new("stty")
+            .arg(how)
+            .stderr(std::process::Stdio::null())
+            .status()
+    };
+    let _ = echo("-echo");
+    let read = std::io::stdin().read_line(&mut key);
+    let _ = echo("echo");
+    eprintln!();
+    read.map_err(|e| e.to_string())?;
+    let key = key.trim().to_owned();
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("That is not a sync key.".into());
+    }
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&file);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&file)
+        .and_then(|mut f| writeln!(f, "{key}"))
+        .map_err(|e| e.to_string())?;
+    Ok(key)
+}
+
+/// `sarissio sync --server http://host:port [--new-key] [--once]`; how often is set in the app.
+pub fn run(args: &[String]) -> Result<(), String> {
+    let (mut server, mut fresh, mut once) = (String::new(), false, false);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--server" => server = args.next().cloned().ok_or("--server needs a value")?,
+            "--new-key" => fresh = true,
+            "--once" => once = true,
+            _ => return Err(format!("unknown option {arg}")),
+        }
+    }
+    let server = server
+        .strip_prefix("http://")
+        .unwrap_or(&server)
+        .trim_end_matches('/')
+        .to_owned();
+    if server.is_empty() || server.contains(['/', ' ']) {
+        return Err("--server http://address:port is required".into());
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut history = History::from_env();
+    // Its own copy to send from, apart from the index the search tool uses.
+    history.claude.db = PathBuf::from(&home).join(".local/share/sarissio/outbox.db");
+    let key = sync_key(&std::path::Path::new(&home).join(".local/share/sarissio"), fresh)?;
+    let agent = Agent {
+        server,
+        key,
+        computer: computer_name(),
+        history,
+    };
+    // The last full sync: when, and at which "sync now".
+    let mut done: Option<(std::time::Instant, i64)> = None;
+    loop {
+        let outcome = agent.send(Vec::new()).and_then(|plan| {
+            let (interval, run) = (number(&plan, "interval"), number(&plan, "run"));
+            let due =
+                done.is_none_or(|(at, ran)| ran != run || (interval > 0 && at.elapsed().as_secs() >= interval as u64));
+            if !due {
+                return Ok(None);
+            }
+            let sent = agent.round()?;
+            done = Some((std::time::Instant::now(), run));
+            Ok(Some(sent))
+        });
+        match outcome {
+            Ok(Some(sent)) if sent > 0 || once => println!("sent {sent} chat(s)"),
+            Ok(_) => {}
+            Err(e) => {
+                if !once {
+                    eprintln!("sync: {e}");
+                }
+                let _ = agent.send(vec![("error", jv::s(e.clone()))]);
+                if once {
+                    return Err(e);
+                }
+            }
+        }
+        if once {
+            return Ok(());
+        }
+        std::thread::sleep(CHECK);
+    }
+}
