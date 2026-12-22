@@ -1,6 +1,7 @@
 # Sarissio
 
 [![CI](https://github.com/fr3on/sarissio/actions/workflows/ci.yml/badge.svg)](https://github.com/fr3on/sarissio/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Platform: Linux server](https://img.shields.io/badge/server-Linux-333?logo=linux&logoColor=white)
 ![Rust 1.94.1](https://img.shields.io/badge/rust-1.94.1-b7410e?logo=rust&logoColor=white)
 [![Website](https://img.shields.io/badge/web-sarissio.com-111)](https://sarissio.com)
@@ -131,3 +132,7 @@ under `mcp.servers.history` with `codemode: false`.
 ## Contributing
 
 Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache License 2.0](LICENSE). Radiance and the models you run have their own licenses.
