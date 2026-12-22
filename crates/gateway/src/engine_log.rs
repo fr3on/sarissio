@@ -3,18 +3,8 @@
 use std::collections::HashMap;
 use std::process::Command;
 
-use crate::sqlite::{Db, Value};
+use sarissio_common::sqlite::{Db, Value};
 
-/// Columns added to `requests` after its first version.
-pub const COLUMNS: [&str; 7] = [
-    "engine_id TEXT",
-    "tools INTEGER",
-    "cached INTEGER",
-    "output INTEGER",
-    "reasoning INTEGER",
-    "speed REAL",
-    "finish TEXT",
-];
 
 /// A finished request.
 #[derive(Debug, PartialEq)]
@@ -198,7 +188,7 @@ mod tests {
         );
 
         let folder = std::env::temp_dir().join(format!("engine-log-{}", std::process::id()));
-        let db = crate::history::open(&folder).unwrap();
+        let db = sarissio_common::history::open(&folder).unwrap();
         // What the proxy noted for the same request is filled in, not doubled.
         db.batch("INSERT INTO requests(at, path, ok, thoughts) VALUES(1797944028, '/v1/chat/completions', 1, 2)")
             .unwrap();

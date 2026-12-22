@@ -1,0 +1,12 @@
+[package]
+name = "sarissio-gateway"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "agent-proxy"
+path = "src/main.rs"
+
+[dependencies]
+sarissio-common = { path = "../common" }

@@ -1,0 +1,16 @@
+[package]
+name = "sarissio-studio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sarissio"
+path = "src/main.rs"
+
+[lib]
+name = "sarissio"
+path = "src/lib.rs"
+
+[dependencies]
+sarissio-common = { path = "../common" }

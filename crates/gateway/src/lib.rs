@@ -3,12 +3,8 @@
 pub mod auth;
 pub mod config;
 pub mod engine_log;
-pub mod gpu;
-pub mod history;
 pub mod http;
-pub mod json;
 pub mod rewrite;
-pub mod sqlite;
 pub mod status;
 
 use std::io;
@@ -19,7 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use config::Config;
-use json::Json;
+use sarissio_common::history;
+use sarissio_common::json::Json;
 use rewrite::{Report, Rewriter};
 use status::Stats;
 

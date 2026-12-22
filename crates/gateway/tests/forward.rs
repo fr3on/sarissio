@@ -5,8 +5,8 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-use agent_proxy::config::Config;
-use agent_proxy::Proxy;
+use sarissio_gateway::config::Config;
+use sarissio_gateway::Proxy;
 
 fn start_proxy(upstream: String) -> std::net::SocketAddr {
     start(Config::new(upstream))
@@ -22,7 +22,7 @@ fn start(config: Config) -> std::net::SocketAddr {
 
 /// Read a whole request, as the model server would.
 fn take(stream: &TcpStream) -> (Vec<String>, Vec<u8>) {
-    let request = agent_proxy::http::read_head(stream).unwrap().read_body().unwrap();
+    let request = sarissio_gateway::http::read_head(stream).unwrap().read_body().unwrap();
     (request.headers, request.body)
 }
 
@@ -100,7 +100,7 @@ fn password_is_checked_and_not_passed_on() {
     let server = thread::spawn(move || {
         let (stream, _) = upstream.accept().unwrap();
         let (headers, _) = take(&stream);
-        agent_proxy::http::respond(&stream, "200 OK", "", "fine");
+        sarissio_gateway::http::respond(&stream, "200 OK", "", "fine");
         headers
     });
     let mut config = Config::new(address);
@@ -121,7 +121,7 @@ fn status_page_loads_when_the_server_is_down() {
     assert!(reply.contains("down"), "{reply}");
     let reply = ask(start_proxy(gone.to_string()), "GET /status.json HTTP/1.1");
     let body = reply.split_once("\r\n\r\n").unwrap().1;
-    let json = agent_proxy::json::Json::parse(body).unwrap();
+    let json = sarissio_common::json::Json::parse(body).unwrap();
     assert!(json.get("server").is_some() && json.get("recent").is_some());
 }
 
@@ -135,7 +135,7 @@ fn a_slow_answer_outlives_the_read_timeout() {
         let (stream, _) = upstream.accept().unwrap();
         take(&stream);
         thread::sleep(Duration::from_millis(600));
-        agent_proxy::http::respond(&stream, "200 OK", "", "late");
+        sarissio_gateway::http::respond(&stream, "200 OK", "", "late");
     });
     let mut config = Config::new(address);
     config.limits.read = Duration::from_millis(150);
@@ -217,7 +217,7 @@ fn agents_are_served_side_by_side() {
                 // No answer until every agent's request has arrived.
                 all_in.wait();
                 let body = String::from_utf8(body).unwrap();
-                agent_proxy::http::respond(&stream, "200 OK", "", &body);
+                sarissio_gateway::http::respond(&stream, "200 OK", "", &body);
             });
         }
     });
@@ -271,11 +271,11 @@ fn a_request_in_progress_is_listed_until_it_ends() {
     let (release, wait) = std::sync::mpsc::channel::<()>();
     thread::spawn(move || {
         for stream in upstream.incoming().flatten() {
-            let request = agent_proxy::http::read_head(&stream).unwrap().read_body().unwrap();
+            let request = sarissio_gateway::http::read_head(&stream).unwrap().read_body().unwrap();
             if request.method == "POST" {
                 wait.recv().unwrap();
             }
-            agent_proxy::http::respond(&stream, "200 OK", "", "{}");
+            sarissio_gateway::http::respond(&stream, "200 OK", "", "{}");
         }
     });
     let proxy = start_proxy(address);

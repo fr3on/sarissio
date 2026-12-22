@@ -1,5 +1,5 @@
-//! Short ways to read and build the proxy's `Json`.
-pub use agent_proxy::json::Json;
+//! Short ways to read and build `Json`.
+pub use crate::json::Json;
 
 /// The string under `key`, or "".
 pub fn text<'a>(v: &'a Json, key: &str) -> &'a str {

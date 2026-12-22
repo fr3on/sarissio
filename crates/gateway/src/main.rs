@@ -1,8 +1,8 @@
 use std::net::TcpListener;
 use std::process::ExitCode;
 
-use agent_proxy::config::{Config, USAGE};
-use agent_proxy::Proxy;
+use sarissio_gateway::config::{Config, USAGE};
+use sarissio_gateway::Proxy;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

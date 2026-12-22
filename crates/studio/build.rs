@@ -2,7 +2,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    let dist = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../web/dist");
+    let dist = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../web/dist");
     println!("cargo:rerun-if-changed={}", dist.display());
     let mut code = String::new();
     let index = dist.join("index.html");

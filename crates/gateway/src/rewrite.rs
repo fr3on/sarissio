@@ -13,7 +13,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use crate::json::Json;
+use sarissio_common::json::Json;
 
 /// Rough size of an image in tokens; its base64 text says nothing about it.
 const IMAGE_TOKENS: usize = 1500;

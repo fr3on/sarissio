@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/common", "crates/gateway", "crates/control", "crates/studio"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+lto = true
+strip = true

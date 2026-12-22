@@ -10,9 +10,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
-use agent_proxy::json::Json;
-use agent_proxy::sqlite::Value;
-use agent_proxy::{gpu, history};
+use sarissio_common::json::Json;
+use sarissio_common::sqlite::Value;
+use sarissio_common::{gpu, history};
 
 const UNITS: [(&str, &str); 2] = [("engine", "agent-radiance"), ("proxy", "agent-proxy")];
 const ENGINE_UNIT: &str = UNITS[0].1;

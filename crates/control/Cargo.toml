@@ -1,0 +1,12 @@
+[package]
+name = "sarissio-control"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "agent-studio"
+path = "src/main.rs"
+
+[dependencies]
+sarissio-common = { path = "../common" }
