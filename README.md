@@ -14,18 +14,15 @@ your computer ── sync ──> studio (past chats, secrets removed)
 
 | Folder | Program | What it does |
 |---|---|---|
-| `crates/gateway` | `agent-proxy` | Keeps long chats inside the context window, passes on only the model routes, shows health and status pages. |
-| `crates/control` | `agent-studio` | State, start and stop, settings with rollback, logs and history. It takes only listed actions. |
+| `crates/gateway` | `sarissio-gateway` | Keeps long chats inside the context window, passes on only the model routes, shows health and status pages. |
+| `crates/control` | `sarissio-control` | State, start and stop, settings with rollback, logs and history. It takes only listed actions. |
 | `crates/studio` | `sarissio` | The web app, accounts, chat sync, and an MCP tool that searches past chats. |
 | `crates/common` | | JSON, SQLite and the few things the programs share. |
 | `web` | | The web app's pages (React, Tailwind, shadcn/ui), built into `sarissio`. |
-| `deploy` | | Scripts and systemd units for the server. |
+| `install.sh`, `deploy` | | The installer, the systemd units and a script to push from another computer. |
 
 The Rust code uses no crates from outside. It links the system's SQLite, and on Linux also
 OpenSSL's libcrypto (for password hashing), so both need their development packages.
-
-The installed programs `agent-proxy` and `agent-studio` keep their earlier names, so that
-a running server and its clients keep finding them.
 
 ## Build and test
 
@@ -35,20 +32,24 @@ cargo build --release
 cargo test
 ```
 
-## Run on the server
+## Install on the server
 
-The server is Linux with systemd user units. It expects Radiance built in
-`~/engine_trials/radiance`, its settings in `~/.config/sarissio/sarissio-engine.yaml`, and
-`LISTEN=address:port` in `~/.config/sarissio/sarissio-gateway.env`. Copy the repository to
-the server with `web/dist` built, then run:
+The server is Linux with systemd user units, Rust, and the SQLite and OpenSSL development
+packages. It also needs npm, unless you copy it a built `web/dist` (as `deploy/push.sh` does). Build [Radiance](https://codeberg.org/StillDeadcode/radiance) in a
+folder of your choice, next to your converted model, and write its settings to
+`~/.config/sarissio/sarissio-engine.yaml` (see `deploy/sarissio-engine.example.yaml`). Then:
 
 ```
-deploy/gateway/deploy.sh
-deploy/studio/deploy.sh
+./install.sh --engine-dir ~/engine
 ```
 
-From another computer, `deploy/studio/push.sh user@server [ssh-key]` builds, copies and
-deploys the web app.
+It tests, builds and installs the three programs into `~/.local/bin`, sets up the services
+`sarissio-engine`, `sarissio-gateway` and `sarissio-web`, and checks that each answers. If
+one does not, the previous version is put back. Run `./install.sh` again to update, and add
+`--restart-engine` after changing the engine's settings. No sudo is used.
+
+From another computer, `deploy/push.sh user@server [ssh-key]` builds the page and the sync
+program, copies the source and runs the installer.
 
 ## Run the studio on your computer
 

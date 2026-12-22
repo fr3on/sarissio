@@ -6,17 +6,15 @@ import { usePast } from "@/lib/past"
 import { remote } from "@/lib/studio"
 import type { Ui } from "@/App"
 
-type Source = "engine" | "proxy" | "events"
+type Source = "engine" | "gateway" | "events"
 type Line = { ts: string; src: Source; lvl: "INFO" | "WARN" | "ERR"; msg: string }
 export type LogSource = "all" | Source
 
 const key = (l: Line) => `${l.ts} ${l.src} ${l.msg}`
-const COLOR: Record<Source, string> = { engine: "var(--accent)", proxy: "var(--ok)", events: "var(--warn)" }
-/** The service is still called agent-proxy; people see "gateway". */
-const named = (src: Source) => (src === "proxy" ? "gateway" : src)
+const COLOR: Record<Source, string> = { engine: "var(--accent)", gateway: "var(--ok)", events: "var(--warn)" }
 const LEVEL = { INFO: "var(--ink-mut)", WARN: "var(--warn)", ERR: "var(--err)" }
 
-function parse(src: "engine" | "proxy", text: string): Line {
+function parse(src: "engine" | "gateway", text: string): Line {
   const m = text.match(/^(\w{3} +\d+ [\d:]+) \S+ [^:]+: (.*)$/)
   const raw = m?.[2] ?? text
   const msg = raw.replace(/^[IWE] /, "")
@@ -64,10 +62,10 @@ export function Logs({ ui, src }: { ui: Ui; src: LogSource }) {
     let timer: number
     let stopped = false
     const load = async () => {
-      const [a, b] = await Promise.all((["engine", "proxy"] as const).map((service) => remote<{ lines: string[] }>("logs", { service })))
+      const [a, b] = await Promise.all((["engine", "gateway"] as const).map((service) => remote<{ lines: string[] }>("logs", { service })))
       if (stopped) return
       setNote(a.error ?? b.error ?? "")
-      if (!a.error && !b.error) setJournal([...a.lines.map((t) => parse("engine", t)), ...b.lines.map((t) => parse("proxy", t))])
+      if (!a.error && !b.error) setJournal([...a.lines.map((t) => parse("engine", t)), ...b.lines.map((t) => parse("gateway", t))])
       timer = window.setTimeout(load, 3000)
     }
     load()
@@ -93,7 +91,7 @@ export function Logs({ ui, src }: { ui: Ui; src: LogSource }) {
   const count = (level: Line["lvl"]) => mine.filter((l) => l.lvl === level).length
   const at = shown.findIndex((l) => key(l) === picked)
   const chosen = at < 0 ? null : shown[at]
-  const text = () => shown.map((l) => `${l.ts} [${named(l.src)}] ${l.lvl} ${l.msg}`).join("\n")
+  const text = () => shown.map((l) => `${l.ts} [${l.src}] ${l.lvl} ${l.msg}`).join("\n")
 
   // One bar per slice of the lines on screen, coloured by the worst level in it.
   const size = Math.max(1, Math.ceil(shown.length / 60))
@@ -120,7 +118,7 @@ export function Logs({ ui, src }: { ui: Ui; src: LogSource }) {
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium" style={paused ? { color: "var(--warn)", background: "var(--warn-soft)" } : { color: "var(--ok)", background: "var(--ok-soft)" }}>
             <span className={`dot ${paused ? "" : "pulse"}`} style={{ width: 6, height: 6, background: paused ? "var(--warn)" : "var(--ok)" }} />{paused ? "Paused" : "Live tail"}
           </span>
-          <Seg value={src} onChange={(s) => navigate(to("logs", s === "all" ? "" : s))} options={[["all", "all"], ["engine", "engine"], ["proxy", "gateway"], ["events", "events"]]} />
+          <Seg value={src} onChange={(s) => navigate(to("logs", s === "all" ? "" : s))} options={[["all", "all"], ["engine", "engine"], ["gateway", "gateway"], ["events", "events"]]} />
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
           <button className={`${button} ${follow ? "btn-primary" : ""}`} aria-pressed={follow} onClick={() => setFollow(!follow)}>Auto-scroll</button>
@@ -177,7 +175,7 @@ export function Logs({ ui, src }: { ui: Ui; src: LogSource }) {
                   style={{ boxShadow: l.lvl === "INFO" ? undefined : `inset 2px 0 0 ${LEVEL[l.lvl]}`, background: l.lvl === "ERR" ? "var(--err-soft)" : undefined }}
                   onClick={() => setPicked(picked === key(l) ? null : key(l))}>
                   <td className="py-1.5 pl-6 md:pl-8 pr-3 whitespace-nowrap text-[11px]" style={{ color: "var(--ink-mut)" }}>{l.ts}</td>
-                  <td className="py-1.5 px-2.5 text-[11px]" style={{ color: COLOR[l.src] }}>{named(l.src)}</td>
+                  <td className="py-1.5 px-2.5 text-[11px]" style={{ color: COLOR[l.src] }}>{l.src}</td>
                   <td className="py-1.5 px-2.5 text-[10.5px] font-semibold" style={{ color: LEVEL[l.lvl] }}>{l.lvl}</td>
                   <td className={`py-1.5 px-3 leading-[1.55] ${wrap ? "break-all" : "truncate max-w-[1px] w-full"}`}>{l.msg}</td>
                   <td className="py-1.5 pl-3 pr-6 md:pr-8 whitespace-nowrap text-right hidden md:table-cell">
@@ -192,7 +190,7 @@ export function Logs({ ui, src }: { ui: Ui; src: LogSource }) {
         {chosen && (
           <Inspector place={`${at + 1}/${shown.length}`} onClose={() => setPicked(null)} onStep={(by) => setPicked(key(shown[Math.max(0, Math.min(shown.length - 1, at + by))]))}
             head={<span className="mono text-[11px] font-semibold" style={{ color: LEVEL[chosen.lvl] }}>{chosen.lvl}</span>}
-            rows={[["Time", chosen.ts], ["Source", named(chosen.src)]]}>
+            rows={[["Time", chosen.ts], ["Source", chosen.src]]}>
             <pre className="m-0 p-3 rounded-[6px] b-all mono text-[11.5px] leading-[1.6] whitespace-pre-wrap break-all" style={{ background: "var(--bg-canvas)" }}>{chosen.msg}</pre>
             <button className="btn btn-sm self-start" onClick={() => ui.copy(chosen.msg, "Copied line")}>Copy</button>
           </Inspector>

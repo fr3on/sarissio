@@ -20,7 +20,7 @@ function Artwork() {
 
 export function Login({ session, onDone }: { session: Session; onDone: () => void }) {
   // On your own computer it is run from the repository folder.
-  const reset = `${session.server ? "~/history_search/" : ""}target/release/sarissio reset-account`
+  const reset = `${session.server ? "~/.local/bin/sarissio" : "target/release/sarissio"} reset-account`
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")
   const [shown, setShown] = useState(false)

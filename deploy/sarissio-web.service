@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 # SARISSIO_LISTEN=address:port and SARISSIO_NAME=host:port (another name it is reached by)
 EnvironmentFile=%h/.config/sarissio/sarissio-web.env
-ExecStart=%h/history_search/target/release/sarissio serve --listen ${SARISSIO_LISTEN} --name ${SARISSIO_NAME}
+ExecStart=%h/.local/bin/sarissio serve --listen ${SARISSIO_LISTEN} --name ${SARISSIO_NAME}
 # A settings change being applied must finish (and undo itself if needed) across restarts.
 KillMode=process
 Restart=on-failure

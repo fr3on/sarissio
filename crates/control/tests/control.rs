@@ -34,7 +34,7 @@ fn engine(yaml: std::path::PathBuf) -> String {
 
 fn call(home: &Path, engine: &str, action: &str, input: &str) -> String {
     let path = format!("{}:{}", home.join("bin").display(), env::var("PATH").unwrap());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_agent-studio"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sarissio-control"))
         .arg(action)
         .envs([
             ("HOME", home.to_str().unwrap()),
@@ -52,7 +52,7 @@ fn call(home: &Path, engine: &str, action: &str, input: &str) -> String {
 #[test]
 fn settings_are_checked_applied_and_restored() {
     let home = env::temp_dir().join(format!("studio-test-{}", std::process::id()));
-    for folder in ["bin", "engine_trials", "rust_proxy", ".config/sarissio"] {
+    for folder in ["bin", ".local/share/sarissio/engine", ".config/sarissio"] {
         fs::create_dir_all(home.join(folder)).unwrap();
     }
     let systemctl = home.join("bin/systemctl");
@@ -68,7 +68,7 @@ fn settings_are_checked_applied_and_restored() {
     fs::write(&yaml, start).unwrap();
     fs::write(&env_file, "LISTEN=127.0.0.1:1\nTHRESHOLD=0.6\n").unwrap();
     for model in ["a.rad", "b.rad"] {
-        fs::write(home.join("engine_trials").join(model), "x").unwrap();
+        fs::write(home.join(".local/share/sarissio/engine").join(model), "x").unwrap();
     }
     let engine = engine(yaml.clone());
     let run = |action: &str, input: &str| call(&home, &engine, action, input);
@@ -95,20 +95,20 @@ fn settings_are_checked_applied_and_restored() {
     let done = run("apply", r#"{"settings":{"threshold":0.7}}"#);
     assert!(done.contains(r#""restarted_engine":false"#), "{done}");
     assert!(fs::read_to_string(&env_file).unwrap().contains("THRESHOLD=0.7\n"));
-    assert!(!calls().contains("restart agent-radiance"));
+    assert!(!calls().contains("restart sarissio-engine"));
 
     let done = run("apply", r#"{"settings":{"model":"b.rad","context":131072}}"#);
     assert!(done.contains(r#""restarted_engine":true"#), "{done}");
     for call in [
-        "--user reset-failed agent-radiance\n",
-        "--user restart agent-radiance\n",
-        "--user restart agent-proxy\n",
+        "--user reset-failed sarissio-engine\n",
+        "--user restart sarissio-engine\n",
+        "--user restart sarissio-gateway\n",
     ] {
         assert!(calls().contains(call), "{call}");
     }
     let now = fs::read_to_string(&yaml).unwrap();
     assert!(
-        now.contains("max-model-len: 131072\n") && now.contains("engine_trials/b.rad\n"),
+        now.contains("max-model-len: 131072\n") && now.contains(".local/share/sarissio/engine/b.rad\n"),
         "{now}"
     );
 
@@ -182,7 +182,7 @@ fn start_at_boot_names_both_services() {
     let calls = fs::read_to_string(home.join("calls")).unwrap();
     assert_eq!(
         calls,
-        "--user enable agent-radiance agent-proxy\n--user disable agent-radiance agent-proxy\n"
+        "--user enable sarissio-engine sarissio-gateway\n--user disable sarissio-engine sarissio-gateway\n"
     );
     fs::remove_dir_all(home).unwrap();
 }

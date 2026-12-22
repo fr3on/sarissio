@@ -1,6 +1,6 @@
 //! Run on the server, by the desktop app over SSH: state, start/stop, settings, logs.
 //!
-//! usage: agent-studio ACTION   (arguments as JSON on stdin; the answer is JSON on stdout)
+//! usage: sarissio-control ACTION   (arguments as JSON on stdin; the answer is JSON on stdout)
 //! Only the actions and values listed in `command` are possible.
 
 mod apply;
@@ -25,7 +25,7 @@ use sarissio_common::jv::{obj, s};
 use paths::Paths;
 
 /// The names the studio uses for the two services, and their units.
-const UNITS: [(&str, &str); 2] = [("engine", ENGINE_UNIT), ("proxy", GATEWAY_UNIT)];
+const UNITS: [(&str, &str); 2] = [("engine", ENGINE_UNIT), ("gateway", GATEWAY_UNIT)];
 
 type Result<T> = std::result::Result<T, String>;
 

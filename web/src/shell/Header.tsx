@@ -45,7 +45,7 @@ export function Header({ name, page, arg, now, canStart, dark, toggleTheme, home
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {canStart && <button className="btn btn-primary" onClick={start}><Play size={11} fill="currentColor" />Start</button>}
-          {(now.key === "running" || now.key === "starting" || now.key === "noproxy") && (
+          {(now.key === "running" || now.key === "starting" || now.key === "nogateway") && (
             <>
               <button id="btn-restart" className="btn" disabled={now.key === "starting"} onClick={() => confirm("restart")}><RotateCw size={12} /><span className="hidden sm:inline">Restart</span></button>
               <button id="btn-stop" className="btn" onClick={() => confirm("stop")}><Square size={10} fill="currentColor" /><span className="hidden sm:inline">Stop</span></button>

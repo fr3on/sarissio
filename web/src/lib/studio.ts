@@ -29,12 +29,12 @@ export type Status = {
     version: string
     uptime_s: number
   } | null
-  proxy: { active: Active[]; recent: Request[] } | null
+  gateway: { active: Active[]; recent: Request[] } | null
   settings: Settings
   models: Model[]
   disk: { total: number; free: number } | null
-  versions: { proxy: string }
-  services: { engine: Service; proxy: Service }
+  versions: { gateway: string }
+  services: { engine: Service; gateway: Service }
   address: string
   password: boolean
 }

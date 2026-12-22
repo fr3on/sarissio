@@ -17,7 +17,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
   const [range, setRange] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
   const past = usePast(tab === "finished" ? range : null)
-  const active = status.proxy?.active ?? []
+  const active = status.gateway?.active ?? []
   const e = status.engine
   const writing = active.filter((r) => r.writing).length
   const q = query.trim().toLowerCase()

@@ -21,7 +21,7 @@ const MODELS: [(&str, &str, &str); 2] = [
 
 pub fn status(paths: &Paths) -> Result<Json> {
     let value = settings(paths)?;
-    let proxy = gateway_status(paths, &value);
+    let gateway = gateway_status(paths, &value);
     let models = models(paths).into_iter().map(|(file, bytes)| {
         let (note, from) = MODELS.iter().find(|m| m.0 == file).map_or(("", ""), |m| (m.1, m.2));
         let path = paths.engine_dir.join(&file);
@@ -52,11 +52,11 @@ pub fn status(paths: &Paths) -> Result<Json> {
     Ok(obj([
         ("gpu", gpu::read()),
         ("engine", engine_stats(paths).unwrap_or(Json::Null)),
-        ("proxy", proxy.unwrap_or(Json::Null)),
+        ("gateway", gateway.unwrap_or(Json::Null)),
         ("settings", value.json()),
         ("models", Json::Array(models.collect())),
         ("disk", disk(&paths.engine_dir)),
-        ("versions", obj([("proxy", s(env!("CARGO_PKG_VERSION")))])),
+        ("versions", obj([("gateway", s(env!("CARGO_PKG_VERSION")))])),
         ("services", Json::Object(services)),
         ("address", s(value.listen.clone())),
         ("password", Json::Bool(value.auth)),
@@ -95,7 +95,7 @@ pub fn config(paths: &Paths) -> Result<Json> {
     ]);
     Ok(obj([
         ("engine", s(read(&paths.yaml)?)),
-        ("proxy", s(read(&paths.env)?)),
+        ("gateway", s(read(&paths.env)?)),
         ("files", files),
         ("memory", memory),
     ]))

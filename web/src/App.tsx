@@ -91,7 +91,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const { control, confirm } = useControl(status, reload, setAsk, setBanner)
   const { jobs, submit } = useJobs(reload, setBanner)
 
-  const canStart = now.key === "stopped" || now.key === "failed" || now.key === "noproxy"
+  const canStart = now.key === "stopped" || now.key === "failed" || now.key === "nogateway"
   const ui: Ui = {
     go: setPage,
     restart: () => confirm("restart"),
@@ -141,7 +141,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         <main id="canvas" className="min-w-0 min-h-0 overflow-auto" style={{ background: "var(--bg-canvas)" }}>
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
           {page === "pool" && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
-          {page === "logs" && <Logs ui={ui} src={(["engine", "proxy", "events"] as const).find((s) => s === route.arg) ?? "all"} />}
+          {page === "logs" && <Logs ui={ui} src={(["engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "all"} />}
           {!status && !["search", "pool", "logs"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}

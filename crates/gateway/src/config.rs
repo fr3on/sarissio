@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::rewrite::Options;
 
 pub const USAGE: &str = "\
-agent-proxy --upstream HOST:PORT [options]
+sarissio-gateway --upstream HOST:PORT [options]
   --listen HOST:PORT   where clients connect (127.0.0.1:25601)
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)

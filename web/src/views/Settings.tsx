@@ -28,7 +28,7 @@ const NAMES: Record<keyof Values, string> = { model: "model", context: "context"
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 
-type Config = { engine: string; proxy: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
+type Config = { engine: string; gateway: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
 
 function Group({ title, help, footer, children }: { title: string; help?: string; footer?: ReactNode; children: ReactNode }) {
   return (
@@ -157,7 +157,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               </Row>
               <Row title="Start at boot" help="Start the server when the machine starts. Saved at once.">
                 <label className="switch">
-                  <input type="checkbox" aria-label="Start at boot" checked={status.services.engine.boot && status.services.proxy.boot}
+                  <input type="checkbox" aria-label="Start at boot" checked={status.services.engine.boot && status.services.gateway.boot}
                     onChange={async (e) => ui.toast((await remote("boot", { on: e.target.checked })).error ?? "Saved")} />
                   <span className="switch-track"><span className="switch-knob" /></span>
                 </label>
@@ -236,7 +236,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             <Group title="Software update" help="There is no release source yet, so nothing is checked or installed from here."
               footer={<><span style={{ color: "var(--ink-mut)" }}>New versions are installed with the deploy scripts.</span><button className="btn btn-sm" disabled>Check for updates</button></>}>
               <Row title="Engine" help="Radiance"><Mono>{status.engine?.version ?? "not running"}</Mono></Row>
-              <Row title="Gateway"><Mono>{status.versions?.proxy ?? "unknown"}</Mono></Row>
+              <Row title="Gateway"><Mono>{status.versions?.gateway ?? "unknown"}</Mono></Row>
               <Row title="This app"><Mono>0.1.0</Mono></Row>
             </Group>
             <Group title="Update policy" help="Available once releases are published somewhere.">
@@ -248,7 +248,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
 
           <div hidden={section !== "config"} className="space-y-5">
             {config?.error && <div style={{ color: "var(--err)" }}>{config.error}</div>}
-            {config && !config.error && [config.engine, config.proxy].map((text, i) => (
+            {config && !config.error && [config.engine, config.gateway].map((text, i) => (
               <Group key={i} title={config.files[i].split("/").pop() ?? ""} help={config.files[i]}
                 footer={<><span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>as on the server now</span><button className="btn btn-sm" onClick={() => ui.copy(text, "Copied")}>Copy</button></>}>
                 <pre className="m-0 p-5 mono text-[11.5px] leading-[1.7] overflow-x-auto" style={{ color: "var(--ink-sec)" }}>{text}</pre>
@@ -300,7 +300,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <a className="btn btn-sm" href="/settings/config">View config files</a>
-              <button className="btn btn-sm" disabled={!config || !!config.error} onClick={() => ui.copy(`${config!.engine}\n\n${config!.proxy}`, "Config copied")}>Copy config</button>
+              <button className="btn btn-sm" disabled={!config || !!config.error} onClick={() => ui.copy(`${config!.engine}\n\n${config!.gateway}`, "Config copied")}>Copy config</button>
             </div>
           </div>
         </aside>

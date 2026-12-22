@@ -7,8 +7,8 @@ import type { Banner } from "@/shell/useJobs"
 export function useControl(status: Status | null, reload: () => void, setAsk: (ask: Ask) => void, setBanner: (banner: Banner) => void) {
   const control = useCallback(async (verb: "start" | "stop" | "restart", force = false) => {
     setBanner(null)
-    for (const service of verb === "stop" ? ["engine"] : ["engine", "proxy"]) {
-      if (service === "proxy" && status?.services.proxy.state === "active") continue
+    for (const service of verb === "stop" ? ["engine"] : ["engine", "gateway"]) {
+      if (service === "gateway" && status?.services.gateway.state === "active") continue
       const r = await remote<{ busy?: number }>("control", { service, verb, force })
       if (r.error) return setBanner({ bad: true, text: r.error })
       if (r.busy)

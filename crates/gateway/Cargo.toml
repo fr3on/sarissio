@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "agent-proxy"
+name = "sarissio-gateway"
 path = "src/main.rs"
 
 [dependencies]

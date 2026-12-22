@@ -13,8 +13,8 @@ const ago = (seconds: number) => {
 }
 
 export function Overview({ status, samples, ui }: { status: Status; samples: Sample[]; ui: Ui }) {
-  const { gpu, engine, proxy, settings } = status
-  const active = proxy?.active ?? []
+  const { gpu, engine, gateway, settings } = status
+  const active = gateway?.active ?? []
   const used = engine?.kv_tokens_used ?? 0
   const total = engine?.kv_tokens_total || 1
   const running = active.reduce((sum, r) => sum + r.context, 0)

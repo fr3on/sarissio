@@ -20,7 +20,7 @@ type Props = {
 /** The menu on the left: pages, projects and the card. */
 export function Rail({ page, project, chats, status, now, search, go, setProject }: Props) {
   const projects = [...new Set(chats.map(projectOf))].sort()
-  const badge = (id: Page) => (id === "requests" && status?.proxy?.active.length ? <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{status.proxy.active.length}</span> : null)
+  const badge = (id: Page) => (id === "requests" && status?.gateway?.active.length ? <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{status.gateway.active.length}</span> : null)
   const gpu = status?.gpu
   const used = status?.engine?.kv_tokens_total ? (100 * status.engine.kv_tokens_used) / status.engine.kv_tokens_total : 0
 

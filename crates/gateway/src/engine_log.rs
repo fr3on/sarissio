@@ -152,7 +152,7 @@ pub fn journal(since: u64) -> String {
         .args([
             "--user",
             "-u",
-            "agent-radiance",
+            "sarissio-engine",
             "-o",
             "short-unix",
             "--no-pager",

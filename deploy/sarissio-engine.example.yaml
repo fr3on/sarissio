@@ -1,0 +1,15 @@
+# Radiance settings. Copy to ~/.config/sarissio/sarissio-engine.yaml and set the paths.
+server:
+  host: 127.0.0.1
+  port: 25603
+  radiance-home: /home/you/engine/radiance/build/radiance_home
+memory:
+  gpu-headroom-mib: 384
+models:
+  qwen4:
+    model: /home/you/engine/model.rad
+    max-model-len: 262144
+    max-num-seqs: 12
+    kv-cache-dtype: i8
+    num-speculative-tokens: 2
+    ngram-placement: ram

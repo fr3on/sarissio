@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "agent-studio"
+name = "sarissio-control"
 path = "src/main.rs"
 
 [dependencies]

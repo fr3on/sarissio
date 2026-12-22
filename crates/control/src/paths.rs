@@ -14,7 +14,8 @@ pub struct Paths {
 impl Paths {
     pub fn new() -> Paths {
         let home = PathBuf::from(env::var("HOME").unwrap_or_default());
-        let engine_dir = home.join("engine_trials");
+        // A link made by install.sh to the folder that holds Radiance and the models.
+        let engine_dir = home.join(".local/share/sarissio/engine");
         Paths {
             yaml: home.join(".config/sarissio/sarissio-engine.yaml"),
             env: home.join(".config/sarissio/sarissio-gateway.env"),

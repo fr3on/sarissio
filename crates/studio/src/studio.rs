@@ -50,7 +50,7 @@ impl Remote {
         }
         let home = std::env::var("HOME").unwrap_or_default();
         // One connection, reused, so that polling stays cheap.
-        let control = format!("ControlPath={home}/.ssh/agent-studio-%C");
+        let control = format!("ControlPath={home}/.ssh/sarissio-%C");
         let mut command: Vec<String> = [
             "-o",
             "BatchMode=yes",
