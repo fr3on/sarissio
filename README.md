@@ -113,7 +113,8 @@ you can choose.
 ## Search past chats from an agent
 
 `sarissio mcp` is an MCP server (stdio) with `search` and `read` over opencode's chats and
-imported Claude Code chats. In opencode, add it to `~/.config/opencode/opencode.json`
+the chats stored on that machine (imported Claude Code ones and, on the server, synced ones).
+`search` returns one hit per chat and day before any second one, and takes `from` and `to` dates. In opencode, add it to `~/.config/opencode/opencode.json`
 under `mcp.servers.history` with `codemode: false`.
 
 ## Privacy and limits

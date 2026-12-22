@@ -13,6 +13,9 @@ use crate::sqlite::Db;
 const CHUNK: usize = 1500;
 const SNIPPET: usize = 400;
 const WINDOW: usize = 4000;
+/// How many matches are looked at before repeats are merged.
+const POOL: i64 = 2000;
+pub const MOST: i64 = 12;
 
 pub struct History {
     pub opencode: PathBuf,
@@ -92,6 +95,17 @@ fn describe_tool(part: &Json) -> Option<String> {
         said = Some(format!("{what}\nfailed: {}", jv::tail(&redact(&error), 600)));
     }
     said
+}
+
+fn is_day(day: &str) -> bool {
+    day.len() == 10
+        && day.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
 }
 
 impl History {
@@ -197,8 +211,16 @@ impl History {
         Ok(db)
     }
 
-    /// Hits from both histories, taking turns. None if the query has no words.
-    pub fn find(&self, query: &str, project: &str, limit: usize) -> Result<Option<Vec<Hit>>, String> {
+    /// Hits from both histories, taking turns: first the best one of each chat and day, then
+    /// more of the same while there is room. `days` bounds the date; an empty end is open.
+    /// None if the query has no words.
+    pub fn find(
+        &self,
+        query: &str,
+        project: &str,
+        days: (&str, &str),
+        limit: usize,
+    ) -> Result<Option<Vec<Hit>>, String> {
         let words: Vec<String> = query
             .split(|c: char| !(c.is_alphanumeric() || c == '_'))
             .filter(|w| w.chars().count() > 1)
@@ -210,16 +232,19 @@ impl History {
         }
         let index = self.index()?;
         let like = format!("%{project}%");
+        let days = (days.0, if days.1.is_empty() { "9999-99-99" } else { days.1 });
         let opencode = |match_: &str| -> Result<Vec<Hit>, String> {
             let rows = index.query(
-                "select key, title, folder, date, who, snippet(c, 6, '', '', ' ... ', 60) from c \
-                 where c match ? and folder like ? order by bm25(c), rowid desc limit ?",
-                &[match_.into(), (&like).into(), (limit as i64).into()],
+                "select key, title, folder, date, who, snippet(c, 6, '', '', ' ... ', 60), sid from c \
+                 where c match ? and folder like ? and substr(date, 1, 10) between ? and ? \
+                 order by bm25(c), rowid desc limit ?",
+                &[match_.into(), (&like).into(), days.0.into(), days.1.into(), POOL.into()],
             )?;
             Ok(rows
                 .iter()
                 .map(|r| Hit {
                     id: r.text(0).into(),
+                    chat: r.text(6).into(),
                     title: r.text(1).into(),
                     folder: r.text(2).into(),
                     date: r.text(3).into(),
@@ -229,19 +254,29 @@ impl History {
                 .collect())
         };
         let mut found: Vec<Hit> = Vec::new();
+        let (mut ids, mut texts, mut seen) = (HashSet::new(), HashSet::new(), HashSet::new());
         // Records with all the words, from either history, come before any with only some.
         for join in [" AND ", " OR "] {
-            let seen: HashSet<String> = found.iter().map(|h| h.id.clone()).collect();
             let match_ = words.join(join);
-            let mut lists = [opencode(&match_)?, self.claude.search(&match_, project, limit as i64)?].map(|hits| {
-                hits.into_iter()
-                    .filter(|h| !seen.contains(&h.id))
-                    .collect::<Vec<_>>()
-                    .into_iter()
-            });
+            let mut lists =
+                [opencode(&match_)?, self.claude.search(&match_, project, days, POOL)?].map(|hits| hits.into_iter());
+            let (mut first, mut again) = (Vec::new(), Vec::new());
             for _ in 0..lists.iter().map(|l| l.len()).max().unwrap_or(0) {
-                found.extend(lists.iter_mut().filter_map(Iterator::next));
+                for hit in lists.iter_mut().filter_map(Iterator::next) {
+                    // The same text is stored twice when a chat was resumed or copied.
+                    if !ids.insert(hit.id.clone()) || !texts.insert(hit.snippet.clone()) {
+                        continue;
+                    }
+                    if seen.insert((hit.chat.clone(), jv::head(&hit.date, 10).to_owned())) {
+                        first.push(hit);
+                    } else {
+                        again.push(hit);
+                    }
+                }
             }
+            found.extend(first);
+            let room = limit.saturating_sub(found.len());
+            found.extend(again.into_iter().take(room));
             if found.len() >= limit {
                 break;
             }
@@ -282,12 +317,21 @@ impl History {
         Ok(chats)
     }
 
-    pub fn search(&self, query: &str, project: &str, limit: i64) -> Result<String, String> {
-        let Some(hits) = self.find(query, project, limit.clamp(1, 8) as usize)? else {
+    pub fn search(&self, query: &str, project: &str, days: (&str, &str), limit: i64) -> Result<String, String> {
+        for day in [days.0, days.1] {
+            if !day.is_empty() && !is_day(day) {
+                return Ok(format!("Write dates as YYYY-MM-DD, not {day}."));
+            }
+        }
+        let Some(mut hits) = self.find(query, project, days, limit.clamp(1, MOST) as usize)? else {
             return Ok("Give at least one word to search for.".into());
         };
         if hits.is_empty() {
             return Ok("Nothing found in past chats.".into());
+        }
+        // Chosen by how well they match; asked for a period, they read as a timeline.
+        if days != ("", "") {
+            hits.sort_by(|a, b| a.date.cmp(&b.date));
         }
         let parts: Vec<String> = hits
             .iter()

@@ -43,6 +43,8 @@ pub struct Record {
 
 pub struct Hit {
     pub id: String,
+    /// Which chat it is from, subagents counted with their chat.
+    pub chat: String,
     pub title: String,
     pub folder: String,
     pub date: String,
@@ -260,22 +262,36 @@ impl Store {
         Ok(order.iter().filter_map(|session| found.remove(session)).collect())
     }
 
-    /// Best first. `match_` is an FTS5 query.
-    pub fn search(&self, match_: &str, folder: &str, limit: i64) -> Result<Vec<Hit>, String> {
+    /// Best first. `match_` is an FTS5 query; `days` are the first and last day wanted.
+    pub fn search(&self, match_: &str, folder: &str, days: (&str, &str), limit: i64) -> Result<Vec<Hit>, String> {
         if !self.db.exists() {
             return Ok(Vec::new());
         }
         let like = format!("%{folder}%");
         let rows = self.connect()?.query(
-            "select m.id, m.title, m.folder, m.date, m.who, snippet(msg_fts, 0, '', '', ' ... ', 60) \
+            "select m.id, m.title, m.folder, m.date, m.who, snippet(msg_fts, 0, '', '', ' ... ', 60), m.file \
              from msg_fts join msg m on m.id = msg_fts.rowid \
-             where msg_fts match ? and coalesce(m.folder, '') like ? order by bm25(msg_fts) limit ?",
-            &[match_.into(), (&like).into(), limit.into()],
+             where msg_fts match ? and coalesce(m.folder, '') like ? \
+             and substr(coalesce(m.date, ''), 1, 10) between ? and ? order by bm25(msg_fts) limit ?",
+            &[
+                match_.into(),
+                (&like).into(),
+                days.0.into(),
+                days.1.into(),
+                limit.into(),
+            ],
         )?;
         Ok(rows
             .iter()
             .map(|r| Hit {
                 id: format!("cc:{}", r.int(0)),
+                chat: r
+                    .text(6)
+                    .split("/subagents/")
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches(".jsonl")
+                    .into(),
                 title: r.text(1).into(),
                 folder: r.text(2).into(),
                 date: r.text(3).into(),

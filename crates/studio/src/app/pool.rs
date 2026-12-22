@@ -7,7 +7,7 @@ use crate::jv::{self, text, Json};
 /// The pool page and search, over the history on this machine.
 pub(crate) fn pool(history: &History, action: &str, body: &Json) -> Result<Json, String> {
     match action {
-        "search" => history.find(text(body, "query"), "", 30).map(|hits| {
+        "search" => history.find(text(body, "query"), "", ("", ""), 30).map(|hits| {
             let hits = hits.unwrap_or_default().into_iter().map(|h| {
                 jv::obj([
                     ("id", jv::s(h.id)),

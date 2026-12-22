@@ -118,7 +118,7 @@ fn import_search_read_and_delete() {
     };
     assert!(!stored(&key), "key never stored");
 
-    let hits = |word: &str| store.search(&format!("\"{word}\""), "", 10).unwrap();
+    let hits = |word: &str| store.search(&format!("\"{word}\""), "", ("", "9999"), 10).unwrap();
     assert_eq!(hits("footer")[0].title, "Footer");
     assert_eq!(hits("قررنا").len(), 1);
     assert!(!hits("build").is_empty() && !hits("Module").is_empty());
@@ -152,7 +152,7 @@ fn import_search_read_and_delete() {
         claude: store.clone(),
     };
     let order: Vec<String> = history
-        .find("footer links", "", 5)
+        .find("footer links", "", ("", ""), 5)
         .unwrap()
         .unwrap()
         .into_iter()
@@ -160,7 +160,7 @@ fn import_search_read_and_delete() {
         .collect();
     assert_eq!(order[0], "Footer");
     assert!(order.iter().position(|t| t == "Other").unwrap() > 0);
-    assert!(history.search("footer links", "", 5).unwrap().contains("cc:"));
+    assert!(history.search("footer links", "", ("", ""), 5).unwrap().contains("cc:"));
     assert!(history.read(&hits("soon")[0].id).unwrap().contains("soon"));
     assert_eq!(history.read("cc:999999").unwrap(), "No record with that id.");
 
@@ -294,5 +294,101 @@ fn the_search_tool_over_stdio() {
     assert!(said[7].starts_with("Give at least"));
     assert_eq!(said[8], "Nothing found in past chats.", "current question not returned");
     assert!(!out.contains("MIIFAKE") && said[9].contains("deploy.pem"));
+    fs::remove_dir_all(&tmp).unwrap();
+}
+
+#[test]
+fn repeats_are_merged_and_dates_bound_the_search() {
+    let tmp = folder("merge");
+    let path = tmp.join("t.db");
+    let db = Db::open(&path).unwrap();
+    db.batch(OPENCODE).unwrap();
+    let add = |sql: &str, values: &[&str]| {
+        let values: Vec<_> = values.iter().map(|v| (*v).into()).collect();
+        db.query(sql, &values).unwrap();
+    };
+    // Noon UTC, so the local day is the same almost everywhere.
+    let noon =
+        |day: i64| (1_700_000_000_000_i64 - 1_700_000_000_000 % 86_400_000 + day * 86_400_000 + 43_200_000).to_string();
+    let say = |chat: &str, id: &str, seq: i64, day: i64, text: &str| {
+        let data = jv::out(&jv::obj([("text", jv::s(text))]));
+        add(
+            "insert into session_message values (?,?,'user',?,?,?)",
+            &[id, chat, &seq.to_string(), &data, &noon(day)],
+        );
+    };
+    for (chat, day) in [("busy", 2), ("old", 0), ("copy", 0)] {
+        add("insert into session_v2 values (?,?,'/p',?)", &[chat, chat, &noon(day)]);
+    }
+    for i in 0..10 {
+        say(
+            "busy",
+            &format!("b{i}"),
+            i,
+            2,
+            &format!("astrolabe astrolabe build step {i}"),
+        );
+    }
+    say(
+        "old",
+        "o1",
+        1,
+        0,
+        "created the astrolabe repository, with a long note around it so it ranks low",
+    );
+    say("copy", "c1", 1, 0, "astrolabe astrolabe build step 3");
+    // The newest question is left out of the search, so it is put in another chat.
+    add("insert into session_v2 values ('n','now','/p',?)", &[&noon(9)]);
+    say("n", "q", 1, 9, "what now");
+    drop(db);
+
+    let search = |args: &str| {
+        let input = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"search","arguments":{args}}}}}"#
+        );
+        let mut child = Command::new(env!("CARGO_BIN_EXE_sarissio"))
+            .arg("mcp")
+            .env("OPENCODE_DB", &path)
+            .env("HISTORY_DB", tmp.join("none.db"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{input}").unwrap();
+        let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+        let reply = Json::parse(out.trim()).unwrap();
+        jv::text(&jv::list(reply.get("result").unwrap(), "content")[0], "text").to_owned()
+    };
+    let day = |n: i64| {
+        let db = Db::memory().unwrap();
+        let row = db
+            .query("select date(? / 1000, 'unixepoch')", &[noon(n).as_str().into()])
+            .unwrap();
+        row[0].text(0).to_owned()
+    };
+
+    // Ten hits from one chat do not push the other day out.
+    let two = search(r#"{"query":"astrolabe","limit":2}"#);
+    assert!(
+        two.contains("created the astrolabe") && two.contains("chat: busy"),
+        "{two}"
+    );
+    // With room left, the same chat and day gives more, and copied text shows once.
+    let many = search(r#"{"query":"astrolabe","limit":12}"#);
+    assert_eq!(many.matches("[id ").count(), 11, "{many}");
+    assert_eq!(many.matches("build step 3").count(), 1, "{many}");
+    // Both ends of a period count, and a period reads oldest first.
+    let only = search(&format!(
+        r#"{{"query":"astrolabe","from":"{}","to":"{}"}}"#,
+        day(2),
+        day(2)
+    ));
+    assert!(only.contains("chat: busy") && !only.contains("created the"), "{only}");
+    let both = search(&format!(r#"{{"query":"astrolabe","from":"{}","limit":2}}"#, day(0)));
+    assert!(
+        both.find("chat: busy") > both.find("chat: old").or(both.find("chat: copy")),
+        "{both}"
+    );
+    assert!(search(r#"{"query":"astrolabe","from":"last week"}"#).starts_with("Write dates"));
     fs::remove_dir_all(&tmp).unwrap();
 }
