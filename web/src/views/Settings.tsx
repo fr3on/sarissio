@@ -18,6 +18,7 @@ export type Section = (typeof SECTIONS)[number][0]
 const APIS = [
   ["OpenAI Chat Completions", "/v1/chat/completions", "Streaming, tool calls, images with the vision model", true],
   ["OpenAI Completions", "/v1/completions", "Plain text completion", true],
+  ["OpenAI Responses", "/v1/responses", "Codex", true],
   ["Anthropic Messages", "/v1/messages", "Claude Code and other Anthropic clients", true],
   ["Token counts", "/v1/messages/count_tokens", "Size of a request before sending it", true],
   ["Models and embeddings", "/v1/models", "What is being served; also /v1/embeddings", true],

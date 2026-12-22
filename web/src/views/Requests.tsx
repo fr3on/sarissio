@@ -8,7 +8,7 @@ import { RANGES, reused, usePast, when } from "@/lib/past"
 import type { Status } from "@/lib/studio"
 import type { Ui } from "@/App"
 
-const API: Record<string, string> = { "/v1/chat/completions": "chat", "/v1/messages": "messages", "/v1/completions": "completions", "/v1/embeddings": "embeddings" }
+const API: Record<string, string> = { "/v1/chat/completions": "chat", "/v1/messages": "messages", "/v1/responses": "responses", "/v1/completions": "completions", "/v1/embeddings": "embeddings" }
 const or = (v: number | null, show: (n: number) => string = String) => (v === null ? "—" : show(v))
 
 export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "live" | "finished" }) {
