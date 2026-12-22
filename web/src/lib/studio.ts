@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useState } from "react"
+import { call } from "./api"
+
+export type Service = { state: string; boot: boolean; since: string; restarts: string }
+export type Settings = { seqs: number; context: number; headroom: number; model: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
+export type Request = {
+  ago: number
+  messages: number
+  context: number
+  thoughts: number
+  repeats: number
+  first: number | null
+  total: number
+  ok: boolean
+}
+export type Active = { seconds: number; messages: number; context: number; writing: boolean; removed?: number }
+export type Model = { file: string; bytes: number; note: string; from: string; path: string; modified: number }
+export type Status = {
+  gpu: { used: number; total: number; busy: number; temp: number; watts: number } | null
+  engine: {
+    running: number
+    waiting: number
+    kv_tokens_used: number
+    kv_tokens_total: number
+    prefix_hit_rate: number
+    decode_tps: number
+    prefill_tps: number
+    total_requests: number
+    version: string
+    uptime_s: number
+  } | null
+  proxy: { active: Active[]; recent: Request[] } | null
+  settings: Settings
+  models: Model[]
+  disk: { total: number; free: number } | null
+  versions: { proxy: string }
+  services: { engine: Service; proxy: Service }
+  address: string
+  password: boolean
+}
+export type Sample = { at: number; busy: number; speed: number; read: number; context: number }
+
+export const remote = <T,>(action: string, args: unknown = {}) => call<T>("studio", { action, args })
+
+/** The server's state, asked again 2 s after each answer; keeps five minutes for the charts. */
+export function useStatus() {
+  const [status, setStatus] = useState<Status | null>(null)
+  const [error, setError] = useState("")
+  const [samples, setSamples] = useState<Sample[]>([])
+
+  // The charts start from what the server recorded, not empty.
+  useEffect(() => {
+    remote<{ samples: Sample[] }>("history", { minutes: 5 }).then((r) => {
+      if (!r.error) setSamples((live) => [...r.samples.map((s) => ({ ...s, at: s.at * 1000 })).filter((s) => !live.length || s.at < live[0].at), ...live])
+    })
+  }, [])
+
+  const load = useCallback(async () => {
+    const reply = await remote<Status>("status")
+    setError(reply.error ?? "")
+    if (reply.error) return
+    setStatus(reply)
+    const e = reply.engine
+    const sample = {
+      at: Date.now(),
+      busy: reply.gpu?.busy ?? 0,
+      speed: e?.running ? e.decode_tps : 0,
+      read: e?.running ? e.prefill_tps : 0,
+      context: e?.kv_tokens_total ? (100 * e.kv_tokens_used) / e.kv_tokens_total : 0,
+    }
+    setSamples((list) => [...list.filter((s) => sample.at - s.at < 300_000), sample])
+  }, [])
+
+  useEffect(() => {
+    let timer: number
+    let stopped = false
+    const loop = async () => {
+      await load()
+      if (!stopped) timer = window.setTimeout(loop, 2000)
+    }
+    loop()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [load])
+
+  return { status, error, samples, reload: load }
+}

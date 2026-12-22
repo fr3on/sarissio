@@ -1,0 +1,16 @@
+[Unit]
+Description=Radiance model server
+# Keep trying: there is nothing else to serve the model.
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/engine_trials
+# A stopped server holds the port for up to a minute and Radiance cannot bind until then.
+ExecStartPre=/bin/bash -c 'for _ in $$(seq 100); do [ -z "$$(ss -Htan sport = :25603)" ] && exit 0; sleep 1; done'
+ExecStart=%h/engine_trials/radiance/build/bin/radiance --config %h/.config/sarissio/sarissio-engine.yaml
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

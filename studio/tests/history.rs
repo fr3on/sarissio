@@ -1,0 +1,178 @@
+//! Import from a made-up Claude Code log and search a made-up opencode database.
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::{env, fs};
+
+use sarissio::claude::Store;
+use sarissio::history::History;
+use sarissio::jv::{self, Json};
+use sarissio::sqlite::Db;
+
+const OPENCODE: &str = "create table session_v2(id, title, directory, time_created);
+create table session_message(id, session_id, type, seq, data, time_created);
+create table session_part(message_id, ordinal, data);";
+
+fn folder(name: &str) -> PathBuf {
+    let path = env::temp_dir().join(format!("sarissio-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&path);
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn line(uid: &str, kind: &str, content: Json, extra: Option<(&str, Json)>) -> String {
+    let mut entry = jv::obj([
+        ("type", jv::s(kind)),
+        ("uuid", jv::s(uid)),
+        ("cwd", jv::s("/p/cube")),
+        ("timestamp", jv::s("2026-01-02T03:04:05Z")),
+        ("message", jv::obj([("content", content)])),
+    ]);
+    if let Some((key, value)) = extra {
+        entry.set(key, value);
+    }
+    jv::out(&entry)
+}
+
+fn blocks(json: &str) -> Json {
+    Json::parse(json).unwrap()
+}
+
+#[test]
+fn import_search_read_and_delete() {
+    let tmp = folder("claude");
+    let project = tmp.join("projects/-p-cube");
+    fs::create_dir_all(project.join("s1/subagents")).unwrap();
+    let key = format!("ghp_{}", "Z9y8".repeat(8)); // made up
+    let chat = [
+        r#"{"type":"custom-title","customTitle":"Footer"}"#.to_owned(),
+        line("1", "user", jv::s(format!("fix the footer links, token is {key}")), None),
+        line("2", "assistant", blocks(r#"[{"type":"thinking","thinking":"hiddenthought"},
+            {"type":"text","text":"They now say soon. قررنا"},{"type":"tool_use","name":"Bash","input":{"command":"npm run build"}}]"#), None),
+        line("3", "user", blocks(r#"[{"type":"tool_result","is_error":true,"content":"Module not found"}]"#), None),
+        line("4", "user", blocks(r#"[{"type":"tool_result","content":"filecontents"}]"#), None),
+        line("5", "user", jv::s("<task-notification>injectedword</task-notification>"), None),
+        line("6", "user", jv::s("summaryword"), Some(("isCompactSummary", Json::Bool(true)))),
+        line("7", "user", jv::s("real question <system-reminder>reminderword</system-reminder>"), None),
+        r#"{"type": "user", "uuid": "8", "mess"#.to_owned(), // half written
+    ];
+    fs::write(project.join("s1.jsonl"), chat.join("\n")).unwrap();
+    fs::write(project.join("s2.jsonl"), format!("{}\n", chat[1])).unwrap(); // a resumed copy
+    fs::write(project.join("s1/subagents/a.jsonl"), line("9", "assistant", jv::s("agentword found"), None)).unwrap();
+
+    let store = Store { projects: tmp.join("projects"), db: tmp.join("h/history.db") };
+    let names = ["-p-cube", "../..", "nope"].map(String::from);
+    assert_eq!(store.import(&names, |_, _| {}).unwrap(), 6);
+    assert_eq!(store.import(&names[..1], |_, _| {}).unwrap(), 0, "nothing twice");
+    assert_eq!(fs::metadata(&store.db).unwrap().permissions().mode() & 0o777, 0o600);
+    let stored = |word: &str| fs::read(&store.db).unwrap().windows(word.len()).any(|w| w == word.as_bytes());
+    assert!(!stored(&key), "key never stored");
+
+    let hits = |word: &str| store.search(&format!("\"{word}\""), "", 10).unwrap();
+    assert_eq!(hits("footer")[0].title, "Footer");
+    assert_eq!(hits("قررنا").len(), 1);
+    assert!(!hits("build").is_empty() && !hits("Module").is_empty());
+    for hidden in ["hiddenthought", "filecontents", "injectedword", "summaryword", "reminderword"] {
+        assert!(hits(hidden).is_empty(), "{hidden}");
+    }
+    assert!(!hits("question").is_empty(), "reminder cut, message kept");
+    assert_eq!(hits("agentword")[0].who, "subagent assistant");
+    let number = hits("soon")[0].id[3..].parse().unwrap();
+    assert_eq!(store.around(number, 2).unwrap().unwrap().0, "Footer");
+
+    // A weak opencode match ranks below the full one from the import.
+    let opencode = tmp.join("opencode.db");
+    Db::open(&opencode).unwrap().batch(&format!("{OPENCODE}
+        insert into session_v2 values ('s','Other','/p/x',1000);
+        insert into session_message values ('w','s','user',1,'{{\"text\": \"footer only here\"}}',1000);
+        insert into session_message values ('z','s','user',2,'{{\"text\": \"now\"}}',9000);")).unwrap();
+    let history = History { opencode, claude: store.clone() };
+    let order: Vec<String> = history.find("footer links", "", 5).unwrap().unwrap().into_iter().map(|h| h.title).collect();
+    assert_eq!(order[0], "Footer");
+    assert!(order.iter().position(|t| t == "Other").unwrap() > 0);
+    assert!(history.search("footer links", "", 5).unwrap().contains("cc:"));
+    assert!(history.read(&hits("soon")[0].id).unwrap().contains("soon"));
+    assert_eq!(history.read("cc:999999").unwrap(), "No record with that id.");
+
+    store.delete("-p-cube").unwrap();
+    assert!(hits("footer").is_empty() && !stored("Module not found"), "deleted");
+    assert_eq!(store.import(&names[..1], |_, _| {}).unwrap(), 6, "can import again");
+    fs::remove_dir_all(&tmp).unwrap();
+}
+
+#[test]
+fn the_search_tool_over_stdio() {
+    let tmp = folder("mcp");
+    let path = tmp.join("t.db");
+    let db = Db::open(&path).unwrap();
+    db.batch(OPENCODE).unwrap();
+    let add = |sql: &str, values: &[&str]| {
+        let values: Vec<_> = values.iter().map(|v| (*v).into()).collect();
+        db.query(sql, &values).unwrap();
+    };
+    let message = |text: &str| jv::out(&jv::obj([("text", jv::s(text))]));
+    let key = format!("hf_{}", "a1B2".repeat(8)); // made up
+    add("insert into session_v2 values ('s','Footer work','/p/cube',1000)", &[]);
+    add("insert into session_message values ('u','s','user',1,?,1000)", &[&message(&format!("set HF_TOKEN={key} and fix the footer links"))]);
+    add("insert into session_message values ('a','s','assistant',2,'{}',2000)", &[]);
+    let pem = format!("-----BEGIN RSA PRIVATE KEY-----\\n{}-----END RSA PRIVATE KEY-----", "MIIFAKEKEYMATERIAL\\n".repeat(60)); // made up
+    let parts = [
+        r##"{"type":"text","text":"Decided: community links show soon instead of href=\"#\". قررنا نخلي الروابط قريبا"}"##.to_owned(),
+        r#"{"type":"reasoning","text":"secretthought"}"#.to_owned(),
+        r#"{"type":"tool","name":"history_search","state":{"input":{"query":"selfcall"}}}"#.to_owned(),
+        r#"{"type":"tool","name":"shell","state":{"status":"completed","input":{"command":"npm run build"},"metadata":{"exit":1},"content":[{"type":"text","text":"Module not found"}]}}"#.to_owned(),
+        format!(r#"{{"type":"tool","name":"shell","state":{{"status":"completed","input":{{"command":"cat deploy.pem"}},"metadata":{{"exit":1}},"content":[{{"type":"text","text":"{pem}"}}]}}}}"#),
+    ];
+    for (i, part) in parts.iter().enumerate() {
+        add(&format!("insert into session_part values ('a',{i},?)"), &[part]);
+    }
+    add("insert into session_v2 values ('n','New chat','/p/cube',9000)", &[]);
+    add("insert into session_message values ('q','n','user',1,?,9000)", &[&message("what about the footer links zyxq")]);
+    drop(db);
+
+    let tool = |name: &str, args: &str| format!(r#""method":"tools/call","params":{{"name":"{name}","arguments":{args}}}"#);
+    let calls = [
+        r#""method":"initialize","params":{}"#.to_owned(),
+        r#""method":"tools/list""#.to_owned(),
+        tool("search", r#"{"query":"footer links"}"#),
+        tool("search", r##"{"query":"href=\"#\""}"##),
+        tool("search", r#"{"query":"الروابط"}"#),
+        tool("search", r#"{"query":"secretthought selfcall"}"#),
+        tool("search", r#"{"query":"Module not found"}"#),
+        tool("read", r#"{"id":"u.0.0"}"#),
+        tool("read", r#"{"id":"nope"}"#),
+        tool("search", r##"{"query":"#"}"##),
+        tool("search", r#"{"query":"zyxq"}"#),
+        tool("search", r#"{"query":"deploy pem"}"#),
+    ];
+    let mut input = String::from("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+    for (i, call) in calls.iter().enumerate() {
+        input += &format!("{{\"jsonrpc\":\"2.0\",\"id\":{i},{call}}}\n");
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sarissio"))
+        .arg("mcp")
+        .env("OPENCODE_DB", &path)
+        .env("HISTORY_DB", tmp.join("none.db"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let replies: Vec<Json> = out.lines().map(|l| Json::parse(l).unwrap().get("result").unwrap().clone()).collect();
+    assert_eq!(replies.len(), calls.len());
+    let said: Vec<&str> = replies[2..].iter().map(|r| jv::text(&jv::list(r, "content")[0], "text")).collect();
+    assert_eq!(jv::list(&replies[1], "tools").len(), 2);
+    assert!(said[0].contains("Footer work"));
+    assert!(said[1].contains("soon"));
+    assert!(said[2].contains("قررنا"));
+    assert_eq!(said[3], "Nothing found in past chats.", "thinking and own calls skipped");
+    assert!(said[4].contains("failed"));
+    assert!(!out.contains(&key) && said[5].contains("removed"));
+    assert_eq!(said[6], "No record with that id.");
+    assert!(said[7].starts_with("Give at least"));
+    assert_eq!(said[8], "Nothing found in past chats.", "current question not returned");
+    assert!(!out.contains("MIIFAKE") && said[9].contains("deploy.pem"));
+    fs::remove_dir_all(&tmp).unwrap();
+}

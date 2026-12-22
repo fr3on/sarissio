@@ -1,0 +1,16 @@
+[Unit]
+Description=Sarissio gateway (in front of the model)
+StartLimitIntervalSec=0
+
+[Service]
+# GATEWAY_EXTRA (timeout, API key file) is written by the app's settings; it may be absent.
+# LISTEN=address:port goes in this file, which stays on the server.
+EnvironmentFile=%h/.config/sarissio/sarissio-gateway.env
+# CONTEXT must match the engine's max-model-len; the studio keeps them together.
+ExecStart=%h/rust_proxy/bin/agent-proxy --listen ${LISTEN} --upstream 127.0.0.1:25603 --context ${CONTEXT} --threshold ${THRESHOLD} --history %h/.local/share/sarissio/history $GATEWAY_EXTRA
+# The network address may not be there yet at boot.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

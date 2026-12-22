@@ -1,0 +1,121 @@
+//! The server helper against a made-up home, a pretend systemctl and a pretend engine.
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::{env, fs};
+
+/// Answers like the model server: healthy unless the settings file asks for 16 slots.
+fn engine(yaml: std::path::PathBuf) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let len = stream.read(&mut request).unwrap();
+            let chat = request[..len].starts_with(b"POST");
+            let broken = fs::read_to_string(&yaml).unwrap().contains("max-num-seqs: 16");
+            let body = match (chat, broken) {
+                (false, _) => r#"{"running":0,"version":"t"}"#,
+                (true, false) => r#"{"choices":[{"message":{"content":"Ready."}}]}"#,
+                (true, true) => r#"{"choices":[{"message":{"content":""}}]}"#,
+            };
+            let _ = write!(stream, "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        }
+    });
+    address
+}
+
+fn call(home: &Path, engine: &str, action: &str, input: &str) -> String {
+    let path = format!("{}:{}", home.join("bin").display(), env::var("PATH").unwrap());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agent-studio"))
+        .arg(action)
+        .envs([("HOME", home.to_str().unwrap()), ("PATH", &path), ("STUDIO_ENGINE", engine)])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn settings_are_checked_applied_and_restored() {
+    let home = env::temp_dir().join(format!("studio-test-{}", std::process::id()));
+    for folder in ["bin", "engine_trials", "rust_proxy", ".config/sarissio"] {
+        fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    let systemctl = home.join("bin/systemctl");
+    fs::write(&systemctl, "#!/bin/sh\necho \"$@\" >>\"$HOME/calls\"\necho ActiveState=active\n").unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let yaml = home.join(".config/sarissio/sarissio-engine.yaml");
+    let env_file = home.join(".config/sarissio/sarissio-gateway.env");
+    let start = "server:\n  model: /x/a.rad\n  max-num-seqs: 8\n  max-model-len: 262144\n  gpu-headroom-mib:  384\n";
+    fs::write(&yaml, start).unwrap();
+    fs::write(&env_file, "LISTEN=127.0.0.1:1\nTHRESHOLD=0.6\n").unwrap();
+    for model in ["a.rad", "b.rad"] {
+        fs::write(home.join("engine_trials").join(model), "x").unwrap();
+    }
+    let engine = engine(yaml.clone());
+    let run = |action: &str, input: &str| call(&home, &engine, action, input);
+    let calls = || fs::read_to_string(home.join("calls")).unwrap_or_default();
+
+    for bad in [r#"{"seqs":17}"#, r#"{"context":1000}"#, r#"{"headroom":95}"#, r#"{"threshold":0.1}"#, r#"{"model":"../a.rad"}"#] {
+        assert!(run("apply", &format!(r#"{{"settings":{bad}}}"#)).contains("error"), "{bad}");
+    }
+    assert!(run("nonsense", "").contains("unknown action"));
+    assert!(run("control", r#"{"service":"sshd","verb":"stop"}"#).contains("unknown service"));
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), start);
+    assert_eq!(calls(), "");
+
+    // Only the threshold: the engine is left running.
+    let done = run("apply", r#"{"settings":{"threshold":0.7}}"#);
+    assert!(done.contains(r#""restarted_engine":false"#), "{done}");
+    assert!(fs::read_to_string(&env_file).unwrap().contains("THRESHOLD=0.7\n"));
+    assert!(!calls().contains("restart agent-radiance"));
+
+    let done = run("apply", r#"{"settings":{"model":"b.rad","context":131072}}"#);
+    assert!(done.contains(r#""restarted_engine":true"#), "{done}");
+    let now = fs::read_to_string(&yaml).unwrap();
+    assert!(now.contains("max-model-len: 131072\n") && now.contains("engine_trials/b.rad\n"), "{now}");
+
+    // A setting the engine cannot answer with is undone.
+    let done = run("apply", r#"{"settings":{"seqs":16}}"#);
+    assert!(done.contains(r#""restored":true"#) && done.contains(r#""ok":true"#), "{done}");
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), now);
+
+    // The heartbeat is the engine's; the timeout and key are the gateway's.
+    let done = run("apply", r#"{"settings":{"keepalive":5}}"#);
+    assert!(done.contains(r#""restarted_engine":true"#), "{done}");
+    assert!(fs::read_to_string(&yaml).unwrap().contains("scheduler:\n  keepalive: 5s"));
+    let done = run("apply", r#"{"settings":{"timeout":300}}"#);
+    assert!(done.contains(r#""restarted_engine":false"#), "{done}");
+    assert!(fs::read_to_string(&env_file).unwrap().contains("GATEWAY_EXTRA=--timeout 300\n"));
+    assert!(run("key", "").contains("error"), "no key while it is off");
+    for bad in [r#"{"listen":"0.0.0.0:9000"}"#, r#"{"listen":"127.0.0.1:25603"}"#, r#"{"listen":"203.0.113.7:9000"}"#, r#"{"keepalive":0}"#, r#"{"timeout":5}"#] {
+        assert!(run("apply", &format!(r#"{{"settings":{bad}}}"#)).contains("error"), "{bad}");
+    }
+    // Nothing answers at the pretend address with a key, so the change is undone.
+    let before = fs::read_to_string(&env_file).unwrap();
+    let done = run("apply", r#"{"settings":{"auth":true}}"#);
+    assert!(done.contains(r#""restored":true"#), "{done}");
+    assert_eq!(fs::read_to_string(&env_file).unwrap(), before);
+    // With an engine change too, both files and both services go back.
+    let done = run("apply", r#"{"settings":{"seqs":12,"auth":true}}"#);
+    assert!(done.contains(r#""restored":true"#), "{done}");
+    assert_eq!(fs::read_to_string(&env_file).unwrap(), before);
+    assert!(fs::read_to_string(&yaml).unwrap().contains("max-num-seqs: 8"));
+    let kept = fs::read_to_string(&yaml).unwrap();
+    let done = run("apply", r#"{"rehearse":true,"settings":{}}"#);
+    assert!(done.contains(r#""restored":true"#), "{done}");
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), kept);
+
+    assert!(run("status", "").contains(r#""seqs":8"#));
+    assert!(run("config", "").contains("max-num-seqs: 8"));
+    // What was done is in the history.
+    let past = run("history", r#"{"minutes":60}"#);
+    assert!(past.contains("settings ") && past.contains("failed, the old settings are back"), "{past}");
+    fs::remove_dir_all(&home).unwrap();
+}

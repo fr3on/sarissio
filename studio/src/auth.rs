@@ -1,0 +1,299 @@
+//! One username and password for the web app, and the sessions of who signed in.
+//! Nothing is open without them. Passwords are kept as PBKDF2-SHA256 from the system's
+//! own library.
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::net::IpAddr;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use crate::sqlite::Db;
+
+const ROUNDS: u32 = 600_000;
+/// A session ends this long after it began, or after this long unused.
+pub const LASTS: Duration = Duration::from_secs(7 * 24 * 3600);
+const IDLE: Duration = Duration::from_secs(12 * 3600);
+const SESSIONS: usize = 32;
+const TRIES: usize = 8;
+const WAIT: Duration = Duration::from_secs(300);
+
+#[cfg(target_os = "linux")]
+fn derive(password: &[u8], salt: &[u8], rounds: u32) -> Option<[u8; 32]> {
+    use std::ffi::{c_char, c_int, c_void};
+    #[link(name = "libcrypto.so.3", modifiers = "+verbatim")]
+    extern "C" {
+        fn EVP_sha256() -> *const c_void;
+        fn PKCS5_PBKDF2_HMAC(pass: *const c_char, passlen: c_int, salt: *const u8, saltlen: c_int, iter: c_int, digest: *const c_void, keylen: c_int, out: *mut u8) -> c_int;
+    }
+    let mut out = [0u8; 32];
+    // SAFETY: the lengths are those of the slices and of `out`.
+    let ok = unsafe {
+        PKCS5_PBKDF2_HMAC(password.as_ptr().cast(), password.len() as c_int, salt.as_ptr(), salt.len() as c_int, rounds as c_int, EVP_sha256(), 32, out.as_mut_ptr())
+    };
+    (ok == 1).then_some(out)
+}
+
+#[cfg(target_os = "macos")]
+fn derive(password: &[u8], salt: &[u8], rounds: u32) -> Option<[u8; 32]> {
+    use std::ffi::{c_char, c_int};
+    extern "C" {
+        fn CCKeyDerivationPBKDF(algorithm: u32, pass: *const c_char, passlen: usize, salt: *const u8, saltlen: usize, prf: u32, rounds: u32, out: *mut u8, outlen: usize) -> c_int;
+    }
+    let mut out = [0u8; 32];
+    // SAFETY: the lengths are those of the slices and of `out`. 2 is PBKDF2, 3 is HMAC-SHA256.
+    let code = unsafe {
+        CCKeyDerivationPBKDF(2, password.as_ptr().cast(), password.len(), salt.as_ptr(), salt.len(), 3, rounds, out.as_mut_ptr(), 32)
+    };
+    (code == 0).then_some(out)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn random_hex(bytes: usize) -> Result<String, String> {
+    let mut buffer = vec![0u8; bytes];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut buffer))
+        .map_err(|e| format!("no random numbers: {e}"))?;
+    Ok(hex(&buffer))
+}
+
+/// Compare without giving away how much matched.
+pub fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |seen, (a, b)| seen | (a ^ b)) == 0
+}
+
+struct Session {
+    began: Instant,
+    used: Instant,
+}
+
+impl Session {
+    fn live(&self) -> bool {
+        self.began.elapsed() < LASTS && self.used.elapsed() < IDLE
+    }
+}
+
+pub struct Auth {
+    folder: PathBuf,
+    sessions: Mutex<HashMap<String, Session>>,
+    /// Wrong or unfinished tries, by the address they came from.
+    tries: Mutex<Vec<(IpAddr, Instant)>>,
+    /// One password is worked on at a time, so guessing cannot take every core.
+    hashing: Mutex<()>,
+}
+
+fn held<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Auth {
+    pub fn new(folder: PathBuf) -> Result<Auth, String> {
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(|e| e.to_string())?;
+        let auth = Auth { folder, sessions: Mutex::default(), tries: Mutex::default(), hashing: Mutex::default() };
+        // The first account needs a code only someone on the machine can read.
+        if auth.name()?.is_none() && !auth.code_file().exists() {
+            let code = random_hex(6)?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(auth.code_file())
+                .and_then(|mut f| writeln!(f, "{code}"))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(auth)
+    }
+
+    /// The first setup was gone through to the end.
+    pub fn set_up(&self) -> bool {
+        self.folder.join("set-up").exists()
+    }
+
+    pub fn finish_setup(&self) -> Result<(), String> {
+        fs::write(self.folder.join("set-up"), "").map_err(|e| e.to_string())
+    }
+
+    /// A new key for the sync program; any older one stops working.
+    pub fn new_sync_key(&self) -> Result<String, String> {
+        let key = random_hex(32)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(self.folder.join("sync-key"))
+            .and_then(|mut f| writeln!(f, "{}", Self::stored(&key)?))
+            .map_err(|e| e.to_string())?;
+        Ok(key)
+    }
+
+    pub fn sync_key_is(&self, key: &str) -> bool {
+        let kept = fs::read_to_string(self.folder.join("sync-key")).unwrap_or_default();
+        !kept.trim().is_empty() && Self::stored(key).is_ok_and(|h| same(h.as_bytes(), kept.trim().as_bytes()))
+    }
+
+    /// Only a hash is kept. One round is enough: the key is long and random.
+    fn stored(key: &str) -> std::io::Result<String> {
+        derive(key.as_bytes(), b"sarissio-sync", 1).map(|h| hex(&h)).ok_or_else(|| std::io::Error::other("cannot hash"))
+    }
+
+    /// Forgotten password, from the machine itself: the account goes, chats stay.
+    pub fn reset(folder: &std::path::Path) -> Result<PathBuf, String> {
+        for name in ["account.db", "set-up", "setup-code", "sync-key"] {
+            let _ = fs::remove_file(folder.join(name));
+        }
+        Ok(Auth::new(folder.to_owned())?.code_file())
+    }
+
+    pub fn code_file(&self) -> PathBuf {
+        self.folder.join("setup-code")
+    }
+
+    fn db(&self) -> Result<Db, String> {
+        let path = self.folder.join("account.db");
+        if !path.exists() {
+            fs::OpenOptions::new().write(true).create(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+        }
+        let db = Db::open(&path)?;
+        db.wait(3000);
+        db.batch("create table if not exists account(one integer primary key check(one = 1), name text, salt text, hash text, rounds integer)")?;
+        Ok(db)
+    }
+
+    /// The account's username, if one was made.
+    pub fn name(&self) -> Result<Option<String>, String> {
+        Ok(self.db()?.query("select name from account", &[])?.first().map(|r| r.text(0).to_owned()))
+    }
+
+    /// Make the account; returns a session.
+    pub fn create(&self, from: IpAddr, name: &str, password: &str, code: &str) -> Result<String, String> {
+        let _one = held(&self.hashing);
+        if self.name()?.is_some() {
+            return Err("There is already an account. Sign in instead.".into());
+        }
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 64 {
+            return Err("Choose a username.".into());
+        }
+        if password.chars().count() < 10 || password.len() > 256 {
+            return Err("The password needs at least 10 characters.".into());
+        }
+        self.try_once(from)?;
+        let right = fs::read_to_string(self.code_file()).unwrap_or_default();
+        if right.trim().is_empty() || !same(code.trim().as_bytes(), right.trim().as_bytes()) {
+            return Err("That setup code is not right.".into());
+        }
+        let salt = random_hex(16)?;
+        let hash = hex(&derive(password.as_bytes(), salt.as_bytes(), ROUNDS).ok_or("cannot hash the password")?);
+        self.db()?.query(
+            "insert into account values(1, ?, ?, ?, ?)",
+            &[name.into(), (&salt).into(), (&hash).into(), i64::from(ROUNDS).into()],
+        )?;
+        let _ = fs::remove_file(self.code_file());
+        self.forget(from);
+        self.begin()
+    }
+
+    pub fn sign_in(&self, from: IpAddr, name: &str, password: &str) -> Result<String, String> {
+        // Counted before the work, so many tries at once cannot slip past the limit.
+        self.try_once(from)?;
+        let _one = held(&self.hashing);
+        let rows = self.db()?.query("select name, salt, hash, rounds from account", &[])?;
+        let right = password.len() <= 256
+            && rows.first().is_some_and(|r| {
+                let hash = derive(password.as_bytes(), r.text(1).as_bytes(), r.int(3) as u32).map(|h| hex(&h));
+                // Both are always compared, so the time does not tell which was wrong.
+                let password_right = hash.is_some_and(|h| same(h.as_bytes(), r.text(2).as_bytes()));
+                same(name.trim().as_bytes(), r.text(0).as_bytes()) & password_right
+            });
+        if !right {
+            return Err("Wrong username or password.".into());
+        }
+        self.forget(from);
+        self.begin()
+    }
+
+    fn try_once(&self, from: IpAddr) -> Result<(), String> {
+        let mut tries = held(&self.tries);
+        tries.retain(|(_, at)| at.elapsed() < WAIT);
+        if tries.iter().filter(|t| t.0 == from).count() >= TRIES || tries.len() >= 100 * TRIES {
+            return Err("Too many tries. Wait a few minutes.".into());
+        }
+        tries.push((from, Instant::now()));
+        Ok(())
+    }
+
+    fn forget(&self, from: IpAddr) {
+        held(&self.tries).retain(|(who, _)| *who != from);
+    }
+
+    fn begin(&self) -> Result<String, String> {
+        let token = random_hex(32)?;
+        let mut sessions = held(&self.sessions);
+        sessions.retain(|_, s| s.live());
+        if sessions.len() >= SESSIONS {
+            if let Some(oldest) = sessions.iter().min_by_key(|s| s.1.used).map(|s| s.0.clone()) {
+                sessions.remove(&oldest);
+            }
+        }
+        sessions.insert(token.clone(), Session { began: Instant::now(), used: Instant::now() });
+        Ok(token)
+    }
+
+    /// Whether this session is signed in; using it keeps it alive.
+    pub fn signed_in(&self, token: &str) -> bool {
+        let mut sessions = held(&self.sessions);
+        match sessions.get_mut(token) {
+            Some(session) if session.live() => {
+                session.used = Instant::now();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn end(&self, token: &str) {
+        held(&self.sessions).remove(token);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_system_derives_the_published_value() {
+        assert_eq!(hex(&derive(b"password", b"salt", 1).unwrap()), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
+    }
+
+    #[test]
+    fn an_account_needs_its_code_and_password() {
+        let folder = std::env::temp_dir().join(format!("auth-{}", std::process::id()));
+        let auth = Auth::new(folder.clone()).unwrap();
+        let code = fs::read_to_string(auth.code_file()).unwrap();
+        let here: IpAddr = "127.0.0.1".parse().unwrap();
+        let other: IpAddr = "10.0.0.9".parse().unwrap();
+        assert!(!auth.signed_in(""));
+        assert!(auth.create(here, "me", "long enough", "nope").is_err());
+        assert!(auth.create(here, "me", "short", &code).is_err());
+        let session = auth.create(here, "me", "long enough", &code).unwrap();
+        assert!(auth.signed_in(&session) && !auth.signed_in("other") && !auth.code_file().exists());
+        assert!(auth.create(here, "you", "long enough", &code).is_err());
+        assert!(auth.sign_in(here, "you", "long enough").is_err());
+        auth.end(&session);
+        assert!(!auth.signed_in(&session));
+        // Someone guessing is stopped, even with the right password; others are not.
+        for _ in 0..TRIES {
+            assert!(auth.sign_in(other, "me", "wrong one!").is_err());
+        }
+        assert!(auth.sign_in(other, "me", "long enough").unwrap_err().starts_with("Too many"));
+        assert!(auth.sign_in(here, "me", "long enough").is_ok());
+        fs::remove_dir_all(folder).unwrap();
+    }
+}
