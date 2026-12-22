@@ -391,5 +391,24 @@ esac
         run("{}").contains(r#""state":"failed""#),
         "the unit is gone without a result"
     );
+
+    // Removing: only a model file in the engine's folder, and never the one in use.
+    for file in ["coder.rad", "used.rad", "notes.txt"] {
+        fs::write(engine.join(file), "x").unwrap();
+    }
+    let remove = |file: &str| run(&format!(r#"{{"do":"remove","file":"{file}"}}"#));
+    assert!(
+        remove("coder.rad").contains("error"),
+        "nothing says which model is loaded"
+    );
+    let yaml = home.join(".config/sarissio/sarissio-engine.yaml");
+    fs::create_dir_all(yaml.parent().unwrap()).unwrap();
+    fs::write(&yaml, "models:\n  m:\n    model: /anywhere/used.rad\n").unwrap();
+    for kept in ["used.rad", "notes.txt", "../engine/coder.rad", "none.rad"] {
+        assert!(remove(kept).contains("error"), "{kept}");
+    }
+    assert!(remove("coder.rad").contains(r#""removed":true"#));
+    assert!(!engine.join("coder.rad").exists() && !engine.join("coder.json").exists());
+    assert!(engine.join("used.rad").exists() && engine.join("notes.txt").exists());
     fs::remove_dir_all(home).unwrap();
 }

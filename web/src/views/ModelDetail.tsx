@@ -5,6 +5,7 @@ import { Markdown, frontMatter } from "@/components/Markdown"
 import { ModelTags } from "@/components/ModelTags"
 import { SERVED, snippet, type Snippet } from "@/lib/agents"
 import { k } from "@/lib/format"
+import { navigate, to } from "@/lib/router"
 import { remote, type Status } from "@/lib/studio"
 import type { Ui } from "@/App"
 import { Fetch, useCatalog } from "./Catalog"
@@ -147,6 +148,19 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   if (!m) return <Offered file={file} status={status} back={back} />
 
   const { gpu, engine, settings } = status
+  const remove = () =>
+    ui.confirm({
+      title: `Remove ${repo ?? modelName(m)}?`,
+      text: `This deletes ${m.file} (${gigabytes(m.bytes)}) from the server for good. ` +
+        (repo ? "You can download it again from Hugging Face." : "It is not among the published models, so it cannot be downloaded again from here."),
+      yes: "Remove",
+      run: async () => {
+        const r = await remote<{ error?: string }>("hub", { do: "remove", file: m.file })
+        if (r.error) return ui.toast(r.error)
+        ui.toast(`Removed ${m.file}`)
+        navigate(to("models"))
+      },
+    })
   const pool = engine?.kv_tokens_total ?? 0
   const code = snippet(tab, status)
   const from = m.from || published?.base
@@ -186,7 +200,10 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
                 <a href="/settings" className="btn">Settings</a>
               </>
             ) : (
-              <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load on server</button>
+              <>
+                <button className="btn btn-danger" onClick={remove}>Remove</button>
+                <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load on server</button>
+              </>
             )}
           </div>
         </div>

@@ -12,7 +12,8 @@ use sarissio_common::json::Json;
 use sarissio_common::jv::{list, n, obj, s, text};
 
 use crate::paths::Paths;
-use crate::system::{disk, put, run_checked, systemctl};
+use crate::settings::yaml_value;
+use crate::system::{disk, put, read, run_checked, systemctl};
 use crate::Result;
 
 const AUTHOR: &str = "sarissio";
@@ -35,6 +36,7 @@ pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
         "list" => published(paths),
         "download" => download(paths, text(args, "repo"), text(args, "file")),
         "card" => readme(text(args, "repo")),
+        "remove" => remove(paths, text(args, "file")),
         "state" => state(paths),
         "cancel" => cancel(paths),
         _ => Err("unknown action".into()),
@@ -46,6 +48,27 @@ fn plain(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with(['.', '-'])
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+}
+
+/// Deletes a model file and what was kept beside it. The model the engine is set to stays.
+fn remove(paths: &Paths, name: &str) -> Result<Json> {
+    if !plain(name) || !name.ends_with(".rad") {
+        return Err("That is not a model file.".into());
+    }
+    let settings = read(&paths.yaml)?;
+    // Without knowing which model is loaded, nothing is deleted.
+    let loaded = yaml_value(&settings, "model").ok_or("The settings do not say which model is loaded.")?;
+    if loaded.rsplit('/').next() == Some(name) {
+        return Err("This model is the one in use. Load another one first.".into());
+    }
+    let asked = fs::read_to_string(paths.data.join("download.json")).unwrap_or_default();
+    if Json::parse(&asked).is_some_and(|a| text(&a, "file") == name) && running()? {
+        return Err("This model is still downloading.".into());
+    }
+    let target = paths.engine_dir.join(name);
+    fs::remove_file(&target).map_err(|e| format!("Could not remove it: {e}"))?;
+    let _ = fs::remove_file(target.with_extension("json"));
+    Ok(obj([("removed", Json::Bool(true))]))
 }
 
 fn ours(repo: &str) -> bool {

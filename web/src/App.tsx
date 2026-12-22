@@ -32,6 +32,7 @@ export type Ui = {
   go: (page: Page) => void
   settings: (section: Section) => void
   restart: () => void
+  confirm: (ask: Ask) => void
   openChat: (id: string) => void
   inspect: (title: string, data: object) => void
   copy: (text: string, note?: string) => void
@@ -95,6 +96,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const ui: Ui = {
     go: setPage,
     restart: () => confirm("restart"),
+    confirm: setAsk,
     settings: (s) => navigate(to("settings", s === "engine" ? "" : s)),
     openChat: setRecord,
     inspect: (title, data) => setDrawer({ title, data }),
