@@ -21,11 +21,14 @@ const UNIT: &str = "sarissio-download";
 /// Left free on the disk after a download.
 const SPARE: u64 = 2_000_000_000;
 /// Run in its own unit. Everything it works on arrives as arguments, never in the text.
-const FETCH: &str = r#"if curl -fL -C - --retry 5 -sS -o "$2.part" "$1" && echo "$3  $2.part" | sha256sum -c --status; then
-  mv "$2.part" "$2" && echo ok >"$4"
-else
-  echo failed >"$4"
-fi"#;
+const FETCH: &str = r#"if curl -fL -C - --retry 5 -sS -o "$2.part" "$1"; then
+  if echo "$3  $2.part" | sha256sum -c --status; then
+    mv "$2.part" "$2" && echo ok >"$4" && exit 0
+  fi
+  # All of it arrived and it is wrong: carrying on from it could never succeed.
+  rm -f -- "$2.part"
+fi
+echo failed >"$4""#;
 
 pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {

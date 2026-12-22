@@ -10,6 +10,8 @@ use crate::paths::Paths;
 use crate::system::{run, systemctl};
 use crate::{Result, UNITS};
 
+const EARLIER: [(&str, &str); 2] = [(ENGINE_UNIT, "agent-radiance"), (GATEWAY_UNIT, "agent-proxy")];
+
 pub fn unit(args: &Json) -> Result<&'static str> {
     let name = args.get("service").and_then(Json::as_str).unwrap_or("");
     UNITS
@@ -47,9 +49,12 @@ pub fn boot(args: &Json) -> Result<Json> {
 }
 
 pub fn logs(args: &Json) -> Result<Json> {
-    let text = run(
-        "journalctl",
-        &["--user", "-u", unit(args)?, "-n", "1000", "--no-pager", "-o", "short"],
-    )?;
+    let unit = unit(args)?;
+    let mut command = vec!["--user", "-u", unit, "-n", "1000", "--no-pager", "-o", "short"];
+    // What was logged under the services' earlier names is still the same service's log.
+    if let Some(earlier) = EARLIER.iter().find(|e| e.0 == unit) {
+        command.extend(["-u", earlier.1]);
+    }
+    let text = run("journalctl", &command)?;
     Ok(obj([("lines", Json::Array(text.lines().map(s).collect()))]))
 }

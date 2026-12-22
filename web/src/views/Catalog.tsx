@@ -74,7 +74,7 @@ export function Catalog() {
                     </>
                   : <>
                       {mine && download.state === "failed" && <span className="text-[12px]" style={{ color: "var(--err)" }}>Download failed</span>}
-                      <button className="btn btn-sm" disabled={running} onClick={() => start(m)}>{mine && download.state !== "ok" ? "Resume" : "Download"}</button>
+                      <button className="btn btn-sm" disabled={running} onClick={() => start(m)}>{!mine || download.state === "ok" ? "Download" : download.state === "failed" ? "Retry" : "Resume"}</button>
                     </>}
               </div>
             </div>

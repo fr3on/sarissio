@@ -612,7 +612,8 @@
       }
     }
 
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
-    ::-webkit-scrollbar-track { background: transparent; }
+    /* Thin, and only there when the pointer is over what scrolls. */
+    * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    *:hover { scrollbar-color: var(--line-strong) transparent; }
+    .rail-scroll { margin-right: -8px; padding-right: 8px; scrollbar-gutter: stable; }
 }

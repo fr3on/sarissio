@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,9 +41,10 @@ jobs:
       - name: Installer and updater
         run: tests/install.sh
 
-  # The sync program people download from the web app.
+  # The sync program people download from the web app: built when asked for, since macOS
+  # minutes cost more.
   macos:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch'
     needs: linux
     runs-on: macos-latest
     steps:

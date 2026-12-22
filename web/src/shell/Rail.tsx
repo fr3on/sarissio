@@ -1,4 +1,5 @@
 import { Search as SearchIcon } from "lucide-react"
+import { useState } from "react"
 import { projectOf, type Chat } from "@/lib/chats"
 import { k } from "@/lib/format"
 import { to } from "@/lib/router"
@@ -19,36 +20,52 @@ type Props = {
 
 /** The menu on the left: pages, projects and the card. */
 export function Rail({ page, project, chats, status, now, search, go, setProject }: Props) {
-  const projects = [...new Set(chats.map(projectOf))].sort()
+  const [filter, setFilter] = useState("")
+  // The projects worked in last come first.
+  const groups = new Map<string, Chat[]>()
+  for (const chat of chats) groups.set(projectOf(chat), [...(groups.get(projectOf(chat)) ?? []), chat])
+  const latest = (list: Chat[]) => list.reduce((date, c) => (c.date > date ? c.date : date), "")
+  const projects = [...groups].sort((a, b) => latest(b[1]).localeCompare(latest(a[1])) || a[0].localeCompare(b[0]))
+  const shown = projects.filter(([name]) => name.toLowerCase().includes(filter.trim().toLowerCase()))
   const badge = (id: Page) => (id === "requests" && status?.gateway?.active.length ? <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{status.gateway.active.length}</span> : null)
   const gpu = status?.gpu
   const used = status?.engine?.kv_tokens_total ? (100 * status.engine.kv_tokens_used) / status.engine.kv_tokens_total : 0
 
   return (
         <aside id="left-rail" className="b-r p-3 flex flex-col justify-between min-h-0" style={{ background: "var(--bg-shell)" }}>
-          <div className="flex flex-col gap-3 min-h-0 overflow-auto">
+          <div className="flex flex-col gap-3 min-h-0 flex-1">
             <button onClick={search} className="w-full h-[32px] px-2.5 rounded-[6px] b-all flex items-center justify-between text-[12px] shrink-0 max-[980px]:hidden" style={{ background: "var(--bg-canvas)", color: "var(--ink-mut)" }}>
               <span className="inline-flex items-center gap-2"><SearchIcon size={13} />Search...</span><span className="kbd">⌘K</span>
             </button>
-            <nav id="rail-groups" className="flex flex-col gap-0.5" aria-label="Navigation">
+            <nav id="rail-groups" className="flex flex-col gap-0.5 shrink-0" aria-label="Navigation">
               {PAGES.map(([id, label, Icon]) => (
                 <a key={id} href={to(id)} className={`nav-btn ${page === id ? "active" : ""}`} aria-current={page === id ? "page" : undefined}>
                   <span className="flex items-center gap-2.5"><Icon size={15} strokeWidth={1.6} /><span>{label}</span></span>{badge(id)}
                 </a>
               ))}
             </nav>
-            <div id="rail-projects" className="b-t pt-3 mt-1 flex flex-col gap-0.5">
-              <div className="rail-group-label px-2.5 mb-1 text-[10.5px] font-medium uppercase tracking-[0.06em]" style={{ color: "var(--ink-mut)" }}>Projects</div>
-              {projects.map((p) => {
-                const list = chats.filter((c) => projectOf(c) === p)
-                return (
-                  <button key={p} className={`nav-btn ${page === "pool" && project === p ? "active" : ""}`} onClick={() => setProject(p)}>
-                    <span className="inline-flex items-center gap-2 mono text-[11.5px] min-w-0"><span className="dot" style={{ width: 6, height: 6, background: list.some((c) => c.errors) ? "var(--err)" : "var(--ok)" }} /><span className="truncate">{p}</span></span>
-                    <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{list.length}</span>
-                  </button>
-                )
-              })}
-            </div>
+            {!!projects.length && (
+              <div id="rail-projects" className="b-t pt-3 mt-1 flex flex-col gap-2 min-h-0 flex-1">
+                <div className="rail-group-label px-2.5 flex items-center justify-between text-[10.5px] font-medium uppercase tracking-[0.06em]" style={{ color: "var(--ink-mut)" }}>
+                  <span>Projects</span><span className="mono">{projects.length}</span>
+                </div>
+                {projects.length > 8 && <input type="text" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter projects" aria-label="Filter projects" className="h-[28px] w-full shrink-0 text-[12px]" />}
+                <div className="rail-scroll flex flex-col gap-px min-h-0 overflow-y-auto">
+                  {shown.map(([name, list]) => {
+                    const failed = list.some((c) => c.errors)
+                    return (
+                      <button key={name} title={failed ? `${name}: some chats have errors` : name} className={`nav-btn shrink-0 ${page === "pool" && project === name ? "active" : ""}`} onClick={() => setProject(name)}>
+                        <span className="mono text-[11.5px] min-w-0 truncate">{name}</span>
+                        <span className="inline-flex items-center gap-1.5 shrink-0 mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>
+                          {failed && <span className="dot" style={{ width: 4, height: 4, background: "var(--err)" }} />}{list.length}
+                        </span>
+                      </button>
+                    )
+                  })}
+                  {!shown.length && <div className="px-2.5 py-2 text-[11.5px]" style={{ color: "var(--ink-mut)" }}>No project matches.</div>}
+                </div>
+              </div>
+            )}
           </div>
           <div id="rail-footer" className="b-t pt-3 mt-3 px-1.5 flex flex-col gap-2">
             <button className="w-full flex items-center justify-between gap-2 bg-transparent border-0 p-0 cursor-pointer text-left hover:opacity-75" onClick={() => go("overview")} title="Open overview">
