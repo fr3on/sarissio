@@ -36,9 +36,7 @@ pub struct Done {
 
 /// The value after `name=` among the words of a line.
 fn field<'a>(words: &[&'a str], name: &str) -> Option<&'a str> {
-    words
-        .iter()
-        .find_map(|w| w.strip_prefix(name)?.strip_prefix('='))
+    words.iter().find_map(|w| w.strip_prefix(name)?.strip_prefix('='))
 }
 
 fn path(id: &str) -> &'static str {
@@ -110,7 +108,10 @@ pub fn store(db: &Db, done: &[Done]) -> Result<(), String> {
     db.batch("BEGIN IMMEDIATE")?;
     for d in done {
         let id = Value::Text(&d.id);
-        if !db.query("SELECT 1 FROM requests WHERE engine_id = ?1", &[id])?.is_empty() {
+        if !db
+            .query("SELECT 1 FROM requests WHERE engine_id = ?1", &[id])?
+            .is_empty()
+        {
             continue;
         }
         let near = db.query(
@@ -159,7 +160,16 @@ pub fn store(db: &Db, done: &[Done]) -> Result<(), String> {
 pub fn journal(since: u64) -> String {
     let since = format!("@{since}");
     let run = Command::new("journalctl")
-        .args(["--user", "-u", "agent-radiance", "-o", "short-unix", "--no-pager", "--since", &since])
+        .args([
+            "--user",
+            "-u",
+            "agent-radiance",
+            "-o",
+            "short-unix",
+            "--no-pager",
+            "--since",
+            &since,
+        ])
         .output();
     run.map_or(String::new(), |out| String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -178,16 +188,25 @@ mod tests {
         let done = parse(LINES, &mut HashMap::new());
         assert_eq!(done.len(), 1);
         let d = &done[0];
-        assert_eq!((d.at, d.messages, d.tools, d.context, d.cached), (1797944027, Some(3), Some(14), 7131, 6000));
-        assert_eq!((d.output, d.first.as_str(), d.speed.as_str(), d.total.as_str()), (40, "0.20", "31.5", "1.47"));
+        assert_eq!(
+            (d.at, d.messages, d.tools, d.context, d.cached),
+            (1797944027, Some(3), Some(14), 7131, 6000)
+        );
+        assert_eq!(
+            (d.output, d.first.as_str(), d.speed.as_str(), d.total.as_str()),
+            (40, "0.20", "31.5", "1.47")
+        );
 
         let folder = std::env::temp_dir().join(format!("engine-log-{}", std::process::id()));
         let db = crate::history::open(&folder).unwrap();
         // What the proxy noted for the same request is filled in, not doubled.
-        db.batch("INSERT INTO requests(at, path, ok, thoughts) VALUES(1797944028, '/v1/chat/completions', 1, 2)").unwrap();
+        db.batch("INSERT INTO requests(at, path, ok, thoughts) VALUES(1797944028, '/v1/chat/completions', 1, 2)")
+            .unwrap();
         store(&db, &done).unwrap();
         store(&db, &done).unwrap();
-        let rows = db.query("SELECT count(*), max(thoughts), max(output) FROM requests", &[]).unwrap();
+        let rows = db
+            .query("SELECT count(*), max(thoughts), max(output) FROM requests", &[])
+            .unwrap();
         assert_eq!((rows[0].int(0), rows[0].int(1), rows[0].int(2)), (1, 2, 40));
         std::fs::remove_dir_all(folder).unwrap();
     }

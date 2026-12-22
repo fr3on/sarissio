@@ -22,8 +22,10 @@ const TIMEOUT: i64 = 120;
 const KEEPALIVE: i64 = 10;
 const CONTEXTS: [i64; 3] = [65536, 131072, 262144]; // the model was converted for at most the last
 /// (file, what it reads, the checkpoint it was converted from)
-const MODELS: [(&str, &str, &str); 2] =
-    [("qwen4-vis.rad", "reads images", "Q4_K_M GGUF"), ("qwen4-gguf.rad", "no images", "Q4_K_M GGUF")];
+const MODELS: [(&str, &str, &str); 2] = [
+    ("qwen4-vis.rad", "reads images", "Q4_K_M GGUF"),
+    ("qwen4-gguf.rad", "no images", "Q4_K_M GGUF"),
+];
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -62,7 +64,10 @@ fn obj<const N: usize>(fields: [(&str, Json); N]) -> Json {
 }
 
 fn run(program: &str, args: &[&str]) -> Result<String> {
-    let done = Command::new(program).args(args).output().map_err(|e| format!("{program}: {e}"))?;
+    let done = Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{program}: {e}"))?;
     Ok(String::from_utf8_lossy(&done.stdout).into_owned())
 }
 
@@ -76,7 +81,11 @@ fn fetch(address: &str, path: &str, body: Option<&str>, limit: Duration) -> Opti
 }
 
 fn fetch_as(address: &str, path: &str, body: Option<&str>, limit: Duration, key: &str) -> Option<Json> {
-    let auth = if key.is_empty() { String::new() } else { format!("Authorization: Bearer {key}\r\n") };
+    let auth = if key.is_empty() {
+        String::new()
+    } else {
+        format!("Authorization: Bearer {key}\r\n")
+    };
     let socket = address.parse().ok()?;
     let mut stream = TcpStream::connect_timeout(&socket, Duration::from_secs(3)).ok()?;
     stream.set_read_timeout(Some(limit)).ok()?;
@@ -92,7 +101,10 @@ fn fetch_as(address: &str, path: &str, body: Option<&str>, limit: Duration, key:
     stream.read_to_end(&mut reply).ok()?;
     let reply = String::from_utf8_lossy(&reply);
     let (head, body) = reply.split_once("\r\n\r\n")?;
-    head.split_whitespace().nth(1)?.starts_with('2').then(|| Json::parse(body))?
+    head.split_whitespace()
+        .nth(1)?
+        .starts_with('2')
+        .then(|| Json::parse(body))?
 }
 
 struct Service {
@@ -103,8 +115,19 @@ struct Service {
 }
 
 fn service(unit: &str) -> Result<Service> {
-    let shown = systemctl(&["show", unit, "-p", "ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,NRestarts"])?;
-    let field = |name: &str| shown.lines().filter_map(|l| l.split_once('=')).find(|f| f.0 == name).map(|f| f.1.to_owned());
+    let shown = systemctl(&[
+        "show",
+        unit,
+        "-p",
+        "ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,NRestarts",
+    ])?;
+    let field = |name: &str| {
+        shown
+            .lines()
+            .filter_map(|l| l.split_once('='))
+            .find(|f| f.0 == name)
+            .map(|f| f.1.to_owned())
+    };
     Ok(Service {
         state: field("ActiveState").unwrap_or_else(|| "unknown".into()),
         boot: field("UnitFileState").as_deref() == Some("enabled"),
@@ -119,7 +142,11 @@ fn read(path: &Path) -> Result<String> {
 
 fn environment(paths: &Paths) -> Result<Vec<(String, String)>> {
     let text = read(&paths.env)?;
-    Ok(text.lines().filter_map(|l| l.trim().split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect())
+    Ok(text
+        .lines()
+        .filter_map(|l| l.trim().split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect())
 }
 
 /// The single word after `key:` on a line of its own.
@@ -168,7 +195,10 @@ fn settings(paths: &Paths) -> Result<Settings> {
     let field = |name: &str| env.iter().find(|f| f.0 == name).map(|f| f.1.as_str());
     let threshold = field("THRESHOLD");
     let extra: Vec<&str> = field("GATEWAY_EXTRA").unwrap_or("").split_whitespace().collect();
-    let timeout = extra.windows(2).find(|w| w[0] == "--timeout").and_then(|w| w[1].parse().ok());
+    let timeout = extra
+        .windows(2)
+        .find(|w| w[0] == "--timeout")
+        .and_then(|w| w[1].parse().ok());
     let keepalive = yaml_value(&text, "keepalive").and_then(|v| v.trim_end_matches('s').parse().ok());
     Ok(Settings {
         listen: field("LISTEN").unwrap_or("").to_owned(),
@@ -179,17 +209,33 @@ fn settings(paths: &Paths) -> Result<Settings> {
         context: int("max-model-len")?,
         headroom: int("gpu-headroom-mib")?,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
-        threshold: threshold.map_or(Ok(0.6), |f| f.parse().map_err(|_| "THRESHOLD is not a number".to_owned()))?,
+        threshold: threshold.map_or(Ok(0.6), |f| {
+            f.parse().map_err(|_| "THRESHOLD is not a number".to_owned())
+        })?,
     })
 }
 
 fn engine_stats(paths: &Paths) -> Option<Json> {
     let stats = fetch(&paths.engine, "/stats", None, Duration::from_secs(3))?;
     let keys = [
-        "running", "waiting", "kv_tokens_used", "kv_tokens_total", "prefix_hit_rate", "decode_tps",
-        "prefill_tps", "total_requests", "max_num_seqs", "preemptions", "uptime_s", "version",
+        "running",
+        "waiting",
+        "kv_tokens_used",
+        "kv_tokens_total",
+        "prefix_hit_rate",
+        "decode_tps",
+        "prefill_tps",
+        "total_requests",
+        "max_num_seqs",
+        "preemptions",
+        "uptime_s",
+        "version",
     ];
-    Some(Json::Object(keys.iter().map(|k| (k.to_string(), stats.get(k).cloned().unwrap_or(Json::Null))).collect()))
+    Some(Json::Object(
+        keys.iter()
+            .map(|k| (k.to_string(), stats.get(k).cloned().unwrap_or(Json::Null)))
+            .collect(),
+    ))
 }
 
 /// The model files, by name.
@@ -225,7 +271,9 @@ fn make_key(paths: &Paths) -> Result<()> {
         return Ok(());
     }
     let mut random = [0u8; 24];
-    fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut random)).map_err(|e| format!("no random numbers: {e}"))?;
+    fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut random))
+        .map_err(|e| format!("no random numbers: {e}"))?;
     let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
     fs::OpenOptions::new()
         .write(true)
@@ -246,7 +294,11 @@ fn key(paths: &Paths) -> Result<Json> {
 }
 
 fn gateway_status(paths: &Paths, value: &Settings) -> Option<Json> {
-    let key = if value.auth { fs::read_to_string(key_file(paths)).unwrap_or_default() } else { String::new() };
+    let key = if value.auth {
+        fs::read_to_string(key_file(paths)).unwrap_or_default()
+    } else {
+        String::new()
+    };
     fetch_as(&value.listen, "/status.json", None, Duration::from_secs(3), key.trim())
 }
 
@@ -257,7 +309,9 @@ fn status(paths: &Paths) -> Result<Json> {
         let (note, from) = MODELS.iter().find(|m| m.0 == file).map_or(("", ""), |m| (m.1, m.2));
         let path = paths.engine_dir.join(&file);
         let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
-        let modified = modified.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        let modified = modified
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
         obj([
             ("file", s(file)),
             ("bytes", n(bytes)),
@@ -270,7 +324,12 @@ fn status(paths: &Paths) -> Result<Json> {
     let mut services = Vec::new();
     for (name, unit) in UNITS {
         let v = service(unit)?;
-        let json = obj([("state", s(v.state)), ("boot", Json::Bool(v.boot)), ("since", s(v.since)), ("restarts", s(v.restarts))]);
+        let json = obj([
+            ("state", s(v.state)),
+            ("boot", Json::Bool(v.boot)),
+            ("since", s(v.since)),
+            ("restarts", s(v.restarts)),
+        ]);
         services.push((name.to_owned(), json));
     }
     Ok(obj([
@@ -298,7 +357,11 @@ fn busy(paths: &Paths) -> i64 {
 
 fn unit(args: &Json) -> Result<&'static str> {
     let name = args.get("service").and_then(Json::as_str).unwrap_or("");
-    UNITS.iter().find(|u| u.0 == name).map(|u| u.1).ok_or("unknown service".into())
+    UNITS
+        .iter()
+        .find(|u| u.0 == name)
+        .map(|u| u.1)
+        .ok_or("unknown service".into())
 }
 
 /// Start, stop or restart one service; refuses to cut requests unless forced.
@@ -319,7 +382,11 @@ fn control(paths: &Paths, args: &Json) -> Result<Json> {
 }
 
 fn boot(args: &Json) -> Result<Json> {
-    let verb = if args.get("on") == Some(&Json::Bool(true)) { "enable" } else { "disable" };
+    let verb = if args.get("on") == Some(&Json::Bool(true)) {
+        "enable"
+    } else {
+        "disable"
+    };
     systemctl(&[verb, ENGINE_UNIT, PROXY_UNIT])?;
     Ok(obj([]))
 }
@@ -331,7 +398,12 @@ fn wait_for_engine(paths: &Paths) -> Result<bool> {
     while Instant::now() < deadline {
         if engine_stats(paths).is_some() {
             let body = r#"{"model":"qwen4","max_tokens":300,"reasoning_effort":"low","messages":[{"role":"user","content":"Reply with the word ready."}]}"#;
-            let reply = fetch(&paths.engine, "/v1/chat/completions", Some(body), Duration::from_secs(120));
+            let reply = fetch(
+                &paths.engine,
+                "/v1/chat/completions",
+                Some(body),
+                Duration::from_secs(120),
+            );
             let said = reply.as_ref().and_then(|r| match r.get("choices") {
                 Some(Json::Array(c)) => c.first()?.get("message")?.get("content")?.as_str(),
                 _ => None,
@@ -439,7 +511,9 @@ fn replace_value(text: &str, key: &str, new: &str) -> Result<String> {
 /// Write a whole file or leave the old one.
 fn put(path: &Path, content: &str) -> Result<()> {
     let new = PathBuf::from(format!("{}.new", path.display()));
-    fs::write(&new, content).and_then(|()| fs::rename(&new, path)).map_err(|e| format!("{}: {e}", path.display()))
+    fs::write(&new, content)
+        .and_then(|()| fs::rename(&new, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn write(paths: &Paths, value: &Settings) -> Result<()> {
@@ -481,7 +555,10 @@ fn write(paths: &Paths, value: &Settings) -> Result<()> {
         }
     }
     put(&paths.yaml, &text)?;
-    put(&paths.env, &values.iter().map(|(k, v)| format!("{k}={v}\n")).collect::<String>())
+    put(
+        &paths.env,
+        &values.iter().map(|(k, v)| format!("{k}={v}\n")).collect::<String>(),
+    )
 }
 
 fn previous(path: &Path) -> PathBuf {
@@ -537,7 +614,11 @@ fn apply(paths: &Paths, args: &Json) -> Result<Json> {
             restore()?;
             restart_engine()?;
             let ok = Json::Bool(wait_for_engine(paths)?);
-            return Ok(obj([("restored", Json::Bool(true)), ("rehearsed", Json::Bool(rehearse)), ("ok", ok)]));
+            return Ok(obj([
+                ("restored", Json::Bool(true)),
+                ("rehearsed", Json::Bool(rehearse)),
+                ("ok", ok),
+            ]));
         }
     }
     systemctl(&["restart", PROXY_UNIT])?;
@@ -555,27 +636,63 @@ fn apply(paths: &Paths, args: &Json) -> Result<Json> {
                 ok = wait_for_engine(paths)?;
             }
             systemctl(&["restart", PROXY_UNIT])?;
-            return Ok(obj([("restored", Json::Bool(true)), ("gateway", Json::Bool(true)), ("ok", Json::Bool(ok))]));
+            return Ok(obj([
+                ("restored", Json::Bool(true)),
+                ("gateway", Json::Bool(true)),
+                ("ok", Json::Bool(ok)),
+            ]));
         }
     }
-    Ok(obj([("ok", Json::Bool(true)), ("restarted_engine", Json::Bool(engine_changed))]))
+    Ok(obj([
+        ("ok", Json::Bool(true)),
+        ("restarted_engine", Json::Bool(engine_changed)),
+    ]))
 }
 
 fn logs(args: &Json) -> Result<Json> {
-    let text = run("journalctl", &["--user", "-u", unit(args)?, "-n", "1000", "--no-pager", "-o", "short"])?;
+    let text = run(
+        "journalctl",
+        &["--user", "-u", unit(args)?, "-n", "1000", "--no-pager", "-o", "short"],
+    )?;
     Ok(obj([("lines", Json::Array(text.lines().map(s).collect()))]))
 }
 
 fn config(paths: &Paths) -> Result<Json> {
-    let files = Json::Array(vec![s(paths.yaml.display().to_string()), s(paths.env.display().to_string())]);
-    let said = run("journalctl", &["--user", "-u", ENGINE_UNIT, "-g", "vram_(weights|kv) ", "-n", "2", "-o", "cat", "--no-pager"]).unwrap_or_default();
+    let files = Json::Array(vec![
+        s(paths.yaml.display().to_string()),
+        s(paths.env.display().to_string()),
+    ]);
+    let said = run(
+        "journalctl",
+        &[
+            "--user",
+            "-u",
+            ENGINE_UNIT,
+            "-g",
+            "vram_(weights|kv) ",
+            "-n",
+            "2",
+            "-o",
+            "cat",
+            "--no-pager",
+        ],
+    )
+    .unwrap_or_default();
     // GiB the engine reported when it last started.
     let gib = |name: &str| {
         let line = said.lines().rev().find(|l| l.contains(name))?;
         line.split_once(name)?.1.split_whitespace().next()?.parse::<f64>().ok()
     };
-    let memory = obj([("weights", gib("vram_weights").map_or(Json::Null, n)), ("kv", gib("vram_kv").map_or(Json::Null, n))]);
-    Ok(obj([("engine", s(read(&paths.yaml)?)), ("proxy", s(read(&paths.env)?)), ("files", files), ("memory", memory)]))
+    let memory = obj([
+        ("weights", gib("vram_weights").map_or(Json::Null, n)),
+        ("kv", gib("vram_kv").map_or(Json::Null, n)),
+    ]);
+    Ok(obj([
+        ("engine", s(read(&paths.yaml)?)),
+        ("proxy", s(read(&paths.env)?)),
+        ("files", files),
+        ("memory", memory),
+    ]))
 }
 
 fn number_in(entry: &Json, key: &str) -> Option<f64> {
@@ -590,7 +707,11 @@ fn number_in(entry: &Json, key: &str) -> Option<f64> {
 fn past(paths: &Paths, args: &Json) -> Result<Json> {
     const STEPS: u64 = 300;
     let minutes = number_in(args, "minutes").unwrap_or(1440.0).max(0.0) as u64;
-    let since = if minutes == 0 { 0 } else { history::now().saturating_sub(minutes * 60) };
+    let since = if minutes == 0 {
+        0
+    } else {
+        history::now().saturating_sub(minutes * 60)
+    };
     let db = history::open(&paths.history)?;
     let from = Value::Int(since as i64);
     // The steps cover what was recorded, not the whole range, so a young history is not squashed.
@@ -629,7 +750,10 @@ fn past(paths: &Paths, args: &Json) -> Result<Json> {
          FROM events WHERE at >= ?1 ORDER BY at DESC, rowid DESC LIMIT 200",
         &[from()],
     )?;
-    let counts = db.query("SELECT count(*), coalesce(sum(NOT ok), 0) FROM requests WHERE at >= ?1", &[from()])?;
+    let counts = db.query(
+        "SELECT count(*), coalesce(sum(NOT ok), 0) FROM requests WHERE at >= ?1",
+        &[from()],
+    )?;
     let count = |i| n(counts.first().map_or(0, |r| r.int(i)));
     Ok(obj([
         ("samples", Json::Array(samples)),
@@ -645,11 +769,26 @@ fn note(paths: &Paths, action: &str, args: &Json, result: &Json) {
     let text = |key: &str| args.get(key).and_then(Json::as_str).unwrap_or("");
     let what = match action {
         "control" => format!("{} {}", text("verb"), text("service")),
-        "boot" => format!("start at boot {}", if args.get("on") == Some(&Json::Bool(true)) { "on" } else { "off" }),
+        "boot" => format!(
+            "start at boot {}",
+            if args.get("on") == Some(&Json::Bool(true)) {
+                "on"
+            } else {
+                "off"
+            }
+        ),
         "apply" => {
             if args.get("rehearse") == Some(&Json::Bool(true)) {
-                let outcome = if result.get("ok") == Some(&Json::Bool(true)) { "old settings are back" } else { "failed" };
-                return history::add(&paths.history, "events", vec![("what", s("rollback rehearsal")), ("outcome", s(outcome))]);
+                let outcome = if result.get("ok") == Some(&Json::Bool(true)) {
+                    "old settings are back"
+                } else {
+                    "failed"
+                };
+                return history::add(
+                    &paths.history,
+                    "events",
+                    vec![("what", s("rollback rehearsal")), ("outcome", s(outcome))],
+                );
             }
             let mut settings = String::new();
             args.get("settings").unwrap_or(&Json::Null).write(&mut settings);
@@ -665,7 +804,11 @@ fn note(paths: &Paths, action: &str, args: &Json, result: &Json) {
         (None, Some(_)) => "failed, the old settings are back".to_owned(),
         _ => "done".to_owned(),
     };
-    history::add(&paths.history, "events", vec![("what", s(what)), ("outcome", s(outcome))]);
+    history::add(
+        &paths.history,
+        "events",
+        vec![("what", s(what)), ("outcome", s(outcome))],
+    );
 }
 
 fn main() {
@@ -676,19 +819,21 @@ fn main() {
     let result = Json::parse(if input.trim().is_empty() { "{}" } else { &input })
         .ok_or_else(|| "bad arguments".to_owned())
         .map_err(|e| (Json::Null, e))
-        .and_then(|args| match action.as_str() {
-            "status" => status(&paths),
-            "control" => control(&paths, &args),
-            "boot" => boot(&args),
-            "apply" => apply(&paths, &args),
-            "logs" => logs(&args),
-            "config" => config(&paths),
-            "key" => key(&paths),
-            "history" => past(&paths, &args),
-            _ => Err("unknown action".into()),
-        }
-        .map_err(|e| (args.clone(), e))
-        .map(|result| (args, result)));
+        .and_then(|args| {
+            match action.as_str() {
+                "status" => status(&paths),
+                "control" => control(&paths, &args),
+                "boot" => boot(&args),
+                "apply" => apply(&paths, &args),
+                "logs" => logs(&args),
+                "config" => config(&paths),
+                "key" => key(&paths),
+                "history" => past(&paths, &args),
+                _ => Err("unknown action".into()),
+            }
+            .map_err(|e| (args.clone(), e))
+            .map(|result| (args, result))
+        });
     let (args, result) = result.unwrap_or_else(|(args, e)| (args, obj([("error", s(e))]))); // the app shows it
     note(&paths, &action, &args, &result);
     let mut out = String::new();

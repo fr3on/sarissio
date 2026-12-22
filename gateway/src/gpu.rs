@@ -5,18 +5,13 @@ use std::path::Path;
 use crate::json::Json;
 
 fn number(path: &Path, scale: f64) -> Json {
-    let read = fs::read_to_string(path)
-        .ok()
-        .and_then(|t| t.trim().parse::<i64>().ok());
+    let read = fs::read_to_string(path).ok().and_then(|t| t.trim().parse::<i64>().ok());
     read.map_or(Json::Null, |v| Json::Number((v as f64 / scale).to_string()))
 }
 
 /// The card with the most memory, or null.
 pub fn read() -> Json {
-    let cards = fs::read_dir("/sys/class/drm")
-        .into_iter()
-        .flatten()
-        .flatten();
+    let cards = fs::read_dir("/sys/class/drm").into_iter().flatten().flatten();
     let best = cards
         .filter(|e| {
             let name = e.file_name().to_string_lossy().into_owned();

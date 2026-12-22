@@ -26,12 +26,30 @@ fn derive(password: &[u8], salt: &[u8], rounds: u32) -> Option<[u8; 32]> {
     #[link(name = "libcrypto.so.3", modifiers = "+verbatim")]
     extern "C" {
         fn EVP_sha256() -> *const c_void;
-        fn PKCS5_PBKDF2_HMAC(pass: *const c_char, passlen: c_int, salt: *const u8, saltlen: c_int, iter: c_int, digest: *const c_void, keylen: c_int, out: *mut u8) -> c_int;
+        fn PKCS5_PBKDF2_HMAC(
+            pass: *const c_char,
+            passlen: c_int,
+            salt: *const u8,
+            saltlen: c_int,
+            iter: c_int,
+            digest: *const c_void,
+            keylen: c_int,
+            out: *mut u8,
+        ) -> c_int;
     }
     let mut out = [0u8; 32];
     // SAFETY: the lengths are those of the slices and of `out`.
     let ok = unsafe {
-        PKCS5_PBKDF2_HMAC(password.as_ptr().cast(), password.len() as c_int, salt.as_ptr(), salt.len() as c_int, rounds as c_int, EVP_sha256(), 32, out.as_mut_ptr())
+        PKCS5_PBKDF2_HMAC(
+            password.as_ptr().cast(),
+            password.len() as c_int,
+            salt.as_ptr(),
+            salt.len() as c_int,
+            rounds as c_int,
+            EVP_sha256(),
+            32,
+            out.as_mut_ptr(),
+        )
     };
     (ok == 1).then_some(out)
 }
@@ -40,12 +58,32 @@ fn derive(password: &[u8], salt: &[u8], rounds: u32) -> Option<[u8; 32]> {
 fn derive(password: &[u8], salt: &[u8], rounds: u32) -> Option<[u8; 32]> {
     use std::ffi::{c_char, c_int};
     extern "C" {
-        fn CCKeyDerivationPBKDF(algorithm: u32, pass: *const c_char, passlen: usize, salt: *const u8, saltlen: usize, prf: u32, rounds: u32, out: *mut u8, outlen: usize) -> c_int;
+        fn CCKeyDerivationPBKDF(
+            algorithm: u32,
+            pass: *const c_char,
+            passlen: usize,
+            salt: *const u8,
+            saltlen: usize,
+            prf: u32,
+            rounds: u32,
+            out: *mut u8,
+            outlen: usize,
+        ) -> c_int;
     }
     let mut out = [0u8; 32];
     // SAFETY: the lengths are those of the slices and of `out`. 2 is PBKDF2, 3 is HMAC-SHA256.
     let code = unsafe {
-        CCKeyDerivationPBKDF(2, password.as_ptr().cast(), password.len(), salt.as_ptr(), salt.len(), 3, rounds, out.as_mut_ptr(), 32)
+        CCKeyDerivationPBKDF(
+            2,
+            password.as_ptr().cast(),
+            password.len(),
+            salt.as_ptr(),
+            salt.len(),
+            3,
+            rounds,
+            out.as_mut_ptr(),
+            32,
+        )
     };
     (code == 0).then_some(out)
 }
@@ -93,8 +131,17 @@ fn held<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Auth {
     pub fn new(folder: PathBuf) -> Result<Auth, String> {
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(|e| e.to_string())?;
-        let auth = Auth { folder, sessions: Mutex::default(), tries: Mutex::default(), hashing: Mutex::default() };
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)
+            .map_err(|e| e.to_string())?;
+        let auth = Auth {
+            folder,
+            sessions: Mutex::default(),
+            tries: Mutex::default(),
+            hashing: Mutex::default(),
+        };
         // The first account needs a code only someone on the machine can read.
         if auth.name()?.is_none() && !auth.code_file().exists() {
             let code = random_hex(6)?;
@@ -140,7 +187,9 @@ impl Auth {
 
     /// Only a hash is kept. One round is enough: the key is long and random.
     fn stored(key: &str) -> std::io::Result<String> {
-        derive(key.as_bytes(), b"sarissio-sync", 1).map(|h| hex(&h)).ok_or_else(|| std::io::Error::other("cannot hash"))
+        derive(key.as_bytes(), b"sarissio-sync", 1)
+            .map(|h| hex(&h))
+            .ok_or_else(|| std::io::Error::other("cannot hash"))
     }
 
     /// Forgotten password, from the machine itself: the account goes, chats stay.
@@ -158,7 +207,12 @@ impl Auth {
     fn db(&self) -> Result<Db, String> {
         let path = self.folder.join("account.db");
         if !path.exists() {
-            fs::OpenOptions::new().write(true).create(true).mode(0o600).open(&path).map_err(|e| e.to_string())?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(|e| e.to_string())?;
         }
         let db = Db::open(&path)?;
         db.wait(3000);
@@ -168,7 +222,11 @@ impl Auth {
 
     /// The account's username, if one was made.
     pub fn name(&self) -> Result<Option<String>, String> {
-        Ok(self.db()?.query("select name from account", &[])?.first().map(|r| r.text(0).to_owned()))
+        Ok(self
+            .db()?
+            .query("select name from account", &[])?
+            .first()
+            .map(|r| r.text(0).to_owned()))
     }
 
     /// Make the account; returns a session.
@@ -242,7 +300,13 @@ impl Auth {
                 sessions.remove(&oldest);
             }
         }
-        sessions.insert(token.clone(), Session { began: Instant::now(), used: Instant::now() });
+        sessions.insert(
+            token.clone(),
+            Session {
+                began: Instant::now(),
+                used: Instant::now(),
+            },
+        );
         Ok(token)
     }
 
@@ -269,7 +333,10 @@ mod tests {
 
     #[test]
     fn the_system_derives_the_published_value() {
-        assert_eq!(hex(&derive(b"password", b"salt", 1).unwrap()), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
+        assert_eq!(
+            hex(&derive(b"password", b"salt", 1).unwrap()),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
     }
 
     #[test]
@@ -292,7 +359,10 @@ mod tests {
         for _ in 0..TRIES {
             assert!(auth.sign_in(other, "me", "wrong one!").is_err());
         }
-        assert!(auth.sign_in(other, "me", "long enough").unwrap_err().starts_with("Too many"));
+        assert!(auth
+            .sign_in(other, "me", "long enough")
+            .unwrap_err()
+            .starts_with("Too many"));
         assert!(auth.sign_in(here, "me", "long enough").is_ok());
         fs::remove_dir_all(folder).unwrap();
     }

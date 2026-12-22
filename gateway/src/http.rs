@@ -84,9 +84,7 @@ impl Head<'_> {
     pub fn read_body(mut self) -> io::Result<Request> {
         // Grow with what arrives rather than trusting the announced length.
         let mut body = Vec::new();
-        (&mut self.reader)
-            .take(self.length as u64)
-            .read_to_end(&mut body)?;
+        (&mut self.reader).take(self.length as u64).read_to_end(&mut body)?;
         if body.len() != self.length {
             return Err(invalid("body cut short"));
         }
@@ -127,12 +125,7 @@ fn connect(upstream: &str) -> io::Result<TcpStream> {
 
 /// Send the request to `upstream` and copy the whole response to `client`.
 /// The client stays open, so the caller can still answer if nothing came back.
-pub fn forward(
-    client: &TcpStream,
-    upstream: &str,
-    request: &Request,
-    on_first: &dyn Fn(),
-) -> Outcome {
+pub fn forward(client: &TcpStream, upstream: &str, request: &Request, on_first: &dyn Fn()) -> Outcome {
     let mut outcome = Outcome::default();
     if let Err(e) = relay(client, upstream, request, &mut outcome, on_first) {
         outcome.error = Some(e);

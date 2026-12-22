@@ -157,9 +157,7 @@ impl Rewriter {
         let conversation = match key {
             Some(key) => {
                 self.clock += 1;
-                if !self.conversations.contains_key(&key)
-                    && self.conversations.len() >= MAX_CONVERSATIONS
-                {
+                if !self.conversations.contains_key(&key) && self.conversations.len() >= MAX_CONVERSATIONS {
                     let oldest = self.conversations.iter().min_by_key(|c| c.1.used);
                     if let Some(oldest) = oldest.map(|c| *c.0) {
                         self.conversations.remove(&oldest);
@@ -174,10 +172,7 @@ impl Rewriter {
         };
         // A cut is never past the last user message; if it is, the history is not
         // the one it was made for.
-        let last_user = messages
-            .iter()
-            .rposition(|m| role(m) == "user")
-            .unwrap_or(0);
+        let last_user = messages.iter().rposition(|m| role(m) == "user").unwrap_or(0);
         if conversation.cut > last_user {
             conversation.cut = 0;
         }
@@ -244,9 +239,7 @@ mod tests {
     fn small_conversations_are_untouched() {
         let mut body = request("high", 2);
         let before = body.clone();
-        let report = Rewriter::default()
-            .apply(&mut body, &options(1_000_000))
-            .unwrap();
+        let report = Rewriter::default().apply(&mut body, &options(1_000_000)).unwrap();
         assert_eq!((report.cut, body), (0, before));
     }
 
@@ -256,16 +249,11 @@ mod tests {
         let mut body = request("high", 3);
         let first = rewriter.apply(&mut body, &options(1500)).unwrap();
         // Cut at the third user message: two thoughts, one repeated output.
-        assert_eq!(
-            (first.cut, first.thoughts_dropped, first.repeats_dropped),
-            (7, 2, 1)
-        );
+        assert_eq!((first.cut, first.thoughts_dropped, first.repeats_dropped), (7, 2, 1));
         let mut later = request("high", 4);
         let second = rewriter.apply(&mut later, &options(1_000_000)).unwrap();
         assert_eq!(second.cut, 7);
-        let (Some(Json::Array(a)), Some(Json::Array(b))) =
-            (body.get("messages"), later.get("messages"))
-        else {
+        let (Some(Json::Array(a)), Some(Json::Array(b))) = (body.get("messages"), later.get("messages")) else {
             panic!("no messages");
         };
         assert_eq!(a[..7], b[..7], "the pruned prefix must not change");
@@ -274,9 +262,7 @@ mod tests {
     #[test]
     fn little_to_save_leaves_the_prefix_alone() {
         let mut rewriter = Rewriter::default();
-        let first = rewriter
-            .apply(&mut request("high", 3), &options(1500))
-            .unwrap();
+        let first = rewriter.apply(&mut request("high", 3), &options(1500)).unwrap();
         // Still over the limit, but one more turn frees under a tenth of it.
         let next = rewriter
             .apply(&mut request("high", 4), &options(5000))
@@ -292,9 +278,7 @@ mod tests {
     fn a_cut_from_a_longer_history_is_forgotten() {
         let mut rewriter = Rewriter::default();
         rewriter.apply(&mut request("high", 3), &options(1500));
-        let report = rewriter
-            .apply(&mut request("high", 2), &options(1_000_000))
-            .unwrap();
+        let report = rewriter.apply(&mut request("high", 2), &options(1_000_000)).unwrap();
         assert_eq!(report.cut, 0);
     }
 
@@ -373,9 +357,6 @@ mod tests {
         let mut body = request("high", 2);
         let report = rewriter.apply(&mut body, &options(1_000_000)).unwrap();
         assert!(report.effort_pinned);
-        assert_eq!(
-            body.get("reasoning_effort").unwrap().as_str(),
-            Some("xhigh")
-        );
+        assert_eq!(body.get("reasoning_effort").unwrap().as_str(), Some("xhigh"));
     }
 }

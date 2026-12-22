@@ -258,10 +258,7 @@ mod tests {
 
     #[test]
     fn escapes_and_errors() {
-        assert_eq!(
-            Json::parse(r#""\ud83d\ude00""#).unwrap().as_str(),
-            Some("😀")
-        );
+        assert_eq!(Json::parse(r#""\ud83d\ude00""#).unwrap().as_str(), Some("😀"));
         assert!(Json::parse("{\"a\":1,}").is_none());
         assert!(Json::parse("[1] x").is_none());
         assert!(Json::parse(&"[".repeat(10_000)).is_none());

@@ -87,7 +87,11 @@ impl Config {
                 }
                 "--no-pin-effort" => config.options.pin_effort = false,
                 "--timeout" => {
-                    let seconds = value()?.parse().ok().filter(|&s| s > 0).ok_or("--timeout needs a whole number of seconds")?;
+                    let seconds = value()?
+                        .parse()
+                        .ok()
+                        .filter(|&s| s > 0)
+                        .ok_or("--timeout needs a whole number of seconds")?;
                     config.limits.write = Duration::from_secs(seconds);
                 }
                 "--history" => config.history = Some(value()?.into()),

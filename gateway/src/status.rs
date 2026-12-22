@@ -8,9 +8,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::http::status_of;
-use crate::{engine_log, gpu, history};
 use crate::json::Json;
 use crate::rewrite::Report;
+use crate::{engine_log, gpu, history};
 
 const KEPT: usize = 20;
 
@@ -65,13 +65,7 @@ impl Stats {
         self.active.remove(&id);
     }
 
-    pub fn record(
-        &mut self,
-        report: Report,
-        first_byte: Option<Duration>,
-        total: Duration,
-        ok: bool,
-    ) {
+    pub fn record(&mut self, report: Report, first_byte: Option<Duration>, total: Duration, ok: bool) {
         self.chats += 1;
         self.recent.truncate(KEPT - 1);
         self.recent.push_front(Chat {
@@ -106,10 +100,7 @@ fn get(upstream: &str, path: &str) -> Option<String> {
 /// The value of one Prometheus line, by metric name.
 fn metric(text: &str, name: &str) -> Option<f64> {
     text.lines()
-        .find(|l| {
-            l.strip_prefix(name)
-                .is_some_and(|r| r.starts_with(['{', ' ']))
-        })
+        .find(|l| l.strip_prefix(name).is_some_and(|r| r.starts_with(['{', ' '])))
         .and_then(|l| l.rsplit(' ').next()?.parse().ok())
 }
 
@@ -129,11 +120,7 @@ fn server(upstream: &str) -> Vec<(&'static str, String)> {
         ("Requests running", "vllm:num_requests_running", false),
         ("Requests waiting", "vllm:num_requests_waiting", false),
         ("Context memory in use", "vllm:kv_cache_usage_perc", true),
-        (
-            "Prompt reused from cache",
-            "vllm:gpu_prefix_cache_hit_rate",
-            true,
-        ),
+        ("Prompt reused from cache", "vllm:gpu_prefix_cache_hit_rate", true),
     ] {
         if let Some(v) = metric(&metrics, key) {
             let text = if share {
@@ -158,7 +145,10 @@ pub fn entry(
     let number = |n: String| Json::Number(n);
     let mut fields = vec![
         ("path", Json::String(path.to_owned())),
-        ("first", first_byte.map_or(Json::Null, |d| number(format!("{:.2}", d.as_secs_f64())))),
+        (
+            "first",
+            first_byte.map_or(Json::Null, |d| number(format!("{:.2}", d.as_secs_f64()))),
+        ),
         ("total", number(format!("{:.2}", total.as_secs_f64()))),
         ("ok", Json::Bool(ok)),
     ];
@@ -202,8 +192,22 @@ pub fn sample(folder: &Path, upstream: &str) {
                     ("watts", card("watts")),
                     ("up", Json::Bool(stats.is_some())),
                     ("running", value("running")),
-                    ("speed", if working { value("decode_tps") } else { Json::Number("0".into()) }),
-                    ("read", if working { value("prefill_tps") } else { Json::Number("0".into()) }),
+                    (
+                        "speed",
+                        if working {
+                            value("decode_tps")
+                        } else {
+                            Json::Number("0".into())
+                        },
+                    ),
+                    (
+                        "read",
+                        if working {
+                            value("prefill_tps")
+                        } else {
+                            Json::Number("0".into())
+                        },
+                    ),
                     ("used", value("kv_tokens_used")),
                     ("pool", value("kv_tokens_total")),
                 ],
@@ -278,10 +282,7 @@ pub fn json(stats: &std::sync::Mutex<Stats>, upstream: &str) -> String {
                 ("context", number(c.report.estimate)),
                 ("thoughts", number(c.report.thoughts_dropped)),
                 ("repeats", number(c.report.repeats_dropped)),
-                (
-                    "first",
-                    c.first_byte.map_or(Json::Null, |d| number(d.as_secs_f64())),
-                ),
+                ("first", c.first_byte.map_or(Json::Null, |d| number(d.as_secs_f64()))),
                 ("total", number(c.total.as_secs_f64())),
                 ("ok", Json::Bool(c.ok)),
             ])

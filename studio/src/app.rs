@@ -2,8 +2,8 @@
 //! `serve` runs it on the server. Both are behind a username and password: every request
 //! passes `App::answer`, which lets through only the page itself and the sign-in calls
 //! until there is a session.
-use std::io::{BufRead, BufReader, Read, Write};
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -96,14 +96,26 @@ fn outcome(result: &Json) -> (&'static str, String) {
         return ("done", "Applied.".into());
     }
     if !yes("ok") {
-        return ("failed", "The engine did not start, even with the previous settings. Check the logs.".into());
+        return (
+            "failed",
+            "The engine did not start, even with the previous settings. Check the logs.".into(),
+        );
     }
     if yes("rehearsed") {
-        ("done", "Rollback test passed: the old settings are back and running.".into())
+        (
+            "done",
+            "Rollback test passed: the old settings are back and running.".into(),
+        )
     } else if yes("gateway") {
-        ("restored", "The gateway did not answer with these settings. The previous ones are back.".into())
+        (
+            "restored",
+            "The gateway did not answer with these settings. The previous ones are back.".into(),
+        )
     } else {
-        ("restored", "The engine did not work with these settings. The previous ones are back.".into())
+        (
+            "restored",
+            "The engine did not work with these settings. The previous ones are back.".into(),
+        )
     }
 }
 
@@ -129,9 +141,14 @@ fn work(queue: Arc<Mutex<Queue>>, remote: Arc<Remote>) {
 
 /// The sync program for another computer: its name and where it is.
 fn downloads() -> Vec<(&'static str, std::path::PathBuf)> {
-    let Ok(program) = std::env::current_exe() else { return Vec::new() };
+    let Ok(program) = std::env::current_exe() else {
+        return Vec::new();
+    };
     // history_search/target/release/sarissio
-    let mac = program.ancestors().nth(3).map(|root| root.join("dist/sarissio-macos-arm64"));
+    let mac = program
+        .ancestors()
+        .nth(3)
+        .map(|root| root.join("dist/sarissio-macos-arm64"));
     let mut found: Vec<_> = mac.map(|path| ("sarissio-macos-arm64", path)).into_iter().collect();
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         found.push(("sarissio-linux-x86_64", program));
@@ -161,30 +178,35 @@ fn lock(job: &Mutex<Job>) -> MutexGuard<'_, Job> {
 fn pool(history: &History, action: &str, body: &Json) -> Result<Json, String> {
     match action {
         "search" => history.find(text(body, "query"), "", 30).map(|hits| {
-                let hits = hits.unwrap_or_default().into_iter().map(|h| {
+            let hits = hits.unwrap_or_default().into_iter().map(|h| {
+                jv::obj([
+                    ("id", jv::s(h.id)),
+                    ("title", jv::s(h.title)),
+                    ("folder", jv::s(h.folder)),
+                    ("date", jv::s(h.date)),
+                    ("who", jv::s(h.who)),
+                    ("text", jv::s(h.snippet)),
+                ])
+            });
+            jv::obj([("hits", Json::Array(hits.collect()))])
+        }),
+        "map" => history
+            .chats()
+            .map(|chats| jv::obj([("chats", Json::Array(chats.into_iter().map(chat_json).collect()))])),
+        "read" => history.window(text(body, "id"), 12).map(|found| match found {
+            None => jv::error("That record is gone."),
+            Some((title, rows)) => {
+                let rows = rows.into_iter().map(|r| {
                     jv::obj([
-                        ("id", jv::s(h.id)),
-                        ("title", jv::s(h.title)),
-                        ("folder", jv::s(h.folder)),
-                        ("date", jv::s(h.date)),
-                        ("who", jv::s(h.who)),
-                        ("text", jv::s(h.snippet)),
+                        ("id", jv::s(r.id)),
+                        ("date", jv::s(r.date)),
+                        ("who", jv::s(r.who)),
+                        ("text", jv::s(r.body)),
                     ])
                 });
-                jv::obj([("hits", Json::Array(hits.collect()))])
-            }),
-        "map" => history
-                .chats()
-                .map(|chats| jv::obj([("chats", Json::Array(chats.into_iter().map(chat_json).collect()))])),
-        "read" => history.window(text(body, "id"), 12).map(|found| match found {
-                None => jv::error("That record is gone."),
-                Some((title, rows)) => {
-                    let rows = rows.into_iter().map(|r| {
-                        jv::obj([("id", jv::s(r.id)), ("date", jv::s(r.date)), ("who", jv::s(r.who)), ("text", jv::s(r.body))])
-                    });
-                    jv::obj([("title", jv::s(title)), ("rows", Json::Array(rows.collect()))])
-                }
-            }),
+                jv::obj([("title", jv::s(title)), ("rows", Json::Array(rows.collect()))])
+            }
+        }),
         _ => Err("unknown action".into()),
     }
 }
@@ -205,7 +227,11 @@ fn chat_json(c: Chat) -> Json {
 
 impl App {
     fn start_import(&self, body: &Json) -> Json {
-        let names: Vec<String> = list(body, "projects").iter().filter_map(Json::as_str).map(String::from).collect();
+        let names: Vec<String> = list(body, "projects")
+            .iter()
+            .filter_map(Json::as_str)
+            .map(String::from)
+            .collect();
         if names.is_empty() {
             return jv::error("Pick at least one project.");
         }
@@ -214,7 +240,10 @@ impl App {
             if job.running {
                 return jv::error("An import is already running.");
             }
-            *job = Job { running: true, ..Job::default() };
+            *job = Job {
+                running: true,
+                ..Job::default()
+            };
             job.json()
         };
         let (job, store) = (self.job.clone(), self.history.claude.clone());
@@ -238,13 +267,21 @@ impl App {
 
     /// Add a change to the queue; it is applied in turn while the app stays usable.
     fn apply(&self, body: &Json) -> Json {
-        let Some(remote) = self.remote.clone() else { return jv::error("Start the app with --ssh to manage the server.") };
+        let Some(remote) = self.remote.clone() else {
+            return jv::error("Start the app with --ssh to manage the server.");
+        };
         let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         if queue.jobs.iter().filter(|j| j.state == "queued").count() >= 5 {
             return jv::error("Five changes are already waiting.");
         }
         queue.last += 1;
-        let job = Apply { id: queue.last, args: body.clone(), state: "queued", message: String::new(), since: Instant::now() };
+        let job = Apply {
+            id: queue.last,
+            args: body.clone(),
+            state: "queued",
+            message: String::new(),
+            since: Instant::now(),
+        };
         queue.jobs.push(job);
         // Finished ones are dropped, oldest first.
         while queue.jobs.len() > 10 && !matches!(queue.jobs[0].state, "queued" | "running") {
@@ -260,7 +297,11 @@ impl App {
 
     /// On your own computer the sync settings are the server's: ask it over SSH.
     fn on_server(&self, remote: &Remote, action: &str, body: &Json) -> Json {
-        match remote.run(&format!("{SYNC_ADMIN} {action}"), jv::out(body), Duration::from_secs(60)) {
+        match remote.run(
+            &format!("{SYNC_ADMIN} {action}"),
+            jv::out(body),
+            Duration::from_secs(60),
+        ) {
             Ok(out) => Json::parse(&out).unwrap_or_else(|| jv::error("Cannot reach the server: bad answer")),
             Err(e) => jv::error(e),
         }
@@ -283,9 +324,11 @@ impl App {
                 None => jv::error("Start the app with --ssh to manage the server."),
             }),
             "/api/search" | "/api/map" | "/api/read" => pool(&self.history, path.trim_start_matches("/api/"), body),
-            "/api/projects" => self.history.claude.projects().map(|projects| {
-                jv::obj([("projects", Json::Array(projects)), ("job", lock(&self.job).json())])
-            }),
+            "/api/projects" => self
+                .history
+                .claude
+                .projects()
+                .map(|projects| jv::obj([("projects", Json::Array(projects)), ("job", lock(&self.job).json())])),
             "/api/import" => Ok(self.start_import(body)),
             "/api/progress" => Ok(lock(&self.job).json()),
             "/api/sync" => sync::overview(&self.history.claude),
@@ -304,10 +347,18 @@ impl App {
     }
 
     /// The sign-in calls: what each answers, and the session cookie it sets.
-    fn account(&self, path: &str, body: &Json, session: &str, from: IpAddr) -> Option<Result<(Json, Option<String>), String>> {
+    fn account(
+        &self,
+        path: &str,
+        body: &Json,
+        session: &str,
+        from: IpAddr,
+    ) -> Option<Result<(Json, Option<String>), String>> {
         let cookie = |token: &str, age: Option<u64>| {
             let age = age.map_or_else(String::new, |a| format!("; Max-Age={a}"));
-            Some(format!("Set-Cookie: sarissio={token}; HttpOnly; SameSite=Strict; Path=/{age}\r\n"))
+            Some(format!(
+                "Set-Cookie: sarissio={token}; HttpOnly; SameSite=Strict; Path=/{age}\r\n"
+            ))
         };
         let keep = !matches!(body.get("remember"), Some(Json::Bool(false)));
         let began = |token: String| (jv::obj([]), cookie(&token, keep.then_some(LASTS.as_secs())));
@@ -322,13 +373,33 @@ impl App {
                     ("account", name.clone().filter(|_| signed_in).map_or(Json::Null, jv::s)),
                     ("set_up", Json::Bool(self.auth.set_up())),
                     ("ssh", jv::s(if signed_in { self.ssh.clone() } else { String::new() })),
-                    ("downloads", Json::Array(if signed_in { downloads().into_iter().map(|d| jv::s(d.0)).collect() } else { Vec::new() })),
-                    ("code_file", if name.is_some() { Json::Null } else { jv::s(self.auth.code_file().display().to_string()) }),
+                    (
+                        "downloads",
+                        Json::Array(if signed_in {
+                            downloads().into_iter().map(|d| jv::s(d.0)).collect()
+                        } else {
+                            Vec::new()
+                        }),
+                    ),
+                    (
+                        "code_file",
+                        if name.is_some() {
+                            Json::Null
+                        } else {
+                            jv::s(self.auth.code_file().display().to_string())
+                        },
+                    ),
                 ]);
                 (state, None)
             }),
-            "/api/setup" => self.auth.create(from, text(body, "name"), text(body, "password"), text(body, "code")).map(began),
-            "/api/login" => self.auth.sign_in(from, text(body, "name"), text(body, "password")).map(began),
+            "/api/setup" => self
+                .auth
+                .create(from, text(body, "name"), text(body, "password"), text(body, "code"))
+                .map(began),
+            "/api/login" => self
+                .auth
+                .sign_in(from, text(body, "name"), text(body, "password"))
+                .map(began),
             "/api/logout" => {
                 self.auth.end(session);
                 Ok((jv::obj([]), cookie("", Some(0))))
@@ -345,15 +416,21 @@ impl App {
         let mut line = String::new();
         reader.read_line(&mut line)?;
         let mut first = line.split_whitespace();
-        let (method, target) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
-        let (mut host, mut token, mut length, mut session, mut origin) = (String::new(), String::new(), Some(0), String::new(), None);
+        let (method, target) = (
+            first.next().unwrap_or("").to_owned(),
+            first.next().unwrap_or("").to_owned(),
+        );
+        let (mut host, mut token, mut length, mut session, mut origin) =
+            (String::new(), String::new(), Some(0), String::new(), None);
         let mut bearer = String::new();
         loop {
             line.clear();
             if reader.read_line(&mut line)? == 0 || line.trim_end().is_empty() {
                 break;
             }
-            let Some((name, value)) = line.split_once(':') else { continue };
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
             let value = value.trim();
             match name.to_ascii_lowercase().as_str() {
                 "host" => host = value.into(),
@@ -362,7 +439,11 @@ impl App {
                 "origin" => origin = Some(value.to_owned()),
                 "content-length" => length = value.parse::<usize>().ok(),
                 "cookie" => {
-                    session = value.split(';').find_map(|c| c.trim().strip_prefix("sarissio=")).unwrap_or("").to_owned();
+                    session = value
+                        .split(';')
+                        .find_map(|c| c.trim().strip_prefix("sarissio="))
+                        .unwrap_or("")
+                        .to_owned();
                 }
                 _ => {}
             }
@@ -378,7 +459,11 @@ impl App {
                 // Only names that are really in the build: nothing else can be asked for.
                 if let Some(name) = path.strip_prefix("/assets/") {
                     if let Some((_, data)) = web::ASSETS.iter().find(|a| a.0 == name) {
-                        let kind = if name.ends_with(".css") { "text/css" } else { "text/javascript" };
+                        let kind = if name.ends_with(".css") {
+                            "text/css"
+                        } else {
+                            "text/javascript"
+                        };
                         return reply(stream, "200 OK", kind, data);
                     }
                 }
@@ -390,7 +475,13 @@ impl App {
                         return plain("404 Not Found", "not found");
                     };
                     let attach = format!("Content-Disposition: attachment; filename=\"{name}\"\r\n");
-                    return answer_with(stream, "200 OK", "application/octet-stream", &std::fs::read(file)?, Some(attach));
+                    return answer_with(
+                        stream,
+                        "200 OK",
+                        "application/octet-stream",
+                        &std::fs::read(file)?,
+                        Some(attach),
+                    );
                 }
                 // Every page of the app has its own address; they all start from the same file.
                 let mut parts = path.strip_prefix('/').unwrap_or("-").split('/');
@@ -400,7 +491,10 @@ impl App {
                     return plain("404 Not Found", "not found");
                 }
                 let Some(index) = web::INDEX else {
-                    return plain("503 Service Unavailable", "build the page first: cd web && npm run build, then cargo build");
+                    return plain(
+                        "503 Service Unavailable",
+                        "build the page first: cd web && npm run build, then cargo build",
+                    );
                 };
                 let html = index.replace("__NAME__", NAME).replace("__TOKEN__", &self.token);
                 reply(stream, "200 OK", "text/html; charset=utf-8", html.as_bytes())
@@ -410,7 +504,9 @@ impl App {
                 if !self.server || origin.is_some() || !self.auth.sync_key_is(&bearer) {
                     return plain("401 Unauthorized", "that sync key is not right");
                 }
-                let Some(length) = length.filter(|l| *l <= MAX_SYNC) else { return plain("413 Payload Too Large", "too large") };
+                let Some(length) = length.filter(|l| *l <= MAX_SYNC) else {
+                    return plain("413 Payload Too Large", "too large");
+                };
                 let mut body = vec![0; length];
                 reader.get_mut().set_limit(MAX_SYNC as u64);
                 reader.read_exact(&mut body)?;
@@ -429,13 +525,22 @@ impl App {
                     return plain("403 Forbidden", "reload the page");
                 }
                 let fail = |message: String| {
-                    reply(stream, "500 Internal Server Error", "application/json", jv::out(&jv::error(message)).as_bytes())
+                    reply(
+                        stream,
+                        "500 Internal Server Error",
+                        "application/json",
+                        jv::out(&jv::error(message)).as_bytes(),
+                    )
                 };
                 // The gate: without a session only the sign-in calls are read at all.
                 if !OPEN.contains(&target.as_str()) && !self.auth.signed_in(&session) {
                     return plain("401 Unauthorized", "sign in");
                 }
-                let limit = if OPEN.contains(&target.as_str()) { 4096 } else { MAX_BODY };
+                let limit = if OPEN.contains(&target.as_str()) {
+                    4096
+                } else {
+                    MAX_BODY
+                };
                 let Some(length) = length.filter(|l| *l <= limit) else {
                     return fail("request too large".into());
                 };
@@ -449,7 +554,13 @@ impl App {
                 };
                 if let Some(done) = self.account(&target, &body, &session, from) {
                     let (result, cookie) = done.unwrap_or_else(|e| (jv::error(e), None));
-                    return answer_with(stream, "200 OK", "application/json", jv::out(&result).as_bytes(), cookie);
+                    return answer_with(
+                        stream,
+                        "200 OK",
+                        "application/json",
+                        jv::out(&result).as_bytes(),
+                        cookie,
+                    );
                 }
                 match self.route(&target, &body) {
                     None => plain("404 Not Found", "not found"),
@@ -466,7 +577,13 @@ fn reply(stream: &TcpStream, status: &str, kind: &str, data: &[u8]) -> std::io::
     answer_with(stream, status, kind, data, None)
 }
 
-fn answer_with(mut stream: &TcpStream, status: &str, kind: &str, data: &[u8], extra: Option<String>) -> std::io::Result<()> {
+fn answer_with(
+    mut stream: &TcpStream,
+    status: &str,
+    kind: &str,
+    data: &[u8],
+    extra: Option<String>,
+) -> std::io::Result<()> {
     let extra = extra.unwrap_or_default(); // whole header lines
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}\
@@ -481,7 +598,10 @@ fn answer_with(mut stream: &TcpStream, status: &str, kind: &str, data: &[u8], ex
 /// `sarissio sync-admin ACTION`, on the server: for the app on your computer, over SSH.
 pub fn sync_admin(args: &[String]) -> Result<(), String> {
     let mut input = String::new();
-    std::io::stdin().take(MAX_BODY as u64).read_to_string(&mut input).map_err(|e| e.to_string())?;
+    std::io::stdin()
+        .take(MAX_BODY as u64)
+        .read_to_string(&mut input)
+        .map_err(|e| e.to_string())?;
     let body = Json::parse(&input).ok_or("bad message")?;
     let history = History::from_env();
     let store = &history.claude;
@@ -490,7 +610,9 @@ pub fn sync_admin(args: &[String]) -> Result<(), String> {
         Some("sync") => sync::overview(store),
         Some("sync-set") => sync::choose(store, &body),
         Some("sync-options") => sync::options(store, &body),
-        Some("sync-key") => Auth::new(data_folder())?.new_sync_key().map(|key| jv::obj([("key", jv::s(key))])),
+        Some("sync-key") => Auth::new(data_folder())?
+            .new_sync_key()
+            .map(|key| jv::obj([("key", jv::s(key))])),
         _ => Err("unknown action".into()),
     };
     print!("{}", jv::out(&answer.unwrap_or_else(jv::error)));
@@ -500,14 +622,20 @@ pub fn sync_admin(args: &[String]) -> Result<(), String> {
 /// `sarissio reset-account`, on the machine itself.
 pub fn reset_account() -> Result<(), String> {
     let code = Auth::reset(&data_folder())?;
-    println!("The account is removed. Restart the app, then create a new one with the code in:\n{}", code.display());
+    println!(
+        "The account is removed. Restart the app, then create a new one with the code in:\n{}",
+        code.display()
+    );
     Ok(())
 }
 
 /// Where the app keeps its account.
 fn data_folder() -> std::path::PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
-    std::env::var_os("SARISSIO_DATA").map_or_else(|| std::path::Path::new(&home).join(".local/share/sarissio/app"), Into::into)
+    std::env::var_os("SARISSIO_DATA").map_or_else(
+        || std::path::Path::new(&home).join(".local/share/sarissio/app"),
+        Into::into,
+    )
 }
 
 fn listen(app: App, address: &str) -> Result<(), String> {
@@ -519,7 +647,9 @@ fn listen(app: App, address: &str) -> Result<(), String> {
 fn accept(app: Arc<App>, listener: TcpListener) {
     let open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
     for stream in listener.incoming().flatten() {
-        let Ok(from) = stream.peer_addr().map(|a| a.ip()) else { continue };
+        let Ok(from) = stream.peer_addr().map(|a| a.ip()) else {
+            continue;
+        };
         {
             let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
             if open.values().sum::<usize>() >= BUSY.0 || open.get(&from).is_some_and(|&n| n >= BUSY.1) {
@@ -592,7 +722,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let app = App {
         history: History::from_env(),
-        remote: (!ssh.is_empty()).then(|| Remote::new(&ssh, &key)).transpose()?.map(Arc::new),
+        remote: (!ssh.is_empty())
+            .then(|| Remote::new(&ssh, &key))
+            .transpose()?
+            .map(Arc::new),
         queue: Arc::default(),
         ssh: ssh.clone(),
         token: random_hex(24)?,
@@ -631,7 +764,10 @@ mod tests {
         let address = listener.local_addr().unwrap().to_string();
         let mut history = History::from_env();
         history.opencode = Default::default();
-        history.claude = crate::claude::Store { projects: folder.join("none"), db: folder.join("history.db") };
+        history.claude = crate::claude::Store {
+            projects: folder.join("none"),
+            db: folder.join("history.db"),
+        };
         let app = App {
             history,
             remote: None,
@@ -648,33 +784,93 @@ mod tests {
         std::thread::spawn(move || accept(Arc::new(app), listener));
         let ask = |path: &str, extra: &str, body: &str| {
             let mut stream = TcpStream::connect(&address).unwrap();
-            write!(stream, "POST {path} HTTP/1.1\r\nHost: {address}\r\n{extra}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            write!(
+                stream,
+                "POST {path} HTTP/1.1\r\nHost: {address}\r\n{extra}Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
             let mut answer = String::new();
             stream.read_to_string(&mut answer).unwrap();
             answer
         };
         let token = "X-Token: t\r\n";
-        for path in ["studio", "search", "map", "read", "projects", "import", "progress", "sync", "sync-set", "sync-options", "apply", "jobs", "setup-done", "sync-key", "delete", "logout", "unknown"] {
-            assert!(ask(&format!("/api/{path}"), token, "{}").starts_with("HTTP/1.1 401"), "{path} is open");
+        for path in [
+            "studio",
+            "search",
+            "map",
+            "read",
+            "projects",
+            "import",
+            "progress",
+            "sync",
+            "sync-set",
+            "sync-options",
+            "apply",
+            "jobs",
+            "setup-done",
+            "sync-key",
+            "delete",
+            "logout",
+            "unknown",
+        ] {
+            assert!(
+                ask(&format!("/api/{path}"), token, "{}").starts_with("HTTP/1.1 401"),
+                "{path} is open"
+            );
             let forged = format!("{token}Cookie: sarissio=guess\r\n");
-            assert!(ask(&format!("/api/{path}"), &forged, "{}").starts_with("HTTP/1.1 401"), "{path} takes any cookie");
+            assert!(
+                ask(&format!("/api/{path}"), &forged, "{}").starts_with("HTTP/1.1 401"),
+                "{path} takes any cookie"
+            );
         }
-        assert!(ask("/api/session", "", "{}").starts_with("HTTP/1.1 403"), "no page token");
+        assert!(
+            ask("/api/session", "", "{}").starts_with("HTTP/1.1 403"),
+            "no page token"
+        );
         // The sync program's key opens its own call and nothing else.
         let keyed = format!("Authorization: Bearer {sync}\r\n");
         assert!(ask("/api/agent", "", "{}").starts_with("HTTP/1.1 401"), "no key");
-        assert!(ask("/api/agent", "Authorization: Bearer 00\r\n", "{}").starts_with("HTTP/1.1 401"), "wrong key");
-        assert!(ask("/api/agent", &format!("{keyed}Origin: http://{address}\r\n"), "{}").starts_with("HTTP/1.1 401"), "a browser");
+        assert!(
+            ask("/api/agent", "Authorization: Bearer 00\r\n", "{}").starts_with("HTTP/1.1 401"),
+            "wrong key"
+        );
+        assert!(
+            ask("/api/agent", &format!("{keyed}Origin: http://{address}\r\n"), "{}").starts_with("HTTP/1.1 401"),
+            "a browser"
+        );
         let taken = ask("/api/agent", &keyed, r#"{"computer":"mac"}"#);
-        assert!(taken.starts_with("HTTP/1.1 200") && taken.contains("\"enabled\""), "{taken}");
-        assert!(ask("/api/map", &format!("{token}{keyed}"), "{}").starts_with("HTTP/1.1 401"), "the key is not a session");
+        assert!(
+            taken.starts_with("HTTP/1.1 200") && taken.contains("\"enabled\""),
+            "{taken}"
+        );
+        assert!(
+            ask("/api/map", &format!("{token}{keyed}"), "{}").starts_with("HTTP/1.1 401"),
+            "the key is not a session"
+        );
         let elsewhere = format!("{token}Origin: http://evil.example\r\n");
         assert!(ask("/api/session", &elsewhere, "{}").starts_with("HTTP/1.1 403"));
-        let made = ask("/api/setup", token, &format!("{{\"name\":\"me\",\"password\":\"long enough\",\"code\":\"{}\"}}", code.trim()));
-        let cookie = made.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).expect("a session").split(';').next().unwrap();
+        let made = ask(
+            "/api/setup",
+            token,
+            &format!(
+                "{{\"name\":\"me\",\"password\":\"long enough\",\"code\":\"{}\"}}",
+                code.trim()
+            ),
+        );
+        let cookie = made
+            .lines()
+            .find_map(|l| l.strip_prefix("Set-Cookie: "))
+            .expect("a session")
+            .split(';')
+            .next()
+            .unwrap();
         let signed = format!("{token}Cookie: {cookie}\r\n");
         assert!(ask("/api/map", &signed, "{}").starts_with("HTTP/1.1 200"));
-        assert!(!ask("/api/session", token, "{}").contains("\"me\""), "the name is told to strangers");
+        assert!(
+            !ask("/api/session", token, "{}").contains("\"me\""),
+            "the name is told to strangers"
+        );
         ask("/api/logout", &signed, "{}");
         assert!(ask("/api/map", &signed, "{}").starts_with("HTTP/1.1 401"));
         std::fs::remove_dir_all(folder).unwrap();

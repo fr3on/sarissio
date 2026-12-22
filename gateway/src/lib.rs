@@ -71,7 +71,11 @@ impl Proxy {
     /// Accept connections forever, one thread each.
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
         if let Some(folder) = self.config.history.clone() {
-            history::add(&folder, "events", vec![("what", Json::String("gateway started".into()))]);
+            history::add(
+                &folder,
+                "events",
+                vec![("what", Json::String("gateway started".into()))],
+            );
             let upstream = self.config.upstream.clone();
             thread::spawn(move || status::sample(&folder, &upstream));
         }
@@ -100,8 +104,7 @@ impl Proxy {
 
     fn handle(&self, client: &TcpStream) {
         let limits = self.config.limits;
-        if client.set_read_timeout(Some(limits.read)).is_err()
-            || client.set_write_timeout(Some(limits.write)).is_err()
+        if client.set_read_timeout(Some(limits.read)).is_err() || client.set_write_timeout(Some(limits.write)).is_err()
         {
             return;
         }
@@ -136,12 +139,7 @@ impl Proxy {
         }
         if request.method == "GET" && request.path == "/status.json" {
             let body = status::json(&self.stats, &self.config.upstream);
-            return http::respond(
-                client,
-                "200 OK",
-                "Content-Type: application/json\r\n",
-                &body,
-            );
+            return http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
         }
         // Clients add queries (Claude Code asks for ?beta=true); the path decides.
         let route = request.path.split('?').next().unwrap_or_default();
@@ -157,11 +155,7 @@ impl Proxy {
 
     fn pass_on(&self, client: &TcpStream, mut request: http::Request) {
         let chat = request.method == "POST" && request.path.ends_with("/chat/completions");
-        let report = if chat {
-            self.rewrite(&mut request.body)
-        } else {
-            None
-        };
+        let report = if chat { self.rewrite(&mut request.body) } else { None };
         // The answer may take minutes to start, and the same socket is watched
         // for the client leaving, so the read timeout has to go.
         if client.set_read_timeout(None).is_err() {
@@ -170,9 +164,7 @@ impl Proxy {
         let start = Instant::now();
         let id = report.as_ref().map(|r| lock(&self.stats).start(r));
         // Every request for an answer is kept in the history, whichever API it uses.
-        let asked = (request.method == "POST").then(|| {
-            request.path.split('?').next().unwrap_or_default().to_owned()
-        });
+        let asked = (request.method == "POST").then(|| request.path.split('?').next().unwrap_or_default().to_owned());
         let outcome = http::forward(client, &self.config.upstream, &request, &|| {
             if let Some(id) = id {
                 lock(&self.stats).writing(id);

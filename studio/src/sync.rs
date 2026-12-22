@@ -42,7 +42,9 @@ fn index_name(computer: &str, tool: &str, project: &str) -> String {
 }
 
 fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn number(v: &Json, key: &str) -> i64 {
@@ -58,7 +60,10 @@ fn setting(db: &Db, name: &str, otherwise: &str) -> Result<String, String> {
 }
 
 fn keep(db: &Db, name: &str, value: &str) -> Result<(), String> {
-    db.query("insert into setting values(?1, ?2) on conflict(name) do update set value = ?2", &[name.into(), value.into()])?;
+    db.query(
+        "insert into setting values(?1, ?2) on conflict(name) do update set value = ?2",
+        &[name.into(), value.into()],
+    )?;
     Ok(())
 }
 
@@ -72,7 +77,10 @@ fn plan(db: &Db) -> Result<Vec<(&'static str, Json)>, String> {
         }
     }
     Ok(vec![
-        ("interval", jv::n(setting(db, "interval", "300")?.parse::<i64>().unwrap_or(300))),
+        (
+            "interval",
+            jv::n(setting(db, "interval", "300")?.parse::<i64>().unwrap_or(300)),
+        ),
         ("conflict", jv::s(setting(db, "conflict", "update")?)),
         ("run", jv::n(setting(db, "run", "0")?.parse::<i64>().unwrap_or(0))),
         ("paused", Json::Array(paused)),
@@ -98,7 +106,11 @@ pub fn options(store: &Store, body: &Json) -> Result<Json, String> {
         keep(&db, "conflict", text(body, "conflict"))?;
     }
     if TOOLS.contains(&text(body, "tool")) {
-        keep(&db, &format!("paused.{}", text(body, "tool")), if truthy(body.get("paused")) { "1" } else { "0" })?;
+        keep(
+            &db,
+            &format!("paused.{}", text(body, "tool")),
+            if truthy(body.get("paused")) { "1" } else { "0" },
+        )?;
     }
     if truthy(body.get("now")) {
         ask_for_sync(&db)?;
@@ -120,12 +132,21 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
     )?;
     if message.get("sources").is_some() {
         // Projects the computer no longer has, and that are not switched on, are forgotten.
-        db.query("delete from source where computer = ? and enabled = 0", &[computer.into()])?;
+        db.query(
+            "delete from source where computer = ? and enabled = 0",
+            &[computer.into()],
+        )?;
         for s in list(message, "sources") {
             db.query(
                 "insert into source(computer, tool, project, chats, bytes) values(?1, ?2, ?3, ?4, ?5)
                  on conflict(computer, tool, project) do update set chats = ?4, bytes = ?5",
-                &[computer.into(), text(s, "tool").into(), text(s, "project").into(), Value::Int(number(s, "chats")), Value::Int(number(s, "bytes"))],
+                &[
+                    computer.into(),
+                    text(s, "tool").into(),
+                    text(s, "project").into(),
+                    Value::Int(number(s, "chats")),
+                    Value::Int(number(s, "bytes")),
+                ],
             )?;
         }
     }
@@ -136,7 +157,10 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
         }
     }
     let mut enabled: Vec<(String, String)> = db
-        .query("select tool, project from source where computer = ? and enabled = 1", &[computer.into()])?
+        .query(
+            "select tool, project from source where computer = ? and enabled = 1",
+            &[computer.into()],
+        )?
         .iter()
         .map(|r| (r.text(0).to_owned(), r.text(1).to_owned()))
         .collect();
@@ -166,22 +190,35 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
                 ],
             )?;
         }
-        db.query("insert or replace into file values(?,?,?)", &[(&key).into(), (&name).into(), text(chat, "stamp").into()])?;
+        db.query(
+            "insert or replace into file values(?,?,?)",
+            &[(&key).into(), (&name).into(), text(chat, "stamp").into()],
+        )?;
     }
     let mut stamps = Vec::new();
     let prefix = format!("{computer}/");
     for r in db.query("select path, stamp, project from file", &[])? {
-        let Some((tool, rest)) = r.text(0).split_once('/') else { continue };
+        let Some((tool, rest)) = r.text(0).split_once('/') else {
+            continue;
+        };
         if let Some(key) = rest.strip_prefix(&prefix) {
             stamps.push((format!("{tool}/{key}"), jv::s(r.text(1))));
         }
     }
     let plan = plan(&db)?;
     db.batch("commit")?;
-    let enabled = enabled.into_iter().map(|(t, p)| jv::obj([("tool", jv::s(t)), ("project", jv::s(p))])).collect();
-    let mut answer = vec![("enabled", Json::Array(enabled)), ("stamps", Json::Object(stamps.into_iter().collect()))];
+    let enabled = enabled
+        .into_iter()
+        .map(|(t, p)| jv::obj([("tool", jv::s(t)), ("project", jv::s(p))]))
+        .collect();
+    let mut answer = vec![
+        ("enabled", Json::Array(enabled)),
+        ("stamps", Json::Object(stamps.into_iter().collect())),
+    ];
     answer.extend(plan);
-    Ok(Json::Object(answer.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()))
+    Ok(Json::Object(
+        answer.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+    ))
 }
 
 /// What the Settings page shows.
@@ -190,18 +227,30 @@ pub fn overview(store: &Store) -> Result<Json, String> {
     let computers = db.query("select name, seen, error from computer order by name", &[])?;
     let computers = computers
         .iter()
-        .map(|r| jv::obj([("name", jv::s(r.text(0))), ("ago", jv::n((now() - r.int(1)).max(0))), ("error", jv::s(r.text(2)))]))
+        .map(|r| {
+            jv::obj([
+                ("name", jv::s(r.text(0))),
+                ("ago", jv::n((now() - r.int(1)).max(0))),
+                ("error", jv::s(r.text(2))),
+            ])
+        })
         .collect();
     let kept: HashMap<String, i64> = db
         .query("select project, count(distinct file) from msg group by project", &[])?
         .iter()
         .map(|r| (r.text(0).to_owned(), r.int(1)))
         .collect();
-    let projects = db.query("select computer, tool, project, chats, bytes, enabled from source order by computer, tool, project", &[])?;
+    let projects = db.query(
+        "select computer, tool, project, chats, bytes, enabled from source order by computer, tool, project",
+        &[],
+    )?;
     let projects = projects
         .iter()
         .map(|r| {
-            let synced = kept.get(&index_name(r.text(0), r.text(1), r.text(2))).copied().unwrap_or(0);
+            let synced = kept
+                .get(&index_name(r.text(0), r.text(1), r.text(2)))
+                .copied()
+                .unwrap_or(0);
             jv::obj([
                 ("computer", jv::s(r.text(0))),
                 ("tool", jv::s(r.text(1))),
@@ -219,7 +268,9 @@ pub fn overview(store: &Store) -> Result<Json, String> {
         ("user", jv::s(std::env::var("USER").unwrap_or_default())),
     ];
     answer.extend(plan(&db)?);
-    Ok(Json::Object(answer.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()))
+    Ok(Json::Object(
+        answer.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+    ))
 }
 
 /// Switch a project on or off. Switching off also removes its chats from the server.
@@ -273,13 +324,19 @@ impl Outgoing {
 }
 
 fn row(uid: &str, date: &str, who: &str, body: &str) -> Json {
-    jv::obj([("uid", jv::s(uid)), ("date", jv::s(date)), ("who", jv::s(who)), ("body", jv::s(body))])
+    jv::obj([
+        ("uid", jv::s(uid)),
+        ("date", jv::s(date)),
+        ("who", jv::s(who)),
+        ("body", jv::s(body)),
+    ])
 }
 
 /// A short fingerprint, to tell whether a chat changed.
 fn fingerprint(parts: &[Json]) -> String {
     let hash = parts.iter().map(jv::out).fold(0xcbf2_9ce4_8422_2325u64, |h, text| {
-        text.bytes().fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+        text.bytes()
+            .fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
     });
     format!("{}:{hash:x}", parts.len())
 }
@@ -289,9 +346,21 @@ fn opencode(history: &History) -> Result<BTreeMap<String, Vec<Outgoing>>, String
     let mut chats: Vec<Outgoing> = Vec::new();
     for p in history.pieces()? {
         if chats.last().is_none_or(|c| c.key != p.session) {
-            chats.push(Outgoing { tool: "opencode", project: p.folder.clone(), key: p.session.clone(), title: p.title.clone(), folder: p.folder.clone(), stamp: String::new(), rows: Vec::new() });
+            chats.push(Outgoing {
+                tool: "opencode",
+                project: p.folder.clone(),
+                key: p.session.clone(),
+                title: p.title.clone(),
+                folder: p.folder.clone(),
+                stamp: String::new(),
+                rows: Vec::new(),
+            });
         }
-        chats.last_mut().expect("just pushed").rows.push(row(&p.key, &p.date, p.who, &p.body));
+        chats
+            .last_mut()
+            .expect("just pushed")
+            .rows
+            .push(row(&p.key, &p.date, p.who, &p.body));
     }
     let mut by_folder: BTreeMap<String, Vec<Outgoing>> = BTreeMap::new();
     for mut chat in chats {
@@ -317,7 +386,10 @@ fn claude(outbox: &Store, projects: &[String], stamps: &Json, skip: bool) -> Res
             if held == f.text(1) || (skip && !held.is_empty()) {
                 continue;
             }
-            let rows = db.query("select uid, date, who, body, title, folder from msg where file = ? order by id", &[f.text(0).into()])?;
+            let rows = db.query(
+                "select uid, date, who, body, title, folder from msg where file = ? order by id",
+                &[f.text(0).into()],
+            )?;
             let (title, folder) = rows.first().map_or(("", ""), |r| (r.text(4), r.text(5)));
             out.push(Outgoing {
                 tool: "claude",
@@ -325,7 +397,10 @@ fn claude(outbox: &Store, projects: &[String], stamps: &Json, skip: bool) -> Res
                 title: title.into(),
                 folder: folder.into(),
                 stamp: f.text(1).into(),
-                rows: rows.iter().map(|r| row(r.text(0), r.text(1), r.text(2), r.text(3))).collect(),
+                rows: rows
+                    .iter()
+                    .map(|r| row(r.text(0), r.text(1), r.text(2), r.text(3)))
+                    .collect(),
                 key,
             });
         }
@@ -357,7 +432,12 @@ impl Agent {
     fn round(&self) -> Result<usize, String> {
         let open = opencode(&self.history)?;
         let source = |tool: &str, project: &str, chats: i64, bytes: i64| {
-            jv::obj([("tool", jv::s(tool)), ("project", jv::s(project)), ("chats", jv::n(chats)), ("bytes", jv::n(bytes))])
+            jv::obj([
+                ("tool", jv::s(tool)),
+                ("project", jv::s(project)),
+                ("chats", jv::n(chats)),
+                ("bytes", jv::n(bytes)),
+            ])
         };
         let mut sources: Vec<Json> = self
             .history
@@ -373,7 +453,11 @@ impl Agent {
         }
         let answer = self.send(vec![("sources", Json::Array(sources))])?;
         let enabled = |tool: &str| -> Vec<String> {
-            list(&answer, "enabled").iter().filter(|e| text(e, "tool") == tool).map(|e| text(e, "project").to_owned()).collect()
+            list(&answer, "enabled")
+                .iter()
+                .filter(|e| text(e, "tool") == tool)
+                .map(|e| text(e, "project").to_owned())
+                .collect()
         };
         let stamps = answer.get("stamps").cloned().unwrap_or(Json::Null);
         let skip = text(&answer, "conflict") == "skip";
@@ -412,15 +496,21 @@ fn computer_name() -> String {
         let name = String::from_utf8_lossy(&out.stdout).trim().replace('/', "-");
         (!name.is_empty()).then_some(name)
     };
-    said("scutil", &["--get", "ComputerName"]).or_else(|| said("hostname", &[])).unwrap_or_else(|| "computer".into())
+    said("scutil", &["--get", "ComputerName"])
+        .or_else(|| said("hostname", &[]))
+        .unwrap_or_else(|| "computer".into())
 }
 
 /// One call to the web app. Plain HTTP, as the app itself is.
 fn post(server: &str, key: &str, body: &str) -> Result<String, String> {
     let cannot = |e: std::io::Error| format!("Cannot reach {server}: {e}");
     let mut stream = TcpStream::connect(server).map_err(cannot)?;
-    stream.set_read_timeout(Some(Duration::from_secs(120))).map_err(cannot)?;
-    stream.set_write_timeout(Some(Duration::from_secs(120))).map_err(cannot)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(120)))
+        .map_err(cannot)?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(120)))
+        .map_err(cannot)?;
     write!(
         stream,
         "POST /api/agent HTTP/1.1\r\nHost: {server}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\n\
@@ -453,7 +543,12 @@ fn sync_key(folder: &std::path::Path, fresh: bool) -> Result<String, String> {
     eprint!("Paste the sync key from the app and press Enter (it stays hidden): ");
     let mut key = String::new();
     // Not shown while typed, so that it is not left on screen. Without a terminal `stty` does nothing.
-    let echo = |how: &str| std::process::Command::new("stty").arg(how).stderr(std::process::Stdio::null()).status();
+    let echo = |how: &str| {
+        std::process::Command::new("stty")
+            .arg(how)
+            .stderr(std::process::Stdio::null())
+            .status()
+    };
     let _ = echo("-echo");
     let read = std::io::stdin().read_line(&mut key);
     let _ = echo("echo");
@@ -487,7 +582,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("unknown option {arg}")),
         }
     }
-    let server = server.strip_prefix("http://").unwrap_or(&server).trim_end_matches('/').to_owned();
+    let server = server
+        .strip_prefix("http://")
+        .unwrap_or(&server)
+        .trim_end_matches('/')
+        .to_owned();
     if server.is_empty() || server.contains(['/', ' ']) {
         return Err("--server http://address:port is required".into());
     }
@@ -496,13 +595,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
     // Its own copy to send from, apart from the index the search tool uses.
     history.claude.db = PathBuf::from(&home).join(".local/share/sarissio/outbox.db");
     let key = sync_key(&std::path::Path::new(&home).join(".local/share/sarissio"), fresh)?;
-    let agent = Agent { server, key, computer: computer_name(), history };
+    let agent = Agent {
+        server,
+        key,
+        computer: computer_name(),
+        history,
+    };
     // The last full sync: when, and at which "sync now".
     let mut done: Option<(std::time::Instant, i64)> = None;
     loop {
         let outcome = agent.send(Vec::new()).and_then(|plan| {
             let (interval, run) = (number(&plan, "interval"), number(&plan, "run"));
-            let due = done.is_none_or(|(at, ran)| ran != run || (interval > 0 && at.elapsed().as_secs() >= interval as u64));
+            let due =
+                done.is_none_or(|(at, ran)| ran != run || (interval > 0 && at.elapsed().as_secs() >= interval as u64));
             if !due {
                 return Ok(None);
             }
@@ -537,17 +642,31 @@ mod tests {
     #[test]
     fn only_switched_on_projects_are_kept_and_off_removes_them() {
         let folder = std::env::temp_dir().join(format!("sync-{}", std::process::id()));
-        let store = Store { projects: folder.join("none"), db: folder.join("history.db") };
+        let store = Store {
+            projects: folder.join("none"),
+            db: folder.join("history.db"),
+        };
         let say = |text: &str| receive(&store, &Json::parse(text).unwrap()).unwrap();
         let chat = r#"{"computer":"mac","chats":[{"tool":"opencode","project":"/w","key":"s1","title":"Fix","folder":"/w","stamp":"1:a","rows":[{"uid":"m.0","date":"2026-12-22 10:00","who":"user","body":"tokenizer bug"}]}]}"#;
         say(r#"{"computer":"mac","sources":[{"tool":"opencode","project":"/w","chats":1,"bytes":13}]}"#);
         say(chat);
         assert!(store.chats().unwrap().is_empty(), "not switched on yet");
-        let pick = |on: bool| Json::parse(&format!(r#"{{"computer":"mac","tool":"opencode","project":"/w","enabled":{on}}}"#)).unwrap();
+        let pick = |on: bool| {
+            Json::parse(&format!(
+                r#"{{"computer":"mac","tool":"opencode","project":"/w","enabled":{on}}}"#
+            ))
+            .unwrap()
+        };
         choose(&store, &pick(true)).unwrap();
         say(chat);
         let answer = say(chat); // sending again changes nothing
-        assert_eq!(answer.get("stamps").and_then(|s| s.get("opencode/s1")).and_then(Json::as_str), Some("1:a"));
+        assert_eq!(
+            answer
+                .get("stamps")
+                .and_then(|s| s.get("opencode/s1"))
+                .and_then(Json::as_str),
+            Some("1:a")
+        );
         let chats = store.chats().unwrap();
         assert_eq!((chats.len(), chats[0].source, chats[0].records), (1, "opencode", 1));
         assert_eq!(store.search("\"tokenizer\"", "", 5).unwrap().len(), 1);

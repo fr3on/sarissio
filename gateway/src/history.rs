@@ -24,9 +24,7 @@ CREATE INDEX IF NOT EXISTS events_at ON events(at);
 ";
 
 pub fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// The database in `folder`, made on first use and private to its owner.
@@ -90,9 +88,18 @@ mod tests {
     fn what_is_added_is_read_back() {
         let folder = std::env::temp_dir().join(format!("history-{}", std::process::id()));
         add(&folder, "events", vec![("what", Json::String("it's\n\"x\"".into()))]);
-        add(&folder, "requests", vec![("ok", Json::Bool(true)), ("first", Json::Null)]);
+        add(
+            &folder,
+            "requests",
+            vec![("ok", Json::Bool(true)), ("first", Json::Null)],
+        );
         let db = open(&folder).unwrap();
-        let events = rows(&db, "SELECT json_object('what', what, 'outcome', outcome) FROM events", &[]).unwrap();
+        let events = rows(
+            &db,
+            "SELECT json_object('what', what, 'outcome', outcome) FROM events",
+            &[],
+        )
+        .unwrap();
         assert_eq!(events[0].get("what").and_then(Json::as_str), Some("it's\n\"x\""));
         assert_eq!(events[0].get("outcome"), Some(&Json::Null));
         let kept = db.query("SELECT typeof(ok), typeof(first) FROM requests", &[]).unwrap();

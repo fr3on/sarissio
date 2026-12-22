@@ -22,10 +22,7 @@ fn start(config: Config) -> std::net::SocketAddr {
 
 /// Read a whole request, as the model server would.
 fn take(stream: &TcpStream) -> (Vec<String>, Vec<u8>) {
-    let request = agent_proxy::http::read_head(stream)
-        .unwrap()
-        .read_body()
-        .unwrap();
+    let request = agent_proxy::http::read_head(stream).unwrap().read_body().unwrap();
     (request.headers, request.body)
 }
 
@@ -111,20 +108,14 @@ fn password_is_checked_and_not_passed_on() {
     let proxy = start(config);
     assert!(ask(proxy, "GET /v1/models HTTP/1.1").starts_with("HTTP/1.1 401"));
     assert!(ask(proxy, "GET /status HTTP/1.1").starts_with("HTTP/1.1 401"));
-    let reply = ask(
-        proxy,
-        "GET /v1/models HTTP/1.1\r\nAuthorization: Bearer k3y",
-    );
+    let reply = ask(proxy, "GET /v1/models HTTP/1.1\r\nAuthorization: Bearer k3y");
     assert!(reply.ends_with("fine"), "{reply}");
     assert!(server.join().unwrap().iter().all(|h| !h.contains("k3y")));
 }
 
 #[test]
 fn status_page_loads_when_the_server_is_down() {
-    let gone = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let reply = ask(start_proxy(gone.to_string()), "GET /status HTTP/1.1");
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     assert!(reply.contains("down"), "{reply}");
@@ -186,9 +177,7 @@ fn leaving_cancels_the_work_upstream() {
     let server = thread::spawn(move || {
         let (mut stream, _) = upstream.accept().unwrap();
         take(&stream);
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         stream.read(&mut [0u8; 1]).map_err(|e| e.kind())
     });
     let mut client = TcpStream::connect(start_proxy(address)).unwrap();
@@ -282,10 +271,7 @@ fn a_request_in_progress_is_listed_until_it_ends() {
     let (release, wait) = std::sync::mpsc::channel::<()>();
     thread::spawn(move || {
         for stream in upstream.incoming().flatten() {
-            let request = agent_proxy::http::read_head(&stream)
-                .unwrap()
-                .read_body()
-                .unwrap();
+            let request = agent_proxy::http::read_head(&stream).unwrap().read_body().unwrap();
             if request.method == "POST" {
                 wait.recv().unwrap();
             }

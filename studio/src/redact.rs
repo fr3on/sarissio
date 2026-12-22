@@ -53,8 +53,7 @@ fn pass(text: String, find: impl Fn(&str, Option<char>) -> Option<(usize, String
 fn key_line(text: &str, which: &str) -> Option<usize> {
     let rest = text.strip_prefix("-----")?.strip_prefix(which)?;
     let (len, _) = run(rest, |c| c.is_ascii_uppercase() || c == ' ');
-    (rest[..len].ends_with("PRIVATE KEY") && rest[len..].starts_with("-----"))
-        .then_some(5 + which.len() + len + 5)
+    (rest[..len].ends_with("PRIVATE KEY") && rest[len..].starts_with("-----")).then_some(5 + which.len() + len + 5)
 }
 
 fn private_key(text: &str, _: Option<char>) -> Option<(usize, String)> {
@@ -91,8 +90,16 @@ fn token(text: &str, before: Option<char>) -> Option<(usize, String)> {
         ("AKIA".into(), &upper, 16, 16),
         ("AIza".into(), &dashed, 30, usize::MAX),
     ];
-    shapes.extend("pousr".chars().map(|c| (format!("gh{c}_"), &alnum as Class, 20, usize::MAX)));
-    shapes.extend("abprs".chars().map(|c| (format!("xox{c}-"), &wide as Class, 10, usize::MAX)));
+    shapes.extend(
+        "pousr"
+            .chars()
+            .map(|c| (format!("gh{c}_"), &alnum as Class, 20, usize::MAX)),
+    );
+    shapes.extend(
+        "abprs"
+            .chars()
+            .map(|c| (format!("xox{c}-"), &wide as Class, 10, usize::MAX)),
+    );
     for (prefix, class, least, most) in shapes {
         if let Some(rest) = text.strip_prefix(prefix.as_str()) {
             let (mut len, mut count) = run(rest, class);
@@ -132,7 +139,16 @@ fn named(text: &str, before: Option<char>) -> Option<(usize, String)> {
     }
     let (len, _) = run(text, name);
     let lower = text[..len].to_ascii_lowercase();
-    const NAMES: [&str; 8] = ["password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "authorization"];
+    const NAMES: [&str; 8] = [
+        "password",
+        "passwd",
+        "secret",
+        "token",
+        "apikey",
+        "api_key",
+        "api-key",
+        "authorization",
+    ];
     if !NAMES.iter().any(|n| lower.contains(n)) {
         return None;
     }

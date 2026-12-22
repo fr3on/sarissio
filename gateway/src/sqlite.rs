@@ -10,8 +10,20 @@ extern "C" {
     fn sqlite3_close(db: *mut c_void) -> c_int;
     fn sqlite3_busy_timeout(db: *mut c_void, ms: c_int) -> c_int;
     fn sqlite3_errmsg(db: *mut c_void) -> *const c_char;
-    fn sqlite3_exec(db: *mut c_void, sql: *const c_char, cb: *const c_void, arg: *const c_void, err: *const c_void) -> c_int;
-    fn sqlite3_prepare_v2(db: *mut c_void, sql: *const c_char, len: c_int, stmt: *mut *mut c_void, tail: *mut *const c_char) -> c_int;
+    fn sqlite3_exec(
+        db: *mut c_void,
+        sql: *const c_char,
+        cb: *const c_void,
+        arg: *const c_void,
+        err: *const c_void,
+    ) -> c_int;
+    fn sqlite3_prepare_v2(
+        db: *mut c_void,
+        sql: *const c_char,
+        len: c_int,
+        stmt: *mut *mut c_void,
+        tail: *mut *const c_char,
+    ) -> c_int;
     fn sqlite3_finalize(stmt: *mut c_void) -> c_int;
     fn sqlite3_reset(stmt: *mut c_void) -> c_int;
     fn sqlite3_step(stmt: *mut c_void) -> c_int;
@@ -166,7 +178,11 @@ impl Statement<'_> {
                             let number = sqlite3_column_int64(stmt, i);
                             let text = sqlite3_column_text(stmt, i);
                             let len = sqlite3_column_bytes(stmt, i) as usize;
-                            let bytes = if text.is_null() { &[][..] } else { std::slice::from_raw_parts(text, len) };
+                            let bytes = if text.is_null() {
+                                &[][..]
+                            } else {
+                                std::slice::from_raw_parts(text, len)
+                            };
                             (String::from_utf8_lossy(bytes).into_owned(), number)
                         })
                         .collect())),

@@ -82,10 +82,19 @@ impl Store {
     pub(crate) fn connect(&self) -> Result<Db, String> {
         let io = |e: std::io::Error| format!("history index: {e}");
         if let Some(folder) = self.db.parent() {
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(folder).map_err(io)?;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(folder)
+                .map_err(io)?;
         }
         if !self.db.exists() {
-            fs::OpenOptions::new().write(true).create(true).mode(0o600).open(&self.db).map_err(io)?;
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .mode(0o600)
+                .open(&self.db)
+                .map_err(io)?;
         }
         let db = Db::open(&self.db)?;
         db.wait(30_000);
@@ -103,11 +112,18 @@ impl Store {
             .map(|r| (r.text(0).to_owned(), r.int(1)))
             .collect();
         let row = |name: &str, chats: usize, bytes: u64, records: i64| {
-            jv::obj([("name", jv::s(name)), ("chats", jv::n(chats)), ("bytes", jv::n(bytes)), ("records", jv::n(records))])
+            jv::obj([
+                ("name", jv::s(name)),
+                ("chats", jv::n(chats)),
+                ("bytes", jv::n(bytes)),
+                ("records", jv::n(records)),
+            ])
         };
         let mut found = Vec::new();
         for folder in folders(&self.projects) {
-            let Some(name) = folder.file_name().and_then(|n| n.to_str()) else { continue };
+            let Some(name) = folder.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
             let files = logs(&folder);
             let chats = files.iter().filter(|f| f.parent() == Some(&folder)).count();
             let bytes: u64 = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
@@ -139,7 +155,9 @@ impl Store {
         for (i, (project, path)) in todo.iter().enumerate() {
             progress(i, todo.len());
             // Removed while we were reading, or a name that is not text: leave it.
-            let (Ok(info), Some(name)) = (path.metadata(), path.to_str()) else { continue };
+            let (Ok(info), Some(name)) = (path.metadata(), path.to_str()) else {
+                continue;
+            };
             let changed = info
                 .modified()
                 .ok()
@@ -153,7 +171,10 @@ impl Store {
             let Ok(file) = fs::File::open(path) else { continue };
             db.batch("begin immediate")?; // a file is stored whole or not at all
             let stored = read_file(&db, &mut insert, project, path, name, BufReader::new(file)).and_then(|()| {
-                db.query("insert or replace into file values (?,?,?)", &[name.into(), (*project).into(), (&stamp).into()])
+                db.query(
+                    "insert or replace into file values (?,?,?)",
+                    &[name.into(), (*project).into(), (&stamp).into()],
+                )
             });
             match stored {
                 Ok(_) => db.batch("commit")?,
@@ -185,7 +206,10 @@ impl Store {
         let mut marks: HashMap<String, Vec<Json>> = HashMap::new();
         for r in db.query("select id, file, who, length(body) from msg order by id", &[])? {
             let id = format!("cc:{}", r.int(0));
-            marks.entry(r.text(1).to_owned()).or_default().push(mark(r.text(2), r.int(3) as usize, &id, false));
+            marks
+                .entry(r.text(1).to_owned())
+                .or_default()
+                .push(mark(r.text(2), r.int(3) as usize, &id, false));
         }
         let rows = db.query(
             "select project, file, max(title), max(folder), min(id), count(*), sum(who like '%error'), max(date), \
@@ -205,8 +229,17 @@ impl Store {
             let id = format!("cc:{}", r.int(4));
             let chat = found.entry(session.to_owned()).or_insert_with(|| {
                 order.push(session.to_owned());
-                let source = if session.starts_with("opencode/") { "opencode" } else { "Claude Code" };
-                Chat { source, project: folder.into(), id: id.clone(), ..Chat::default() }
+                let source = if session.starts_with("opencode/") {
+                    "opencode"
+                } else {
+                    "Claude Code"
+                };
+                Chat {
+                    source,
+                    project: folder.into(),
+                    id: id.clone(),
+                    ..Chat::default()
+                }
             });
             if !inside {
                 chat.dna = marks.remove(file).unwrap_or_default();
@@ -257,21 +290,32 @@ impl Store {
         let Some(hit) = hit.first() else { return Ok(None) };
         let mut rows = Vec::new();
         for (op, order, count) in [("<", "desc", spread), (">=", "asc", spread + 1)] {
-            let sql = format!("select id, date, who, body from msg where file=? and id {op} ? order by id {order} limit ?");
+            let sql =
+                format!("select id, date, who, body from msg where file=? and id {op} ? order by id {order} limit ?");
             rows.extend(db.query(&sql, &[hit.text(0).into(), number.into(), count.into()])?);
         }
         rows.sort_by_key(|r| r.int(0));
         let records = rows
             .iter()
-            .map(|r| Record { id: format!("cc:{}", r.int(0)), date: r.text(1).into(), who: r.text(2).into(), body: r.text(3).into() })
+            .map(|r| Record {
+                id: format!("cc:{}", r.int(0)),
+                date: r.text(1).into(),
+                who: r.text(2).into(),
+                body: r.text(3).into(),
+            })
             .collect();
         Ok(Some((hit.text(1).into(), records)))
     }
 }
 
 fn folders(root: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> =
-        fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    let mut found: Vec<PathBuf> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
     found.sort();
     found
 }
@@ -313,7 +357,9 @@ fn read_file(
             Ok(_) => {}
         }
         // A line still being written is read on the next import.
-        let Some(entry) = Json::parse(&String::from_utf8_lossy(&line)) else { continue };
+        let Some(entry) = Json::parse(&String::from_utf8_lossy(&line)) else {
+            continue;
+        };
         // customTitle is read last, so it wins.
         for key in ["aiTitle", "customTitle"] {
             if !text(&entry, key).is_empty() {
@@ -333,11 +379,21 @@ fn read_file(
             let who = if sub { format!("subagent {who}") } else { who.to_owned() };
             for (k, piece) in jv::pieces(body.trim(), CHUNK).enumerate() {
                 let id = format!("{uid}.{n}.{k}");
-                insert.query(&[(&id).into(), project.into(), name.into(), (&date).into(), (&who).into(), piece.into()])?;
+                insert.query(&[
+                    (&id).into(),
+                    project.into(),
+                    name.into(),
+                    (&date).into(),
+                    (&who).into(),
+                    piece.into(),
+                ])?;
             }
         }
     }
-    db.query("update msg set title=?, folder=? where file=?", &[(&redact(&title)).into(), (&folder).into(), name.into()])?;
+    db.query(
+        "update msg set title=?, folder=? where file=?",
+        &[(&redact(&title)).into(), (&folder).into(), name.into()],
+    )?;
     Ok(())
 }
 
@@ -363,7 +419,9 @@ fn without_reminders(mut rest: &str) -> String {
         Some((at, end))
     };
     while let Some((start, inner)) = tag(rest, "<system-reminder") {
-        let Some((_, end)) = tag(&rest[inner..], "</system-reminder") else { break };
+        let Some((_, end)) = tag(&rest[inner..], "</system-reminder") else {
+            break;
+        };
         out.push_str(&rest[..start]);
         rest = &rest[inner + end..];
     }
@@ -375,7 +433,9 @@ fn without_reminders(mut rest: &str) -> String {
 fn records(entry: &Json) -> Vec<(usize, &str, String)> {
     let kind = text(entry, "type");
     let mut found = Vec::new();
-    let Some(message @ Json::Object(_)) = entry.get("message") else { return found };
+    let Some(message @ Json::Object(_)) = entry.get("message") else {
+        return found;
+    };
     let injected = ["isMeta", "isCompactSummary", "isVisibleInTranscriptOnly"];
     if !matches!(kind, "user" | "assistant") || injected.iter().any(|key| truthy(entry.get(key))) {
         return found;
@@ -395,7 +455,10 @@ fn records(entry: &Json) -> Vec<(usize, &str, String)> {
                 // Reminders, notifications and command output arrive dressed as your messages.
                 if kind == "user" {
                     body = without_reminders(&body);
-                    if ["<", "Caveat:", "This session is being continued"].iter().any(|p| body.starts_with(p)) {
+                    if ["<", "Caveat:", "This session is being continued"]
+                        .iter()
+                        .any(|p| body.starts_with(p))
+                    {
                         continue;
                     }
                 }
@@ -410,7 +473,9 @@ fn records(entry: &Json) -> Vec<(usize, &str, String)> {
                 let said = match name {
                     "Bash" => format!("ran: {}", jv::head(&redact(text(args, "command")), 500)),
                     "Edit" | "Write" => {
-                        let new = Some(text(args, "new_string")).filter(|s| !s.is_empty()).unwrap_or(text(args, "content"));
+                        let new = Some(text(args, "new_string"))
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(text(args, "content"));
                         let path = args.get("file_path").and_then(Json::as_str).unwrap_or("?");
                         format!("edited {path}\n{}", jv::head(&redact(new), 500))
                     }

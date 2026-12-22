@@ -17,7 +17,10 @@ pub struct Remote {
 
 impl Remote {
     pub fn here() -> Remote {
-        Remote { command: Vec::new(), host: String::new() }
+        Remote {
+            command: Vec::new(),
+            host: String::new(),
+        }
     }
 
     /// Run a fixed command on the server with `input` on its stdin; its output.
@@ -34,7 +37,10 @@ impl Remote {
         }
         match run(command, input, limit)? {
             (true, out, _) => Ok(out),
-            (false, _, err) => Err(format!("Cannot reach the server: {}", err.trim().lines().last().unwrap_or("it failed"))),
+            (false, _, err) => Err(format!(
+                "Cannot reach the server: {}",
+                err.trim().lines().last().unwrap_or("it failed")
+            )),
         }
     }
 
@@ -45,14 +51,30 @@ impl Remote {
         let home = std::env::var("HOME").unwrap_or_default();
         // One connection, reused, so that polling stays cheap.
         let control = format!("ControlPath={home}/.ssh/agent-studio-%C");
-        let mut command: Vec<String> = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "ControlMaster=auto", "-o", &control, "-o", "ControlPersist=60"]
-            .map(String::from)
-            .into();
+        let mut command: Vec<String> = [
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=6",
+            "-o",
+            "ControlMaster=auto",
+            "-o",
+            &control,
+            "-o",
+            "ControlPersist=60",
+        ]
+        .map(String::from)
+        .into();
         if !key.is_empty() {
-            let key = key.strip_prefix("~/").map_or_else(|| key.into(), |rest| format!("{home}/{rest}"));
+            let key = key
+                .strip_prefix("~/")
+                .map_or_else(|| key.into(), |rest| format!("{home}/{rest}"));
             command.extend(["-i".into(), key]);
         }
-        Ok(Remote { command, host: host.into() })
+        Ok(Remote {
+            command,
+            host: host.into(),
+        })
     }
 
     pub fn call(&self, action: &str, args: Option<&Json>) -> Json {
@@ -60,7 +82,9 @@ impl Remote {
         if !ACTIONS.contains(&action) {
             return jv::error("unknown action");
         }
-        let input = args.filter(|a| jv::truthy(Some(a))).map_or_else(|| "{}".into(), jv::out);
+        let input = args
+            .filter(|a| jv::truthy(Some(a)))
+            .map_or_else(|| "{}".into(), jv::out);
         let limit = Duration::from_secs(if action == "apply" { 600 } else { 30 });
         match self.run(&format!("{HELPER} {action}"), input, limit) {
             Ok(out) => Json::parse(&out).unwrap_or_else(|| jv::error("Cannot reach the server: bad answer")),
@@ -72,7 +96,12 @@ impl Remote {
 /// Run with `input` on stdin; (succeeded, stdout, stderr). Killed after `limit`.
 fn run(mut command: Command, input: String, limit: Duration) -> Result<(bool, String, String), String> {
     let cannot = |e: std::io::Error| format!("Cannot reach the server: {e}");
-    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(cannot)?;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(cannot)?;
     let mut stdin = child.stdin.take().expect("piped");
     std::thread::spawn(move || stdin.write_all(input.as_bytes()));
     fn drain(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<String> {

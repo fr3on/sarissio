@@ -15,8 +15,7 @@ fn main() {
         Some("sync-admin") => sarissio::app::sync_admin(&args[1..]),
         Some("reset-account") => sarissio::app::reset_account(),
         Some("mcp") => {
-            sarissio::history::serve(std::io::stdin().lock(), std::io::stdout().lock())
-                .map_err(|e| e.to_string())
+            sarissio::history::serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
         }
         _ => Err(USAGE.to_owned()),
     };

@@ -62,10 +62,7 @@ mod tests {
         let header = |v: &str| vec![format!("Authorization: {v}")];
         assert!(allowed(&header("Bearer open sesame"), "open sesame"));
         // "me:open sesame"
-        assert!(allowed(
-            &header("Basic bWU6b3BlbiBzZXNhbWU="),
-            "open sesame"
-        ));
+        assert!(allowed(&header("Basic bWU6b3BlbiBzZXNhbWU="), "open sesame"));
         assert!(!allowed(&header("Bearer open"), "open sesame"));
         assert!(!allowed(&header("Basic !!"), "open sesame"));
         assert!(!allowed(&[], "open sesame"));
