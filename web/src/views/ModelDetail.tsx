@@ -129,7 +129,6 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const published = catalog.models?.find((x) => x.file === file)
   const repo = published?.repo
   const card = useCard(repo)
-  const [view, setView] = useState<"server" | "card">("server")
 
   // The engine's log names models by their served name, so only the loaded file has lines.
   useEffect(() => {
@@ -151,7 +150,16 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const pool = engine?.kv_tokens_total ?? 0
   const code = snippet(tab, status)
   const from = m.from || published?.base
-  const showCard = view === "card" && !!repo
+  const usage = (
+    <div className="min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <Title>Usage</Title>
+        <button className="btn btn-sm h-[28px]" onClick={() => ui.copy(code, "Copied snippet")}>Copy snippet</button>
+      </div>
+      <div className="mt-2 overflow-x-auto"><Seg value={tab} onChange={setTab} options={TABS} /></div>
+      <pre className="m-0 mt-2 p-3 rounded-[6px] b-all mono text-[11px] leading-[1.6] overflow-x-auto" style={{ background: "var(--bg-canvas)" }}>{code}</pre>
+    </div>
+  )
 
   return (
     <div className="flex flex-col min-h-full" style={{ background: "var(--bg-canvas)" }}>
@@ -185,30 +193,23 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
       </div>
 
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
-        <div className="xl:col-span-8 min-w-0 b-r">
-          {repo && (
-            <div className="px-6 md:px-8 pt-4">
-              <Seg value={view} onChange={setView} options={[["server", "On this server"], ["card", "Model card"]]} />
-            </div>
-          )}
-          {showCard ? <section className="px-6 md:px-8 py-6" aria-label="Model card"><Card card={card} /></section> : <>
-          <section className="px-6 md:px-8 py-6 b-b">
+        {/* Wide: what the model's card says. A file with no published card has its usage here instead. */}
+        <div className="xl:col-span-8 min-w-0 b-r order-2 xl:order-1 px-6 md:px-8 py-6">
+          {repo ? <section aria-label="Model card"><Card card={card} /></section> : usage}
+        </div>
+
+        {/* Narrow: the facts about this file on this server. */}
+        <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7 order-1 xl:order-2" style={{ background: "var(--bg-subtle)" }}>
+          {repo && usage}
+          <div>
             <Title>Overview</Title>
-            <p className="text-[13.5px] mt-2 leading-relaxed max-w-[72ch]" style={{ color: "var(--ink-sec)" }}>
+            <p className="text-[12.5px] mt-2 mb-0 leading-relaxed" style={{ color: "var(--ink-sec)" }}>
               Converted to the engine's own format from {from || "a checkpoint"}.
               {vision(m) ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 mt-5 pt-5 b-t gap-y-4 gap-x-6">
-              {([["Converted from", from || "unknown"], ["Context window", k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", SERVED]] as const).map(([name, value]) => (
-                <div key={name}>
-                  <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{name}</div>
-                  <div className="mono text-[14px] font-semibold mt-0.5">{value}</div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="px-6 md:px-8 py-6 b-b">
+            <Facts rows={[["Context window", k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", SERVED]]} />
+          </div>
+          <div>
             <Title>Memory &amp; GPU</Title>
             {!loaded || !gpu ? (
               <p className="text-[12.5px] mt-3 mb-0" style={{ color: "var(--ink-mut)" }}>Measured after the model is loaded.</p>
@@ -220,33 +221,9 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
                 <div className="mono text-[11px] mt-2.5" style={{ color: "var(--ink-sec)" }}>
                   {(gpu.used / 2 ** 30).toFixed(1)} of {(gpu.total / 2 ** 30).toFixed(1)} GB in use · the engine reserves it all
                 </div>
-                <Facts rows={[
-                  ["Token pool", pool ? `${k(pool)} tokens` : "no reading"],
-                  ["Agent slots", settings.seqs],
-                  ["Pool per slot", pool ? `${k(pool / settings.seqs)} tokens` : "no reading"],
-                  ["Left free", `${settings.headroom} MiB`],
-                ]} />
+                <Facts rows={[["Token pool", pool ? `${k(pool)} tokens` : "no reading"], ["Pool per slot", pool ? `${k(pool / settings.seqs)} tokens` : "no reading"]]} />
               </>
             )}
-          </section>
-
-          <section className="px-6 md:px-8 py-6">
-            <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-              <div className="flex items-center gap-3 flex-wrap">
-                <Title>Usage</Title>
-                <Seg value={tab} onChange={setTab} options={TABS} />
-              </div>
-              <button className="btn btn-sm h-[28px]" onClick={() => ui.copy(code, "Copied snippet")}>Copy snippet</button>
-            </div>
-            <pre className="m-0 p-4 rounded-[6px] b-all mono text-[11.5px] leading-[1.65] overflow-x-auto" style={{ background: "var(--bg-subtle)" }}>{code}</pre>
-          </section>
-          </>}
-        </div>
-
-        <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7" style={{ background: "var(--bg-subtle)" }}>
-          <div>
-            <Title>File</Title>
-            <Facts rows={[["Name", m.file], ["Size", gigabytes(m.bytes)], ["Changed", m.modified ? new Date(m.modified * 1000).toLocaleString() : "unknown"]]} />
           </div>
           <div>
             <div className="flex items-center justify-between gap-2">
@@ -254,6 +231,10 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
               <a href="/settings" className="text-[11.5px]" style={{ color: "var(--ink-sec)" }}>Edit</a>
             </div>
             <Facts rows={[["Context limit", `${k(settings.context)} tokens`], ["Agents at once", settings.seqs], ["Memory left free", `${settings.headroom} MiB`], ["Address", status.address]]} />
+          </div>
+          <div>
+            <Title>File</Title>
+            <Facts rows={[["Name", m.file], ["Size", gigabytes(m.bytes)], ["Changed", m.modified ? new Date(m.modified * 1000).toLocaleString() : "unknown"]]} />
           </div>
           <div>
             <div className="flex items-center justify-between gap-2">
