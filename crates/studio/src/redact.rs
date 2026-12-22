@@ -153,22 +153,34 @@ fn named(text: &str, before: Option<char>) -> Option<(usize, String)> {
         return None;
     }
     let skip = |at: usize| at + run(&text[at..], space).0;
-    let quote = |at: usize| at + usize::from(text[at..].starts_with(['"', '\'']));
+    // A quote may be written escaped, as in the JSON inside a shell command.
+    let quote = |at: usize| {
+        let rest = &text[at..];
+        if rest.starts_with("\\\"") || rest.starts_with("\\'") {
+            at + 2
+        } else {
+            at + usize::from(rest.starts_with(['"', '\'']))
+        }
+    };
+    // The secret at `from`, if what is there is long enough to be one.
+    let value = |from: usize| {
+        let start = quote(from);
+        let (len, count) = run(&text[start..], |c| !space(c) && !"\"',;".contains(c));
+        (count >= 6).then(|| (start + len, format!("{}[removed]", &text[..from])))
+    };
     let at = skip(quote(len));
     if !text[at..].starts_with([':', '=']) {
-        return None;
+        // `--password value`: only as a flag, so ordinary sentences stay whole.
+        let flag = lower.starts_with("--") && NAMES.iter().any(|n| lower.ends_with(n));
+        let from = skip(len);
+        return value(from).filter(|_| flag && from > len && !text[from..].starts_with(['-', '<', '$']));
     }
     let at = skip(at + 1);
-    // With "bearer " in front of the value, or with it being the value.
-    let bearer = (starts_ignoring_case(&text[at..], "bearer") && skip(at + 6) > at + 6).then(|| skip(at + 6));
-    for kept in bearer.into_iter().chain([at]) {
-        let value = quote(kept);
-        let (len, count) = run(&text[value..], |c| !space(c) && !"\"',;".contains(c));
-        if count >= 6 {
-            return Some((value + len, format!("{}[removed]", &text[..kept])));
-        }
-    }
-    None
+    // Behind a word that says what kind it is, the secret is what follows that word.
+    let scheme = ["bearer", "basic", "token"]
+        .into_iter()
+        .find(|word| starts_ignoring_case(&text[at..], word) && skip(at + word.len()) > at + word.len());
+    value(scheme.map_or(at, |word| skip(at + word.len())))
 }
 
 fn bearer(text: &str, before: Option<char>) -> Option<(usize, String)> {
@@ -184,7 +196,7 @@ fn bearer(text: &str, before: Option<char>) -> Option<(usize, String)> {
 fn address(text: &str, _: Option<char>) -> Option<(usize, String)> {
     let rest = text.strip_prefix("://")?;
     let (user, _) = run(rest, |c| !space(c) && !"/:@".contains(c));
-    let after = rest[user..].strip_prefix(':').filter(|_| user > 0)?;
+    let after = rest[user..].strip_prefix(':')?; // the name may be empty: redis://:secret@host
     let (secret, _) = run(after, |c| !space(c) && !"/@".contains(c));
     (secret > 0 && after[secret..].starts_with('@'))
         .then(|| (3 + user + 1 + secret + 1, format!("://{}:[removed]@", &rest[..user])))
@@ -194,4 +206,104 @@ pub fn redact(text: &str) -> String {
     [private_key, token, jwt, named, bearer, address]
         .into_iter()
         .fold(text.to_owned(), pass)
+}
+
+#[cfg(test)]
+mod tests {
+    // The secrets are made up and built here, so no scanner takes this file for a leak.
+    use super::redact;
+
+    fn made(prefix: &str, unit: &str, length: usize) -> String {
+        format!("{prefix}{}", unit.repeat(length).chars().take(length).collect::<String>())
+    }
+
+    #[track_caller]
+    fn gone(text: &str, secret: &str) {
+        let out = redact(text);
+        assert!(!out.contains(secret), "{text:?} became {out:?}");
+    }
+
+    #[track_caller]
+    fn kept(text: &str) {
+        assert_eq!(redact(text), text);
+    }
+
+    #[test]
+    fn known_beginnings_from_their_shortest_length() {
+        for (prefix, least) in [
+            ("sk-", 16),
+            ("hf_", 20),
+            ("github_pat_", 20),
+            ("ghp_", 20),
+            ("gho_", 20),
+            ("ghs_", 20),
+            ("AIza", 30),
+            ("xoxb-", 10),
+        ] {
+            let secret = made(prefix, "a1B2", least);
+            gone(&format!("use {secret} now"), &secret);
+            kept(&format!("use {} now", made(prefix, "a1B2", least - 1)));
+        }
+        let aws = made("AKIA", "A1B2", 16);
+        gone(&format!("id {aws}."), &aws);
+        kept("the word task-list-of-things-to-do is not a key");
+    }
+
+    #[test]
+    fn signed_tokens_and_private_keys() {
+        let jwt = format!("{}.{}.{}", made("eyJ", "a1", 12), made("", "b2", 12), made("", "c3", 12));
+        gone(&format!("cookie {jwt};"), &jwt);
+        let body = made("", "MIIfake", 40);
+        let begin = format!("-----BEGIN {} KEY-----", "OPENSSH PRIVATE");
+        let end = format!("-----END {} KEY-----", "OPENSSH PRIVATE");
+        let whole = redact(&format!("a\n{begin}\n{body}\n{end}\nb"));
+        assert!(!whole.contains(&body) && whole.ends_with("\nb"), "{whole}");
+        gone(&format!("{begin}\n{body}"), &body); // cut off before the end
+    }
+
+    #[test]
+    fn named_values_headers_and_addresses() {
+        let secret = made("", "q7Zk", 12);
+        for text in [
+            format!("password={secret}"),
+            format!("DB_PASSWORD: '{secret}'"),
+            format!("{{\"apiKey\": \"{secret}\"}}"),
+            format!("Authorization: Bearer {secret}{secret}"),
+            format!("send bearer {secret}{secret} along"),
+            format!("postgres://app:{secret}@db/x"),
+            format!("كلمة السر password={secret} قررنا"),
+        ] {
+            gone(&text, &secret);
+        }
+    }
+
+    #[test]
+    fn named_values_in_other_shapes() {
+        let secret = made("", "q7Zk", 12);
+        for text in [
+            format!("Authorization: Basic {secret}"),
+            format!("Authorization: Token {secret}"),
+            format!("redis://:{secret}@cache:6379"),
+            format!(r#"curl -d "{{\"password\":\"{secret}\"}}""#),
+            format!("login --password {secret} --user me"),
+            format!("tool --api-key '{secret}'"),
+        ] {
+            gone(&text, &secret);
+        }
+    }
+
+    #[test]
+    fn ordinary_text_is_left_alone() {
+        for text in [
+            "the password field needs a label",
+            "a token is a piece of text",
+            "run with --password-stdin and type it",
+            "Authorization: Bearer <key>",
+            "open http://localhost:25600/settings",
+            "ssh user@host",
+            "تغيير كلمة المرور من الإعدادات",
+        ] {
+            kept(text);
+        }
+    }
 }
