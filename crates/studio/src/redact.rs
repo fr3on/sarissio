@@ -1,5 +1,5 @@
 //! Removes keys, tokens and passwords by pattern. Patterns can miss things.
-//! Six passes, in this order, each over the result of the one before.
+//! Seven passes, in this order, each over the result of the one before.
 
 fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -204,8 +204,63 @@ fn address(text: &str, _: Option<char>) -> Option<(usize, String)> {
         .then(|| (3 + user + 1 + secret + 1, format!("://{}:[removed]@", &rest[..user])))
 }
 
+/// A password as a command takes it, quoted or bare: where it starts and how long it is.
+/// A variable (`$PASS`) or an earlier removal is not one.
+fn argument(text: &str) -> Option<(usize, usize)> {
+    let quoted = ["\\\"", "\\'", "\"", "'"].into_iter().find(|q| text.starts_with(q));
+    let start = quoted.map_or(0, str::len);
+    let rest = &text[start..];
+    let len = match quoted {
+        Some(q) => rest.find(q).filter(|&at| !rest[..at].contains('\n'))?,
+        None => run(rest, |c| !space(c) && !"\"';|&)`".contains(c)).0,
+    };
+    (len > 0 && !rest.starts_with(['$', '[', '<', '-'])).then_some((start, len))
+}
+
+/// Passwords given to commands: `sshpass -p`, `echo .. | sudo -S`, `curl -u name:..` and
+/// variables such as `SSHPASS=` or `SMTP_PASS=`.
+fn command(text: &str, before: Option<char>) -> Option<(usize, String)> {
+    let gap = |at: usize| at + run(&text[at..], space).0;
+    let removed = |from: usize| {
+        let (start, len) = argument(&text[from..])?;
+        Some((from + start + len, format!("{}[removed]", &text[..from + start])))
+    };
+    if before.is_some_and(word) {
+        return None;
+    }
+    if text.starts_with("sshpass") {
+        let flag = gap(7);
+        return text[flag..].starts_with("-p").then(|| removed(gap(flag + 2)))?;
+    }
+    if text.starts_with("echo ") {
+        let from = gap(4);
+        let (start, len) = argument(&text[from..])?;
+        let after = &text[from + start + len..];
+        let after = after.trim_start_matches(['"', '\'', '\\']).trim_start();
+        let sudo = after.strip_prefix('|')?.trim_start().strip_prefix("sudo")?;
+        let flags = sudo.split_whitespace().next()?;
+        return (flags.starts_with('-') && flags.contains('S'))
+            .then(|| (from + start + len, format!("{}[removed]", &text[..from + start])));
+    }
+    if (text.starts_with("-u ") || text.starts_with("--user ")) && before.is_some_and(space) {
+        let from = gap(text.find(' ')?);
+        let from = from + usize::from(text[from..].starts_with(['"', '\'']));
+        let (name, _) = run(&text[from..], |c| !space(c) && !":\"'/".contains(c));
+        let secret = text[from + name..].strip_prefix(':').filter(|_| name > 0)?;
+        let (len, _) = run(secret, |c| !space(c) && !"\"'".contains(c));
+        // `docker run -u 1000:1000` is a user and a group.
+        let password = len > 0 && !secret.starts_with(['$', '[']) && !secret[..len].chars().all(|c| c.is_ascii_digit());
+        return password.then(|| (from + name + 1 + len, format!("{}[removed]", &text[..from + name + 1])));
+    }
+    let (len, _) = run(text, |c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if (text[..len].ends_with("PASS") || text[..len].ends_with("_PWD")) && text[len..].starts_with('=') {
+        return removed(len + 1);
+    }
+    None
+}
+
 pub fn redact(text: &str) -> String {
-    [private_key, token, jwt, named, bearer, address]
+    [private_key, token, jwt, command, named, bearer, address]
         .into_iter()
         .fold(text.to_owned(), pass)
 }
@@ -314,6 +369,38 @@ mod tests {
             ] {
                 gone(&text, &secret);
             }
+        }
+    }
+
+    #[test]
+    fn passwords_given_to_commands() {
+        // Short and with marks in it, as real ones are.
+        let secret = made("", "Qz;7!k", 7);
+        for text in [
+            format!("sshpass -p '{secret}' ssh me@host"),
+            format!("sshpass -p'{secret}' scp a b:"),
+            format!(r#"run "sshpass -p \"{secret}\" ssh h""#),
+            format!("SSHPASS='{secret}' sshpass -e ssh h"),
+            format!("export SMTP_PASS=\"{secret}\""),
+            format!("echo '{secret}' | sudo -S apt update"),
+            format!("ssh h \"echo '{secret}' | sudo -kS true\""),
+            format!("curl -s -u admin:{} https://x", made("", "w9Lm", 9)),
+        ] {
+            gone(&text, if text.starts_with("curl") { "w9Lmw9Lmw" } else { &secret });
+        }
+        let out = redact(&format!("sshpass -p '{secret}' ssh me@host 'ls'"));
+        assert_eq!(out, "sshpass -p '[removed]' ssh me@host 'ls'");
+        for text in [
+            "sshpass -p \"$PASS\" ssh h",
+            "sshpass -e ssh h",
+            "sshpass -p '[removed]' ssh h",
+            "docker run -u 1000:1000 img",
+            "curl -u \"$USER:$KEY\" url",
+            "echo 'done' | tee log",
+            "OLDPWD=/var/tmp/work",
+            "BYPASS_CACHE=1 make",
+        ] {
+            kept(text);
         }
     }
 

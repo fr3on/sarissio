@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crate::claude::Store;
 use crate::jv::{self, list, text, truthy, Json};
+use crate::redact::redact;
 use crate::sqlite::{Db, Value};
 
 pub(crate) const SCHEMA: &str = "
@@ -161,6 +162,8 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
         let key = format!("{tool}/{computer}/{}", text(chat, "key"));
         let name = index_name(computer, tool, project);
         db.query("delete from msg where file = ?", &[(&key).into()])?;
+        // Removed here too: a computer may still run an older program that misses some.
+        let title = redact(text(chat, "title"));
         for row in list(chat, "rows") {
             let uid = format!("{key}#{}", text(row, "uid"));
             db.query(
@@ -169,11 +172,11 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
                     (&uid).into(),
                     (&name).into(),
                     (&key).into(),
-                    text(chat, "title").into(),
+                    (&title).into(),
                     text(chat, "folder").into(),
                     text(row, "date").into(),
                     text(row, "who").into(),
-                    text(row, "body").into(),
+                    (&redact(text(row, "body"))).into(),
                 ],
             )?;
         }

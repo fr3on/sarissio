@@ -48,6 +48,12 @@ mod tests {
         let chats = store.chats().unwrap();
         assert_eq!((chats.len(), chats[0].source, chats[0].records), (1, "opencode", 1));
         assert_eq!(store.search("\"tokenizer\"", "", 5).unwrap().len(), 1);
+        // What an older sync program sends with a password in it is stored without.
+        let secret = "q7Zk".repeat(2); // made up
+        say(&chat.replace("tokenizer bug", &format!("sshpass -p {secret} ssh h")));
+        assert!(store.search(&format!("\"{secret}\""), "", 5).unwrap().is_empty());
+        assert_eq!(store.search("\"sshpass\"", "", 5).unwrap().len(), 1);
+        say(chat);
         choose(&store, &pick(false)).unwrap();
         assert!(store.chats().unwrap().is_empty() && store.search("\"tokenizer\"", "", 5).unwrap().is_empty());
         std::fs::remove_dir_all(folder).unwrap();
