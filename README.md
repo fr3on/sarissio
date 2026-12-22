@@ -49,7 +49,7 @@ one does not, the previous version is put back. Run `./install.sh` again to upda
 `--restart-engine` after changing the engine's settings. No sudo is used.
 
 From another computer, `deploy/push.sh user@server [ssh-key]` builds the page and the sync
-program, copies the source to `~/.local/share/sarissio/source` and runs the installer.
+program, copies the source and runs the installer.
 
 ## Update from the web app
 

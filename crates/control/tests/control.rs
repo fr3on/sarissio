@@ -234,7 +234,7 @@ fn updates_are_listed_and_started_from_the_checkout_only() {
     let run = |input: &str| call(&home, "127.0.0.1:1", "update", input);
 
     assert!(run(r#"{"do":"check"}"#).contains("not installed from a git checkout"));
-    fs::write(data.join("source"), source.display().to_string()).unwrap();
+    fs::write(data.join("checkout"), source.display().to_string()).unwrap();
     assert!(run(r#"{"do":"check"}"#).contains(r#""behind":0"#));
     assert!(run(r#"{"do":"run"}"#).contains("nothing to install"));
 
