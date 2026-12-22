@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::jv::{self, Json};
 
-const HELPER: &str = "rust_proxy/bin/agent-studio";
+use sarissio_common::install::HELPER;
 const ACTIONS: [&str; 8] = ["status", "control", "boot", "apply", "logs", "config", "history", "key"];
 
 pub struct Remote {

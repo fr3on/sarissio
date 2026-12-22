@@ -18,14 +18,14 @@ mod system;
 use std::env;
 use std::io::Read;
 
+use sarissio_common::install::{ENGINE_UNIT, GATEWAY_UNIT};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{obj, s};
 
 use paths::Paths;
 
-const UNITS: [(&str, &str); 2] = [("engine", "agent-radiance"), ("proxy", "agent-proxy")];
-const ENGINE_UNIT: &str = UNITS[0].1;
-const PROXY_UNIT: &str = UNITS[1].1;
+/// The names the studio uses for the two services, and their units.
+const UNITS: [(&str, &str); 2] = [("engine", ENGINE_UNIT), ("proxy", GATEWAY_UNIT)];
 
 type Result<T> = std::result::Result<T, String>;
 

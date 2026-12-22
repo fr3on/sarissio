@@ -3,6 +3,7 @@
 use std::fs;
 
 use sarissio_common::gpu;
+use sarissio_common::install::ENGINE_UNIT;
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, s};
 
@@ -10,7 +11,7 @@ use crate::engine::{engine_stats, gateway_status, models};
 use crate::paths::Paths;
 use crate::settings::settings;
 use crate::system::{disk, read, run, service};
-use crate::{Result, ENGINE_UNIT, UNITS};
+use crate::{Result, UNITS};
 
 /// (file, what it reads, the checkpoint it was converted from)
 const MODELS: [(&str, &str, &str); 2] = [

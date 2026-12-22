@@ -1,5 +1,6 @@
 //! `control`, `boot` and `logs`: the two services.
 
+use sarissio_common::install::{ENGINE_UNIT, GATEWAY_UNIT};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, s};
 
@@ -7,7 +8,7 @@ use crate::apply::apply_lock;
 use crate::engine::busy;
 use crate::paths::Paths;
 use crate::system::{run, systemctl};
-use crate::{Result, ENGINE_UNIT, PROXY_UNIT, UNITS};
+use crate::{Result, UNITS};
 
 pub fn unit(args: &Json) -> Result<&'static str> {
     let name = args.get("service").and_then(Json::as_str).unwrap_or("");
@@ -41,7 +42,7 @@ pub fn boot(args: &Json) -> Result<Json> {
     } else {
         "disable"
     };
-    systemctl(&[verb, ENGINE_UNIT, PROXY_UNIT])?;
+    systemctl(&[verb, ENGINE_UNIT, GATEWAY_UNIT])?;
     Ok(obj([]))
 }
 

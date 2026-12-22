@@ -99,6 +99,13 @@ fn settings_are_checked_applied_and_restored() {
 
     let done = run("apply", r#"{"settings":{"model":"b.rad","context":131072}}"#);
     assert!(done.contains(r#""restarted_engine":true"#), "{done}");
+    for call in [
+        "--user reset-failed agent-radiance\n",
+        "--user restart agent-radiance\n",
+        "--user restart agent-proxy\n",
+    ] {
+        assert!(calls().contains(call), "{call}");
+    }
     let now = fs::read_to_string(&yaml).unwrap();
     assert!(
         now.contains("max-model-len: 131072\n") && now.contains("engine_trials/b.rad\n"),
@@ -161,4 +168,21 @@ fn settings_are_checked_applied_and_restored() {
         "{past}"
     );
     fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn start_at_boot_names_both_services() {
+    let home = env::temp_dir().join(format!("studio-boot-{}", std::process::id()));
+    fs::create_dir_all(home.join("bin")).unwrap();
+    let systemctl = home.join("bin/systemctl");
+    fs::write(&systemctl, "#!/bin/sh\necho \"$@\" >>\"$HOME/calls\"\n").unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+    call(&home, "127.0.0.1:1", "boot", r#"{"on":true}"#);
+    call(&home, "127.0.0.1:1", "boot", "{}");
+    let calls = fs::read_to_string(home.join("calls")).unwrap();
+    assert_eq!(
+        calls,
+        "--user enable agent-radiance agent-proxy\n--user disable agent-radiance agent-proxy\n"
+    );
+    fs::remove_dir_all(home).unwrap();
 }

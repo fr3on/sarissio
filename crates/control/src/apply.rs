@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use sarissio_common::install::{ENGINE_UNIT, GATEWAY_UNIT};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj};
 
@@ -12,7 +13,7 @@ use crate::engine::{busy, engine_stats, gateway_status};
 use crate::paths::Paths;
 use crate::settings::{checked, settings, write, Settings};
 use crate::system::{service, systemctl};
-use crate::{Result, ENGINE_UNIT, PROXY_UNIT};
+use crate::Result;
 
 /// The engine is up and answers a real question.
 pub fn wait_for_engine(paths: &Paths) -> Result<bool> {
@@ -102,7 +103,7 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
             ]));
         }
     }
-    systemctl(&["restart", PROXY_UNIT])?;
+    systemctl(&["restart", GATEWAY_UNIT])?;
     // Where agents connect, or how: make sure the gateway still answers there.
     if value.listen != old.listen || value.auth != old.auth {
         let answers = (0..15).any(|_| {
@@ -116,7 +117,7 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
                 restart_engine()?;
                 ok = wait_for_engine(paths)?;
             }
-            systemctl(&["restart", PROXY_UNIT])?;
+            systemctl(&["restart", GATEWAY_UNIT])?;
             return Ok(obj([
                 ("restored", Json::Bool(true)),
                 ("gateway", Json::Bool(true)),

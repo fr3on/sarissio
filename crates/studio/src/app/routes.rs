@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use sarissio_common::install::STUDIO;
+
 use super::jobs::{lock, queue_json};
 use super::pool::pool;
 use super::App;
@@ -11,12 +13,11 @@ use crate::sync;
 
 /// What the app on your computer passes to the server, and the command that answers it there.
 pub(crate) const SYNC_ACTIONS: [&str; 7] = ["sync", "sync-set", "sync-options", "sync-key", "map", "search", "read"];
-pub(crate) const SYNC_ADMIN: &str = "history_search/target/release/sarissio sync-admin";
 
 impl App {
     pub(crate) fn on_server(&self, remote: &Remote, action: &str, body: &Json) -> Json {
         match remote.run(
-            &format!("{SYNC_ADMIN} {action}"),
+            &format!("{STUDIO} sync-admin {action}"),
             jv::out(body),
             Duration::from_secs(60),
         ) {
