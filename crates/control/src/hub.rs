@@ -36,6 +36,7 @@ pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
         "list" => published(paths),
         "download" => download(paths, text(args, "repo"), text(args, "file")),
         "card" => readme(text(args, "repo")),
+        "logo" => logo(paths, text(args, "org")),
         "remove" => remove(paths, text(args, "file")),
         "state" => state(paths),
         "cancel" => cancel(paths),
@@ -109,6 +110,75 @@ fn readme(repo: &str) -> Result<Json> {
     }
     let card = String::from_utf8_lossy(&done.stdout);
     Ok(obj([("readme", s(card.as_ref()))]))
+}
+
+/// Where Hugging Face keeps account pictures; nothing is fetched from anywhere else.
+const AVATARS: &str = "https://cdn-avatars.huggingface.co/";
+const LOGO_LIMIT: usize = 500_000;
+
+/// The picture of the account a base model comes from, as a `data:` address: the app's pages
+/// load nothing from other sites. Fetched once and kept.
+fn logo(paths: &Paths, org: &str) -> Result<Json> {
+    if !plain(org) {
+        return Err("That is not an account name.".into());
+    }
+    let folder = paths.data.join("logos");
+    let kept = folder.join(org);
+    let src = match fs::read_to_string(&kept) {
+        Ok(src) => src,
+        Err(_) => {
+            let about = ask(&format!("{HUB}/api/organizations/{org}/overview"))?;
+            let url = text(&about, "avatarUrl");
+            if !url.starts_with(AVATARS) {
+                return Err("That account has no picture.".into());
+            }
+            let done = Command::new("curl")
+                .args([
+                    "-sf",
+                    "--max-time",
+                    "15",
+                    "--max-filesize",
+                    &LOGO_LIMIT.to_string(),
+                    url,
+                ])
+                .output()
+                .map_err(|e| format!("curl: {e}"))?;
+            let bytes = done.stdout;
+            let kind = match bytes.get(..4) {
+                Some([0x89, b'P', b'N', b'G']) => "image/png",
+                Some([0xff, 0xd8, ..]) => "image/jpeg",
+                Some(b"RIFF") => "image/webp",
+                _ => return Err("The picture could not be read.".into()),
+            };
+            if !done.status.success() || bytes.len() > LOGO_LIMIT {
+                return Err("The picture could not be read.".into());
+            }
+            let src = format!("data:{kind};base64,{}", base64(&bytes));
+            fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            put(&kept, &src)?;
+            src
+        }
+    };
+    Ok(obj([("src", s(src))]))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(if i <= chunk.len() {
+                ABC[(n >> (18 - 6 * i) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
 }
 
 struct File {
@@ -276,4 +346,22 @@ fn cancel(paths: &Paths) -> Result<Json> {
     systemctl(&["stop", UNIT])?;
     put(&paths.data.join("download.state"), "stopped\n")?;
     Ok(obj([]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    #[test]
+    fn base64_pads_the_end() {
+        for (bytes, text) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(bytes.as_bytes()), text);
+        }
+    }
 }

@@ -1,16 +1,62 @@
-import { ChevronRight } from "lucide-react"
-import { useState } from "react"
-import { ModelTags } from "@/components/ModelTags"
-import { SERVED } from "@/lib/agents"
+import { useEffect, useState, type ReactNode } from "react"
+import { BaseLogo } from "@/components/BaseLogo"
+import { frontMatter } from "@/components/Markdown"
 import { k } from "@/lib/format"
 import { navigate, to } from "@/lib/router"
-import type { Model, Status } from "@/lib/studio"
+import { remote, type Model, type Status } from "@/lib/studio"
 import type { Ui } from "@/App"
-import { Fetch, useCatalog } from "./Catalog"
+import { Fetch, useCatalog, type Published } from "./Catalog"
 
 export const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`
 export const modelName = (m: Model) => m.file.replace(/\.rad$/, "")
 export const vision = (m: Model) => m.vision
+
+const modality = (m: Model | Published) => (m.vision ? "Text + Vision" : "Text only")
+
+/** One model. The whole card opens it; its button does only its own thing. */
+function Card({ file, title, model, facts, children }: { file: string; title: string; model: Model | Published; facts: [string, string][]; children: ReactNode }) {
+  return (
+    <div className="b-all rounded-[10px] p-4.5 flex flex-col cursor-pointer row-hover min-w-0" onClick={() => navigate(to("models", file))}>
+      <div className="flex items-center gap-3.5">
+        <BaseLogo base={model.base} name={title} />
+        <div className="min-w-0">
+          <a href={to("models", file)} className="block truncate text-[14px] font-semibold" style={{ color: "var(--ink)" }} title={title}>{title}</a>
+          <div className="mono truncate text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }} title={model.base}>{model.base || file}</div>
+        </div>
+      </div>
+      <div className="flex gap-7 my-4">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{name}</div>
+            <div className="mono text-[13px] font-semibold">{value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-auto pt-3 b-t flex items-center justify-between gap-3">
+        <span onClick={(e) => e.stopPropagation()}>{children}</span>
+        <span className="mono truncate text-[11px]" style={{ color: "var(--ink-mut)" }} title={file}>{file}</span>
+      </div>
+    </div>
+  )
+}
+
+/** The context the model itself takes, as its published card states it. */
+function useModelContext(repo: string) {
+  const [context, setContext] = useState("")
+  useEffect(() => {
+    void remote<{ readme: string }>("hub", { do: "card", repo }).then((r) => r.error || setContext(frontMatter(r.readme).fields.context ?? ""))
+  }, [repo])
+  return context
+}
+
+function Offered({ m, catalog }: { m: Published; catalog: ReturnType<typeof useCatalog> }) {
+  const context = useModelContext(m.repo)
+  return (
+    <Card file={m.file} title={m.repo.split("/")[1]} model={m} facts={[["Size", gigabytes(m.bytes)], ["Model context", context || "not stated"], ["Modality", modality(m)]]}>
+      <Fetch model={m} catalog={catalog} primary />
+    </Card>
+  )
+}
 
 export function Models({ status, ui }: { status: Status; ui: Ui }) {
   const [query, setQuery] = useState("")
@@ -45,65 +91,30 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="b-b text-[11px] font-medium" style={{ color: "var(--ink-mut)" }}>
-              <th className="py-2.5 pl-8 pr-4 font-medium">Model</th>
-              <th className="py-2.5 px-4 font-medium">Format</th>
-              <th className="py-2.5 px-4 font-medium text-right">Size</th>
-              <th className="py-2.5 pl-4 pr-8 font-medium text-right">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {rows.map((m) => (
-              <tr key={m.file} className="row-hover cursor-pointer" onClick={() => navigate(to("models", m.file))}>
-                <td className="py-3.5 pl-8 pr-4">
-                  <a href={to("models", m.file)} className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{repoOf(m.file) ?? modelName(m)}</a>
-                  <div className="mono text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>served as {SERVED} · {m.file}</div>
-                  <ModelTags model={m} local />
-                </td>
-                <td className="py-3.5 px-4 mono text-[11.5px]" style={{ color: "var(--ink-sec)" }}>
-                  RAD · {k(status.settings.context)}
-                </td>
-                <td className="py-3.5 px-4 mono text-[12px] text-right">{gigabytes(m.bytes)}</td>
-                <td className="py-3.5 pl-4 pr-8 text-right whitespace-nowrap">
-                  <span className="inline-flex items-center gap-3 justify-end">
-                    {m.file === status.settings.model ? (
-                      <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
-                        <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />Loaded
-                      </span>
-                    ) : (
-                      <button className="btn btn-sm" onClick={(e) => (e.stopPropagation(), ui.apply({ model: m.file }, `Load ${m.file}?`))}>Load</button>
-                    )}
-                    <ChevronRight size={13} style={{ color: "var(--ink-mut)" }} />
-                  </span>
-                </td>
-              </tr>
-            ))}
-            {published.map((m) => (
-              <tr key={`${m.repo}/${m.file}`} className="row-hover cursor-pointer" onClick={() => navigate(to("models", m.file))}>
-                <td className="py-3.5 pl-8 pr-4">
-                  <a href={to("models", m.file)} className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{m.repo}</a>
-                  <div className="mono text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{m.file}</div>
-                  <ModelTags model={m} />
-                </td>
-                <td className="py-3.5 px-4 mono text-[11.5px]" style={{ color: "var(--ink-sec)" }}>RAD</td>
-                <td className="py-3.5 px-4 mono text-[12px] text-right">{gigabytes(m.bytes)}</td>
-                <td className="py-3.5 pl-4 pr-8 text-right whitespace-nowrap">
-                  <span className="inline-flex items-center gap-3 justify-end">
-                    {/* The button's click is its own: it does not also open the row. */}
-                    <span onClick={(e) => e.stopPropagation()}><Fetch model={m} catalog={catalog} /></span>
-                    <ChevronRight size={13} style={{ color: "var(--ink-mut)" }} />
-                  </span>
-                </td>
-              </tr>
-            ))}
-            {!rows.length && !published.length && (
-              <tr><td colSpan={4} className="py-16 text-center" style={{ color: "var(--ink-mut)" }}>No models found.</td></tr>
+      <div className="px-8 py-5 grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(360px,1fr))] max-md:grid-cols-1">
+        {rows.map((m) => (
+          <Card
+            key={m.file}
+            file={m.file}
+            title={(repoOf(m.file) ?? modelName(m)).split("/").pop()!}
+            model={m}
+            facts={[["Size", gigabytes(m.bytes)], ["Context", k(status.settings.context)], ["Modality", modality(m)]]}
+          >
+            {m.file === status.settings.model ? (
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
+                <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />Loaded
+              </span>
+            ) : (
+              <button className="btn btn-sm" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load</button>
             )}
-          </tbody>
-        </table>
+          </Card>
+        ))}
+        {published.map((m) => (
+          <Offered key={`${m.repo}/${m.file}`} m={m} catalog={catalog} />
+        ))}
+        {!rows.length && !published.length && (
+          <div className="col-span-full py-16 text-center" style={{ color: "var(--ink-mut)" }}>No models found.</div>
+        )}
       </div>
 
       <div className="px-8 py-4 text-[12px]" style={{ color: "var(--ink-mut)" }} role="status">
