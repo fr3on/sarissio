@@ -1,5 +1,11 @@
 # Sarissio
 
+[![CI](https://github.com/fr3on/sarissio/actions/workflows/ci.yml/badge.svg)](https://github.com/fr3on/sarissio/actions/workflows/ci.yml)
+![Platform: Linux server](https://img.shields.io/badge/server-Linux-333?logo=linux&logoColor=white)
+![Rust 1.94.1](https://img.shields.io/badge/rust-1.94.1-b7410e?logo=rust&logoColor=white)
+[![Website](https://img.shields.io/badge/web-sarissio.com-111)](https://sarissio.com)
+[![Models on Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20models-sarissio-ffcc4d)](https://huggingface.co/sarissio)
+
 A local inference server for coding agents, on one GPU.
 
 Sarissio puts a gateway, a control helper and a web app around the
