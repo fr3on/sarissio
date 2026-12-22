@@ -185,10 +185,10 @@ done_ok=1
 # For the Updates page: what was installed, and the checkout to take updates from.
 if [ -d .git ]; then
   git rev-parse HEAD >"$data/version"
-  pwd -P >"$data/source"
+  pwd -P >"$data/checkout"
 else
   if [ -f VERSION ]; then cp VERSION "$data/version"; else echo unknown >"$data/version"; fi
-  rm -f "${data:?}/source"
+  rm -f "${data:?}/checkout"
 fi
 
 echo

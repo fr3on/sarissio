@@ -55,7 +55,7 @@ echo x >"$conf/sarissio-engine.yaml"
 check "installs" run "$T/src"
 check "three programs" test -x "$HOME/.local/bin/sarissio" -a -x "$HOME/.local/bin/sarissio-gateway" -a -x "$HOME/.local/bin/sarissio-control"
 check "services start at boot" called enable --quiet sarissio-engine sarissio-gateway sarissio-web
-check "no update source for a copy" test ! -e "$data/source"
+check "no update source for a copy" test ! -e "$data/checkout"
 check "updates" run "$T/src"
 check "an update leaves boot as it is" not grep -q enable "$LOG"
 
@@ -95,7 +95,7 @@ g clone -q "$T/origin" "$T/checkout"
 cp -R "$T/src/web/dist" "$T/checkout/web/dist" && touch "$T/checkout/web/dist/index.html"
 check "installs" run "$T/checkout"
 check "records the version" grep -qx "$(git -C "$T/checkout" rev-parse HEAD)" "$data/version"
-check "records the checkout" grep -qx "$(cd "$T/checkout" && pwd -P)" "$data/source"
+check "records the checkout" grep -qx "$(cd "$T/checkout" && pwd -P)" "$data/checkout"
 g -C "$T/origin" commit -q --allow-empty -m second
 git -C "$T/checkout" fetch -q
 "$T/checkout/deploy/update.sh" >"$T/out" 2>&1

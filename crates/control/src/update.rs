@@ -40,7 +40,7 @@ fn short(commit: &str) -> &str {
 
 /// The checkout `install.sh` recorded, if it is still there.
 fn source(paths: &Paths) -> Option<PathBuf> {
-    let folder = PathBuf::from(line(&paths.data.join("source")));
+    let folder = PathBuf::from(line(&paths.data.join("checkout")));
     folder.join(".git").exists().then_some(folder)
 }
 
