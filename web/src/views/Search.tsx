@@ -76,7 +76,7 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
 
       <section className="overflow-auto px-8 py-7 min-w-0">
         {!view?.data.rows ? <Empty title={view?.data.error ?? "No chat selected"}>Import or start a chat to see it here.</Empty> : (
-          <div className="max-w-[740px]">
+          <div>
             <div className="b-b pb-5 mb-6">
               <h1 dir="auto" className="text-[18px] font-semibold tracking-[-0.02em] m-0">{view.data.title || "Untitled chat"}</h1>
               {chat && (
@@ -89,7 +89,7 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
                       <Label>Session DNA · click any strand to jump</Label>
                       <Composition chat={chat} />
                     </div>
-                    <div className="overflow-x-auto pb-1"><Strand chat={chat} height={42} width={6} onPick={setOpen} /></div>
+                    <div className="overflow-x-auto pb-1"><Strand chat={chat} height={42} width={6} most={140} onPick={setOpen} /></div>
                   </div>
                 </>
               )}

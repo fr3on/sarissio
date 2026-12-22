@@ -49,10 +49,10 @@ export function Label({ children }: { children: ReactNode }) {
 }
 
 /** A chat as two strands: what was said or read above the line, what was done below. */
-export function Strand({ chat, height = 26, width = 4, onPick }: { chat: Chat; height?: number; width?: number; onPick?: (id: string) => void }) {
+export function Strand({ chat, height = 26, width = 4, most = 60, onPick }: { chat: Chat; height?: number; width?: number; most?: number; onPick?: (id: string) => void }) {
   const half = Math.floor((height - 2) / 2)
-  const step = Math.ceil(chat.dna.length / 60) || 1 // long chats are sampled; errors always stay
-  const marks = chat.dna.filter((m, i) => i % step === 0 || m[0] === "e").slice(-80)
+  const step = Math.ceil(chat.dna.length / most) || 1 // long chats are sampled; errors always stay
+  const marks = chat.dna.filter((m, i) => i % step === 0 || m[0] === "e").slice(-Math.ceil((most * 4) / 3))
   return (
     <div className="dna-wrap" style={{ height, gap: width / 2 }} aria-label="Session strand">
       <div className="dna-spine" />
