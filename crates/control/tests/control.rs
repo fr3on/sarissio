@@ -209,6 +209,37 @@ fn what_was_added_to_the_gateway_by_hand_is_kept() {
 }
 
 #[test]
+fn a_restart_that_fails_is_not_taken_for_success() {
+    let home = env::temp_dir().join(format!("studio-restart-{}", std::process::id()));
+    for folder in ["bin", ".local/share/sarissio/engine", ".config/sarissio"] {
+        fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    let systemctl = home.join("bin/systemctl");
+    let yaml = home.join(".config/sarissio/sarissio-engine.yaml");
+    let env_file = home.join(".config/sarissio/sarissio-gateway.env");
+    let start = "server:\n  model: /x/a.rad\n  max-num-seqs: 8\n  max-model-len: 262144\n  gpu-headroom-mib: 384\n";
+    let gateway = "LISTEN=127.0.0.1:1\nTHRESHOLD=0.6\n";
+    fs::write(home.join(".local/share/sarissio/engine/a.rad"), "x").unwrap();
+    let engine = engine(yaml.clone());
+    // The old engine keeps answering, so only the exit code tells.
+    for (unit, change) in [("engine", r#"{"seqs":12}"#), ("gateway", r#"{"threshold":0.7}"#)] {
+        fs::write(
+            &systemctl,
+            format!("#!/bin/sh\ncase \"$*\" in *'restart sarissio-{unit}'*) echo no >&2; exit 1;; esac\necho ActiveState=active\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&yaml, start).unwrap();
+        fs::write(&env_file, gateway).unwrap();
+        let done = call(&home, &engine, "apply", &format!(r#"{{"settings":{change}}}"#));
+        assert!(done.contains("error"), "{unit}: {done}");
+        assert_eq!(fs::read_to_string(&yaml).unwrap(), start, "{unit}");
+        assert_eq!(fs::read_to_string(&env_file).unwrap(), gateway, "{unit}");
+    }
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn start_at_boot_names_both_services() {
     let home = env::temp_dir().join(format!("studio-boot-{}", std::process::id()));
     fs::create_dir_all(home.join("bin")).unwrap();

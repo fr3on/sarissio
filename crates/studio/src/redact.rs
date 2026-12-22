@@ -176,11 +176,13 @@ fn named(text: &str, before: Option<char>) -> Option<(usize, String)> {
         return value(from).filter(|_| flag && from > len && !text[from..].starts_with(['-', '<', '$']));
     }
     let at = skip(at + 1);
-    // Behind a word that says what kind it is, the secret is what follows that word.
+    // Behind a word that says what kind it is, the secret is what follows that word. The
+    // word may sit inside the quotes: "Authorization": "Bearer value".
+    let open = quote(at);
     let scheme = ["bearer", "basic", "token"]
         .into_iter()
-        .find(|word| starts_ignoring_case(&text[at..], word) && skip(at + word.len()) > at + word.len());
-    value(scheme.map_or(at, |word| skip(at + word.len())))
+        .find(|word| starts_ignoring_case(&text[open..], word) && skip(open + word.len()) > open + word.len());
+    value(scheme.map_or(at, |word| skip(open + word.len())))
 }
 
 fn bearer(text: &str, before: Option<char>) -> Option<(usize, String)> {
@@ -297,6 +299,21 @@ mod tests {
             format!("tool --api-key '{secret}'"),
         ] {
             gone(&text, &secret);
+        }
+    }
+
+    #[test]
+    fn quoted_headers() {
+        let secret = made("", "q7Zk", 24);
+        for scheme in ["Bearer", "Basic", "Token"] {
+            for text in [
+                format!("\"Authorization\": \"{scheme} {secret}\""),
+                format!("'Authorization': '{scheme} {secret}'"),
+                format!(r#"-d "{{\"Authorization\":\"{scheme} {secret}\"}}""#),
+                format!("Authorization = \"{scheme} {secret}\""),
+            ] {
+                gone(&text, &secret);
+            }
         }
     }
 

@@ -12,7 +12,7 @@ use crate::client::fetch;
 use crate::engine::{busy, engine_stats, gateway_status};
 use crate::paths::Paths;
 use crate::settings::{checked, settings, write, Settings};
-use crate::system::{service, systemctl};
+use crate::system::{run_checked, service, systemctl};
 use crate::Result;
 
 /// The engine is up and answers a real question.
@@ -43,14 +43,18 @@ pub fn wait_for_engine(paths: &Paths) -> Result<bool> {
     Ok(false)
 }
 
+fn restart_gateway() -> Result<()> {
+    run_checked("systemctl", &["--user", "restart", GATEWAY_UNIT])
+}
+
 pub fn previous(path: &Path) -> PathBuf {
     PathBuf::from(format!("{}.previous", path.display()))
 }
 
 pub fn restart_engine() -> Result<()> {
     systemctl(&["reset-failed", ENGINE_UNIT])?;
-    systemctl(&["restart", ENGINE_UNIT])?;
-    Ok(())
+    // A restart that failed leaves the old engine answering, which would pass for success.
+    run_checked("systemctl", &["--user", "restart", ENGINE_UNIT])
 }
 
 /// Held while settings are applied; the system lets go of it if the helper dies.
@@ -89,7 +93,27 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
         }
         Ok(())
     };
-    write(paths, &value)?;
+    // Whatever goes wrong from here, the old files come back and the services read them again.
+    let done = put_in_place(paths, &old, &value, engine_changed, rehearse, &restore);
+    if done.is_err() {
+        restore()?;
+        if engine_changed {
+            let _ = restart_engine();
+        }
+        let _ = restart_gateway();
+    }
+    done
+}
+
+fn put_in_place(
+    paths: &Paths,
+    old: &Settings,
+    value: &Settings,
+    engine_changed: bool,
+    rehearse: bool,
+    restore: &dyn Fn() -> Result<()>,
+) -> Result<Json> {
+    write(paths, value)?;
     if engine_changed {
         restart_engine()?;
         if rehearse || !wait_for_engine(paths)? {
@@ -103,12 +127,12 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
             ]));
         }
     }
-    systemctl(&["restart", GATEWAY_UNIT])?;
+    restart_gateway()?;
     // Where agents connect, or how: make sure the gateway still answers there.
     if value.listen != old.listen || value.auth != old.auth {
         let answers = (0..15).any(|_| {
             std::thread::sleep(Duration::from_secs(1));
-            gateway_status(paths, &value).is_some()
+            gateway_status(paths, value).is_some()
         });
         if !answers {
             restore()?;
@@ -117,7 +141,7 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
                 restart_engine()?;
                 ok = wait_for_engine(paths)?;
             }
-            systemctl(&["restart", GATEWAY_UNIT])?;
+            restart_gateway()?;
             return Ok(obj([
                 ("restored", Json::Bool(true)),
                 ("gateway", Json::Bool(true)),
