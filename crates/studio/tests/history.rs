@@ -171,6 +171,35 @@ fn import_search_read_and_delete() {
 }
 
 #[test]
+fn an_import_keeps_only_the_start_of_an_edit() {
+    let tmp = folder("edits");
+    let project = tmp.join("projects/-p-edit");
+    fs::create_dir_all(&project).unwrap();
+    let secret = "q7Zk".repeat(4); // made up
+    let new = format!(
+        "headword Authorization: Basic {secret} {} tailword",
+        "filler ".repeat(100)
+    );
+    let edit = format!(
+        r#"[{{"type":"tool_use","name":"Edit","input":{{"file_path":"/p/a.rs","new_string":"{new}"}}}},
+        {{"type":"thinking","thinking":"x"}},{{"type":"image","source":{{"data":"picturebytes"}}}}]"#
+    )
+    .replace('\n', "");
+    fs::write(project.join("s.jsonl"), line("1", "assistant", blocks(&edit), None)).unwrap();
+    let store = Store {
+        projects: tmp.join("projects"),
+        db: tmp.join("history.db"),
+    };
+    store.import(&["-p-edit".to_owned()], |_, _| {}).unwrap();
+    let kept = fs::read(&store.db).unwrap();
+    let stored = |word: &str| kept.windows(word.len()).any(|w| w == word.as_bytes());
+    assert!(stored("headword") && stored("/p/a.rs"));
+    assert!(!stored("tailword"), "cut at 500 characters");
+    assert!(!stored(&secret) && !stored("picturebytes"));
+    fs::remove_dir_all(&tmp).unwrap();
+}
+
+#[test]
 fn the_search_tool_over_stdio() {
     let tmp = folder("mcp");
     let path = tmp.join("t.db");

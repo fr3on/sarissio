@@ -214,7 +214,10 @@ mod tests {
     use super::redact;
 
     fn made(prefix: &str, unit: &str, length: usize) -> String {
-        format!("{prefix}{}", unit.repeat(length).chars().take(length).collect::<String>())
+        format!(
+            "{prefix}{}",
+            unit.repeat(length).chars().take(length).collect::<String>()
+        )
     }
 
     #[track_caller]
@@ -251,7 +254,12 @@ mod tests {
 
     #[test]
     fn signed_tokens_and_private_keys() {
-        let jwt = format!("{}.{}.{}", made("eyJ", "a1", 12), made("", "b2", 12), made("", "c3", 12));
+        let jwt = format!(
+            "{}.{}.{}",
+            made("eyJ", "a1", 12),
+            made("", "b2", 12),
+            made("", "c3", 12)
+        );
         gone(&format!("cookie {jwt};"), &jwt);
         let body = made("", "MIIfake", 40);
         let begin = format!("-----BEGIN {} KEY-----", "OPENSSH PRIVATE");
