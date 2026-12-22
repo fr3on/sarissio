@@ -1,5 +1,5 @@
 //! What the model server says about each request in the journal: real token counts,
-//! speed and why it stopped. Copied into the history, next to what the proxy saw.
+//! speed and why it stopped. Copied into the history, next to what the gateway saw.
 use std::collections::HashMap;
 use std::process::Command;
 
@@ -91,7 +91,7 @@ pub fn parse(text: &str, asked: &mut HashMap<String, (i64, i64)>) -> Vec<Done> {
     done
 }
 
-/// Put them in the history. A request the proxy already noted (same API, same moment) is
+/// Put them in the history. A request the gateway already noted (same API, same moment) is
 /// filled in; any other gets its own row. Seeing a line twice changes nothing.
 pub fn store(db: &Db, done: &[Done]) -> Result<(), String> {
     db.batch("BEGIN IMMEDIATE")?;
@@ -188,7 +188,7 @@ mod tests {
 
         let folder = std::env::temp_dir().join(format!("engine-log-{}", std::process::id()));
         let db = sarissio_common::history::open(&folder).unwrap();
-        // What the proxy noted for the same request is filled in, not doubled.
+        // What the gateway noted for the same request is filled in, not doubled.
         db.batch("INSERT INTO requests(at, path, ok, thoughts) VALUES(1797944028, '/v1/chat/completions', 1, 2)")
             .unwrap();
         store(&db, &done).unwrap();

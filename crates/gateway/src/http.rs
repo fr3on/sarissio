@@ -13,7 +13,7 @@ const CONNECT: Duration = Duration::from_secs(5);
 pub struct Request {
     pub method: String,
     pub path: String,
-    /// Header lines, without the ones this proxy rewrites.
+    /// Header lines, without the ones this gateway rewrites.
     pub headers: Vec<String>,
     pub body: Vec<u8>,
 }

@@ -1,4 +1,4 @@
-//! What the proxy changes in a chat request, and why.
+//! What the gateway changes in a chat request, and why.
 //!
 //! The model's server can reuse its work only for an unchanged prefix, so every
 //! change here is made once and then repeated identically on later requests.

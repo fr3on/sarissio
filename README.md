@@ -21,7 +21,11 @@ your computer ── sync ──> studio (past chats, secrets removed)
 | `web` | | The web app's pages (React, Tailwind, shadcn/ui), built into `sarissio`. |
 | `deploy` | | Scripts and systemd units for the server. |
 
-The Rust code uses no crates from outside; it links the system's SQLite.
+The Rust code uses no crates from outside. It links the system's SQLite, and on Linux also
+OpenSSL's libcrypto (for password hashing), so both need their development packages.
+
+The installed programs `agent-proxy` and `agent-studio` keep their earlier names, so that
+a running server and its clients keep finding them.
 
 ## Build and test
 
@@ -62,7 +66,9 @@ Make a sync key in the web app, then:
 ./target/release/sarissio sync --server http://<server>:25600
 ```
 
-Nothing is sent until you switch a project on in the web app.
+No chat text is sent until you switch a project on in the web app. Before that, the program
+sends the computer's name and the list of projects with their chat counts and sizes, so that
+you can choose.
 
 ## Search past chats from an agent
 
@@ -75,5 +81,7 @@ under `mcp.servers.history` with `codemode: false`.
 - The studio asks for a username and password. The sync program has its own key.
 - Traffic is plain HTTP. Use it on a network you trust, or put TLS in front.
 - Keys, tokens and passwords are removed from chats by pattern before storing. Patterns can miss things.
-- Not stored: thinking, images, file contents and injected messages.
+- Stored: what you wrote, the answers, commands, edited paths, the first 500 characters of each
+  edit or written file, questions and the end of errors. Not stored: thinking, images, files
+  read by the agent and injected messages.
 - What an agent finds by searching is sent to the model server.

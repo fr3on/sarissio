@@ -1,8 +1,8 @@
 //! Imported Claude Code chats: a private on-disk index, updated file by file.
 //!
-//! Kept: what you wrote, the answers, commands, edited paths, questions and the end of
-//! errors. Left out: thinking, images, file contents and injected messages. Text is
-//! redacted before it is stored.
+//! Kept: what you wrote, the answers, commands, edited paths with the start of each edit,
+//! questions and the end of errors. Left out: thinking, images, files the agent read and
+//! injected messages. Text is redacted before it is stored.
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader};

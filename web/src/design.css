@@ -1,4 +1,4 @@
-/* From the design file (design/sarissio.html). */
+/* shadcn/ui tokens and the app's own classes. */
 @layer components {
     /* shadcn/ui (New York / Zinc) design tokens */
     :root {

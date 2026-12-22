@@ -14,7 +14,7 @@ pub fn sample(folder: &Path, upstream: &str) {
     // The first pass reads the whole journal; later ones only what is recent.
     let (mut asked, mut since) = (std::collections::HashMap::new(), 0);
     loop {
-        // A few seconds behind, so that the proxy has noted a request before it is filled in.
+        // A few seconds behind, so that the gateway has noted a request before it is filled in.
         let started = history::now();
         let mut done = engine_log::parse(&engine_log::journal(since), &mut asked);
         done.retain(|d| d.at + 4 <= started);

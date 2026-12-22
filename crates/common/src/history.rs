@@ -49,7 +49,7 @@ pub fn open(folder: &Path) -> Result<Db, String> {
     let path = folder.join(FILE);
     let new = !path.exists();
     let db = Db::open(&path)?;
-    db.wait(3000); // the proxy and the app's helper share it
+    db.wait(3000); // the gateway and the app's helper share it
     if new {
         let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
     }

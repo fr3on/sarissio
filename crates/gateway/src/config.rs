@@ -16,7 +16,7 @@ agent-proxy --upstream HOST:PORT [options]
   --history FOLDER     keep a database of requests, speeds and events there
 The status page is at /status.";
 
-/// What protects the proxy from clients that misbehave.
+/// What protects the gateway from clients that misbehave.
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// Requests served at once; more are turned away.
