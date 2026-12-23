@@ -53,7 +53,8 @@ fn pass(text: String, find: impl Fn(&str, Option<char>) -> Option<(usize, String
 fn key_line(text: &str, which: &str) -> Option<usize> {
     let rest = text.strip_prefix("-----")?.strip_prefix(which)?;
     let (len, _) = run(rest, |c| c.is_ascii_uppercase() || c == ' ');
-    (rest[..len].ends_with("PRIVATE KEY") && rest[len..].starts_with("-----")).then_some(5 + which.len() + len + 5)
+    (rest[..len].trim_end_matches(" BLOCK").ends_with("PRIVATE KEY") && rest[len..].starts_with("-----"))
+        .then_some(5 + which.len() + len + 5)
 }
 
 fn private_key(text: &str, _: Option<char>) -> Option<(usize, String)> {
