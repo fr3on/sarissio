@@ -1,0 +1,66 @@
+# Push a tag like v0.2.0 and this builds it and publishes the release that servers
+# update from.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+env:
+  RUST: "1.94.1"
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Rust
+        run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - name: Build
+        run: |
+          (cd web && npm ci --ignore-scripts && npm run build)
+          cargo build --release
+          cp target/release/sarissio sarissio-macos-arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sarissio-macos-arm64
+          path: sarissio-macos-arm64
+
+  release:
+    needs: macos
+    # An older Linux, so the programs run on more servers.
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the tag
+        run: '[[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libssl-dev
+      - name: Rust
+        run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - name: Web page
+        working-directory: web
+        run: npm ci --ignore-scripts && npm run build
+      - run: cargo test
+      - run: cargo build --release
+      - uses: actions/download-artifact@v8
+        with:
+          name: sarissio-macos-arm64
+          path: mac
+      - name: Package
+        run: deploy/package.sh "$GITHUB_REF_NAME" target/release out mac/sarissio-macos-arm64
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes

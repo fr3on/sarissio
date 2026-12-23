@@ -1,7 +1,8 @@
-//! `update`: see whether the server's source has newer commits, and install them.
+//! `update`: see whether there is something newer, and install it.
 //!
-//! The source is the git checkout `install.sh` last ran from. Nothing the app sends is
-//! used as a path, a branch or a command: the checkout's own upstream is the only source.
+//! A server installed from a git checkout follows that checkout's upstream; any other
+//! follows the published releases. Nothing the app sends is used as a path, a branch, a
+//! version or a command.
 
 use std::env;
 use std::fs;
@@ -20,11 +21,13 @@ use crate::Result;
 /// The unit the installer runs in, so that restarting the web app does not end it.
 const UNIT: &str = "sarissio-update";
 const LOG_LINES: usize = 40;
+const LATEST: &str = "https://api.github.com/repos/fr3on/sarissio/releases/latest";
 
 pub fn update(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
         "state" => state(paths),
-        "check" => check(paths),
+        "check" if source(paths).is_some() => check(paths),
+        "check" => check_release(paths),
         "run" => start(paths),
         _ => Err("unknown action".into()),
     }
@@ -61,9 +64,15 @@ fn state(paths: &Paths) -> Result<Json> {
     let log = fs::read_to_string(paths.data.join("update.log")).unwrap_or_default();
     let lines: Vec<&str> = log.lines().collect();
     let tail = &lines[lines.len().saturating_sub(LOG_LINES)..];
+    let version = line(&paths.data.join("version"));
+    let shown = if numbers(&version).is_some() {
+        &version
+    } else {
+        short(&version)
+    };
     Ok(obj([
-        ("version", s(short(&line(&paths.data.join("version"))))),
-        ("source", Json::Bool(source(paths).is_some())),
+        ("version", s(shown)),
+        ("channel", s(if source(paths).is_some() { "git" } else { "release" })),
         ("running", Json::Bool(running)),
         ("last", last),
         ("log", Json::Array(tail.iter().map(|l| s(*l)).collect())),
@@ -136,15 +145,55 @@ fn check(paths: &Paths) -> Result<Json> {
     ]))
 }
 
+/// `v1.2.3` as numbers; anything else is not a release.
+fn numbers(tag: &str) -> Option<[u32; 3]> {
+    let mut parts = tag.strip_prefix('v')?.split('.').map(|p| p.parse::<u32>().ok());
+    let found = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(found)
+}
+
+/// The newest published release, and whether it is newer than what runs here.
+fn check_release(paths: &Paths) -> Result<Json> {
+    let done = Command::new("curl")
+        .args(["-fsS", "-m", "20", "-H", "User-Agent: sarissio", LATEST])
+        .output()
+        .map_err(|e| format!("curl: {e}"))?;
+    if !done.status.success() {
+        let said = String::from_utf8_lossy(&done.stderr);
+        let why = said.lines().next().unwrap_or("it failed");
+        return Err(format!("Cannot read the latest release: {why}"));
+    }
+    let release = Json::parse(&String::from_utf8_lossy(&done.stdout));
+    let field = |name| release.as_ref().and_then(|r| r.get(name)).and_then(Json::as_str);
+    let tag = field("tag_name").unwrap_or_default();
+    let found = numbers(tag).ok_or("The latest release has no version number.")?;
+    // A copy with no release number is older than any release.
+    let newer = numbers(&line(&paths.data.join("version"))).is_none_or(|here| found > here);
+    let notes = field("body").unwrap_or_default();
+    let notes = notes.lines().map(str::trim).filter(|l| newer && !l.is_empty());
+    let blocked = (!paths.data.join("update-release.sh").is_file())
+        .then(|| s("Install a release by hand once; after that the app can update itself."));
+    Ok(obj([
+        ("behind", n(usize::from(newer))),
+        ("latest", s(tag)),
+        ("changes", Json::Array(notes.take(20).map(s).collect())),
+        ("blocked", blocked.unwrap_or(Json::Null)),
+    ]))
+}
+
 fn start(paths: &Paths) -> Result<Json> {
     if running()? {
         return Err("An update is already running.".into());
     }
-    let found = check(paths)?;
+    let checkout = source(paths);
+    let found = match checkout {
+        Some(_) => check(paths)?,
+        None => check_release(paths)?,
+    };
     if let Some(why) = found.get("blocked").and_then(Json::as_str) {
         return Err(why.to_owned());
     }
-    if found.get("changes") == Some(&Json::Array(Vec::new())) {
+    if found.get("behind") == Some(&n(0)) {
         return Err("There is nothing to install.".into());
     }
     if busy(paths) > 0 {
@@ -153,18 +202,22 @@ fn start(paths: &Paths) -> Result<Json> {
     if apply_lock(paths)?.try_lock().is_err() {
         return Err("Settings are being applied. Wait for that to finish.".into());
     }
-    let script = source(paths)
-        .ok_or("The source folder is gone.")?
-        .join("deploy/update.sh");
+    // A release is named only by a tag that was checked to be three numbers.
+    let (script, tag) = match checkout {
+        Some(folder) => (folder.join("deploy/update.sh"), None),
+        None => (
+            paths.data.join("update-release.sh"),
+            found.get("latest").and_then(Json::as_str),
+        ),
+    };
     // Written first, so that the app never reads the last run's result as this one's.
     let _ = fs::write(paths.data.join("update.log"), "");
     crate::system::put(&paths.data.join("update.state"), "running\n")?;
     let unit = format!("--unit={UNIT}");
     let script = script.display().to_string();
-    if let Err(e) = run_checked(
-        "systemd-run",
-        &["--user", "--collect", "--quiet", &unit, "bash", &script],
-    ) {
+    let mut run = vec!["--user", "--collect", "--quiet", &unit, "bash", &script];
+    run.extend(tag);
+    if let Err(e) = run_checked("systemd-run", &run) {
         let _ = fs::write(paths.data.join("update.state"), "failed\n");
         return Err(format!("Could not start the update: {e}"));
     }

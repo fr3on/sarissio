@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Install or update Sarissio on this Linux machine, as your own user (no sudo).
+# From a release archive the programs are ready; from the source they are built here.
 # Safe to repeat. If the new version does not answer, the previous one is put back.
 #
 # usage: ./install.sh [--engine-dir DIR] [--restart-engine]
@@ -16,7 +17,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --engine-dir) [ $# -gt 1 ] || die "--engine-dir needs a folder"; engine_dir=$2; shift 2 ;;
     --restart-engine) restart_engine=1; shift ;;
-    -h | --help) sed -n '2,7s/^# \{0,1\}//p' install.sh; exit 0 ;;
+    -h | --help) sed -n '2,8s/^# \{0,1\}//p' install.sh; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -33,7 +34,16 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 say "Checking this machine"
 [ "$(uname -s)" = Linux ] || die "the server needs Linux"
-for tool in cargo curl systemctl; do
+# A release archive holds the programs; the source tree does not.
+prebuilt=0
+if [ -x bin/sarissio ]; then prebuilt=1; fi
+tools="curl systemctl"
+if [ "$prebuilt" = 1 ]; then
+  [ "$(uname -m)" = x86_64 ] || die "this release is for x86_64; build from the source instead"
+else
+  tools="cargo $tools"
+fi
+for tool in $tools; do
   command -v "$tool" >/dev/null || die "$tool is not installed"
 done
 systemctl --user show-environment >/dev/null 2>&1 || die "no systemd user session here"
@@ -53,17 +63,21 @@ engine_dir=$(cd "$engine_dir" && pwd -P)
 [ -f "$conf/sarissio-engine.yaml" ] ||
   die "write $conf/sarissio-engine.yaml first (start from deploy/sarissio-engine.example.yaml)"
 
-# The page is built into the program, so it is built first.
-if [ ! -f web/dist/index.html ] || [ -n "$(find web/src web/index.html web/package.json -newer web/dist/index.html 2>/dev/null)" ]; then
-  command -v npm >/dev/null || die "web/dist is missing or old, and npm is not installed"
-  say "Building the web page"
-  (cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
-fi
+if [ "$prebuilt" = 1 ]; then
+  built=bin
+else
+  # The page is built into the program, so it is built first.
+  if [ ! -f web/dist/index.html ] || [ -n "$(find web/src web/index.html web/package.json -newer web/dist/index.html 2>/dev/null)" ]; then
+    command -v npm >/dev/null || die "web/dist is missing or old, and npm is not installed"
+    say "Building the web page"
+    (cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+  fi
 
-say "Testing and building (needs the SQLite and OpenSSL development packages)"
-cargo test --offline --quiet >/dev/null || die "tests failed; nothing was installed (run: cargo test)"
-cargo build --offline --release --quiet
-built=${CARGO_TARGET_DIR:-target}/release
+  say "Testing and building (needs the SQLite and OpenSSL development packages)"
+  cargo test --offline --quiet >/dev/null || die "tests failed; nothing was installed (run: cargo test)"
+  cargo build --offline --release --quiet
+  built=${CARGO_TARGET_DIR:-target}/release
+fi
 
 mkdir -p "$bin" "$conf" "$units" "$data/downloads"
 
@@ -143,6 +157,8 @@ for p in $programs; do
   mv "$bin/$p.new" "$bin/$p"
 done
 if [ -f dist/sarissio-macos-arm64 ]; then cp dist/sarissio-macos-arm64 "$data/downloads/"; fi
+cp deploy/update-release.sh "$data/update-release.sh.new"
+mv "$data/update-release.sh.new" "$data/update-release.sh"
 ln -sfn "$engine_dir" "$link"
 
 say "Installing services"
