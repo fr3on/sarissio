@@ -11,7 +11,9 @@ use crate::paths::Paths;
 use crate::settings::Settings;
 
 pub fn engine_stats(paths: &Paths) -> Option<Json> {
-    let stats = fetch(&paths.engine, "/stats", None, Duration::from_secs(3))?;
+    // With a second model loaded the engine only answers for a model that is named.
+    let get = |path| fetch(&paths.engine, path, None, Duration::from_secs(3));
+    let stats = get("/stats").or_else(|| get("/stats?model=qwen4"))?;
     let keys = [
         "running",
         "waiting",
@@ -26,11 +28,19 @@ pub fn engine_stats(paths: &Paths) -> Option<Json> {
         "uptime_s",
         "version",
     ];
-    Some(Json::Object(
-        keys.iter()
-            .map(|k| (k.to_string(), stats.get(k).cloned().unwrap_or(Json::Null)))
-            .collect(),
-    ))
+    let mut fields: Vec<(String, Json)> = keys
+        .iter()
+        .map(|k| (k.to_string(), stats.get(k).cloned().unwrap_or(Json::Null)))
+        .collect();
+    // Graphics memory each loaded model holds, by the name it is served under.
+    if let Some(Json::Array(list)) = get("/v1/models").as_ref().and_then(|l| l.get("data")) {
+        let held = list.iter().filter_map(|m| {
+            let name = m.get("id").and_then(Json::as_str)?;
+            Some((name.to_owned(), m.get("vram_bytes_per_card")?.clone()))
+        });
+        fields.push(("vram".into(), Json::Object(held.collect())));
+    }
+    Some(Json::Object(fields))
 }
 
 /// The model files, by name.
@@ -44,6 +54,13 @@ pub fn models(paths: &Paths) -> Vec<(String, u64)> {
         .collect();
     found.sort();
     found
+}
+
+/// Whether a file is a decision model, as its card says: it answers questions, not chats.
+pub fn decides(paths: &Paths, file: &str) -> bool {
+    let card = fs::read_to_string(paths.engine_dir.join(file).with_extension("json"));
+    let card = card.ok().and_then(|text| Json::parse(&text));
+    card.as_ref().and_then(|c| c.get("task")).and_then(Json::as_str) == Some("decision")
 }
 
 pub fn gateway_status(paths: &Paths, value: &Settings) -> Option<Json> {

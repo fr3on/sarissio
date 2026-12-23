@@ -122,7 +122,11 @@ pub fn config(paths: &Paths) -> Result<Json> {
 
 /// The model files, and which of them the engine is set to load.
 pub fn model_files(paths: &Paths) -> Result<Json> {
-    let names = crate::engine::models(paths).into_iter().map(|m| Json::String(m.0));
+    // Only what a request can be switched to by name.
+    let names = crate::engine::models(paths)
+        .into_iter()
+        .filter(|m| !crate::engine::decides(paths, &m.0))
+        .map(|m| Json::String(m.0));
     Ok(Json::Object(vec![
         ("loaded".into(), Json::String(crate::settings::settings(paths)?.model)),
         ("models".into(), Json::Array(names.collect())),

@@ -484,6 +484,43 @@ fn the_model_list_does_not_tell_where_the_files_are() {
 }
 
 #[test]
+fn agents_own_model_names_reach_the_served_model_and_decisions_keep_theirs() {
+    for (path, sent, arrives) in [
+        ("/v1/messages", r#"{"model":"claude-haiku"}"#, r#"{"model":"qwen4"}"#),
+        ("/v1/chat/completions/input_tokens", "{}", r#"{"model":"qwen4"}"#),
+        ("/v1/systemone", r#"{"model":"d1"}"#, r#"{"model":"d1"}"#),
+    ] {
+        let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = upstream.local_addr().unwrap().to_string();
+        let (seen, got) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let (mut stream, _) = upstream.accept().unwrap();
+            seen.send(take(&stream)).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        });
+        let (control, _) = fake_control("names", LOADS);
+        let mut config = Config::new(address);
+        config.control = Some(control);
+        let gateway = start(config);
+        post(gateway, path, sent);
+        let (_, body) = got.recv().unwrap();
+        assert_eq!(String::from_utf8(body).unwrap(), arrives, "{path}");
+        let counted = if path == "/v1/systemone" { 1 } else { 0 };
+        // The count is taken just after the answer has gone, so it may lag by a moment.
+        let wanted = format!(r#""decisions":{{"running":0,"total":{counted},"#);
+        let told = (0..50).any(|_| {
+            thread::sleep(std::time::Duration::from_millis(20));
+            ask(gateway, "GET /status.json HTTP/1.1").contains(&wanted)
+        });
+        assert!(told, "{path}");
+    }
+}
+
+#[test]
 fn another_web_page_cannot_post() {
     let gateway = start_gateway("127.0.0.1:9".into());
     for head in [

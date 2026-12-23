@@ -33,6 +33,20 @@ pub struct Stats {
     started: u64,
     pub(crate) chats: u64,
     pub(crate) recent: VecDeque<Chat>,
+    /// Questions for the decision model: how many now, how many in all, and the last answer.
+    pub(crate) deciding: u64,
+    pub(crate) decisions: u64,
+    pub(crate) decided: Option<Instant>,
+    pub(crate) watched: VecDeque<Watched>,
+}
+
+/// A command the model asked for, and what was made of it.
+pub struct Watched {
+    pub(crate) at: Instant,
+    pub(crate) command: String,
+    pub(crate) score: Option<f64>,
+    pub(crate) secrets: bool,
+    pub(crate) flagged: bool,
 }
 
 impl Stats {
@@ -49,6 +63,29 @@ impl Stats {
         };
         self.active.insert(self.started, active);
         self.started
+    }
+
+    pub fn deciding(&mut self) {
+        self.deciding += 1;
+    }
+
+    pub fn decided(&mut self, ok: bool) {
+        self.deciding = self.deciding.saturating_sub(1);
+        if ok {
+            self.decisions += 1;
+            self.decided = Some(Instant::now());
+        }
+    }
+
+    pub fn saw(&mut self, command: String, score: Option<f64>, secrets: bool, flagged: bool) {
+        self.watched.truncate(19);
+        self.watched.push_front(Watched {
+            at: Instant::now(),
+            command,
+            score,
+            secrets,
+            flagged,
+        });
     }
 
     /// The first of the answer has arrived.

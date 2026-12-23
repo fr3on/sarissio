@@ -6,7 +6,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::{env, fs};
 
-/// Answers like the model server: healthy unless the settings file asks for 16 slots.
+/// Answers like the model server with two models loaded, so stats need a model named:
+/// healthy unless the settings file asks for 16 slots.
 fn engine(yaml: std::path::PathBuf) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -17,6 +18,8 @@ fn engine(yaml: std::path::PathBuf) -> String {
             let len = stream.read(&mut request).unwrap();
             let chat = request[..len].starts_with(b"POST");
             let broken = fs::read_to_string(&yaml).unwrap().contains("max-num-seqs: 16");
+            let unnamed = !chat && !request[..len].starts_with(b"GET /stats?model=qwen4 ");
+            let status = if unnamed { "400 Bad Request" } else { "200 OK" };
             let body = match (chat, broken) {
                 (false, _) => r#"{"running":0,"version":"t"}"#,
                 (true, false) => r#"{"choices":[{"message":{"content":"Ready."}}]}"#,
@@ -24,7 +27,7 @@ fn engine(yaml: std::path::PathBuf) -> String {
             };
             let _ = write!(
                 stream,
-                "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.0 {status}\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             );
         }
@@ -161,11 +164,56 @@ fn settings_are_checked_applied_and_restored() {
 
     assert!(run("status", "").contains(r#""seqs":8"#));
     assert!(run("config", "").contains("max-num-seqs: 8"));
+    // A decision model is added beside the first and taken out again.
+    let folder = home.join(".local/share/sarissio/engine");
+    fs::write(folder.join("d.rad"), "x").unwrap();
+    fs::write(folder.join("d.json"), r#"{"task":"decision"}"#).unwrap();
+    for bad in [r#"{"second":"a.rad"}"#, r#"{"model":"d.rad"}"#] {
+        assert!(
+            run("apply", &format!(r#"{{"settings":{bad}}}"#)).contains("error"),
+            "{bad}"
+        );
+    }
+    assert!(!run("models", "").contains("d.rad"));
+    let alone = fs::read_to_string(&yaml).unwrap();
+    let listed = "memory:\n  gpu-headroom-mib: 384\nmodels:\n  qwen4:\n    model: /x/a.rad\n    max-model-len: 262144\n    max-num-seqs: 8\n";
+    fs::write(
+        &yaml,
+        listed.replace("/x/a.rad", &folder.join("a.rad").display().to_string()),
+    )
+    .unwrap();
+    let before = fs::read_to_string(&yaml).unwrap();
+    let done = run("apply", r#"{"settings":{"second":"d.rad"}}"#);
+    assert!(done.contains(r#""restarted_engine":true"#), "{done}");
+    let now = fs::read_to_string(&yaml).unwrap();
+    assert!(
+        now.starts_with(&before) && now.contains("  d1:\n") && now.contains("engine/d.rad\n"),
+        "{now}"
+    );
+    assert!(run("status", "").contains(r#""second":"d.rad""#));
+    run("apply", r#"{"settings":{"second":""}}"#);
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), before);
+    fs::write(&yaml, alone).unwrap();
+
     // What was done is in the history.
     let past = run("history", r#"{"minutes":60}"#);
     assert!(
         past.contains("settings ") && past.contains("failed, the old settings are back"),
         "{past}"
+    );
+    // A second model listed after the first keeps its own settings.
+    let listed = "memory:\n  gpu-headroom-mib: 384\nmodels:\n  qwen4:\n    model: /x/a.rad\n    max-model-len: 262144\n    max-num-seqs: 8\n  d1:\n    model: /x/d1.rad\n    max-model-len: 4096\n    max-num-seqs: 4\n";
+    fs::write(&yaml, listed).unwrap();
+    let done = run("apply", r#"{"settings":{"context":131072,"seqs":2,"headroom":512}}"#);
+    assert!(done.contains(r#""ok":true"#), "{done}");
+    let now = fs::read_to_string(&yaml).unwrap();
+    assert!(
+        now.contains("gpu-headroom-mib: 512\n") && now.contains("max-model-len: 131072\n    max-num-seqs: 2\n  d1:"),
+        "{now}"
+    );
+    assert!(
+        now.ends_with("  d1:\n    model: /x/d1.rad\n    max-model-len: 4096\n    max-num-seqs: 4\n"),
+        "{now}"
     );
     fs::remove_dir_all(&home).unwrap();
 }

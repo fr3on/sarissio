@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { call } from "./api"
 
 export type Service = { state: string; boot: boolean; since: string; restarts: string }
-export type Settings = { seqs: number; context: number; headroom: number; model: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
+export type Settings = { seqs: number; context: number; headroom: number; model: string; second: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
 export type Request = {
   ago: number
   messages: number
@@ -20,6 +20,7 @@ export type Status = {
   engine: {
     running: number
     waiting: number
+    vram?: Record<string, number>
     kv_tokens_used: number
     kv_tokens_total: number
     prefix_hit_rate: number
@@ -29,7 +30,7 @@ export type Status = {
     version: string
     uptime_s: number
   } | null
-  gateway: { active: Active[]; recent: Request[] } | null
+  gateway: { active: Active[]; recent: Request[]; decisions?: { running: number; total: number; ago: number | null }; watched?: { ago: number; command: string; score: number | null; secrets: boolean; flagged: boolean }[] } | null
   settings: Settings
   models: Model[]
   disk: { total: number; free: number } | null

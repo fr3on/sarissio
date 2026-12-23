@@ -8,13 +8,23 @@ use crate::http::status_of;
 
 /// `GET path` from the model server, giving up quickly. `None` unless it says 200.
 pub fn get(upstream: &str, path: &str) -> Option<String> {
+    ask(upstream, "GET", path, "")
+}
+
+/// `POST` a JSON body, the same way.
+pub fn post(upstream: &str, path: &str, body: &str) -> Option<String> {
+    ask(upstream, "POST", path, body)
+}
+
+fn ask(upstream: &str, method: &str, path: &str, body: &str) -> Option<String> {
     let wait = Duration::from_secs(1);
     let address = upstream.to_socket_addrs().ok()?.next()?;
     let mut server = TcpStream::connect_timeout(&address, wait).ok()?;
     server.set_read_timeout(Some(wait)).ok()?;
     write!(
         server,
-        "GET {path} HTTP/1.1\r\nHost: {upstream}\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: {upstream}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
     )
     .ok()?;
     let mut reply = Vec::new();

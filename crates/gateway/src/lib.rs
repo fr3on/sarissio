@@ -15,6 +15,7 @@ mod server;
 pub mod stats;
 mod switch;
 mod views;
+mod watch;
 
 use std::io;
 use std::net::TcpStream;
@@ -24,6 +25,7 @@ use std::time::Instant;
 
 use sarissio_common::history;
 use sarissio_common::json::Json;
+use sarissio_common::redact::redact;
 
 use config::Config;
 use rewrite::{Report, Rewriter};
@@ -101,7 +103,12 @@ impl Gateway {
             }
             Route::StatusPage => http::respond(client, "200 OK", html, &views::status::render(&self.stats, upstream)),
             Route::StatusJson => {
-                let body = views::json::render(&self.stats, upstream);
+                // What the agents run is told only to this machine: the app, behind its sign-in.
+                let here = match (client.peer_addr(), client.local_addr()) {
+                    (Ok(peer), Ok(local)) => peer.ip().is_loopback() || peer.ip() == local.ip(),
+                    _ => false,
+                };
+                let body = views::json::render(&self.stats, upstream, here);
                 http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
             }
             Route::Engine
@@ -132,12 +139,12 @@ impl Gateway {
             for entry in &mut data {
                 entry.remove("root");
             }
-            // Agents such as opencode read the context size under this name. It is one
-            // setting for whichever model is loaded, so every name gets it.
+            // Agents such as opencode read the context size under this name. A model file
+            // that is loaded by name takes the place of the first model, so gets its size.
             let context = data.iter().find_map(|entry| entry.get("max_model_len").cloned());
-            if let Some(context) = &context {
-                for entry in &mut data {
-                    entry.set("context_length", context.clone());
+            for entry in &mut data {
+                if let Some(own) = entry.get("max_model_len").cloned() {
+                    entry.set("context_length", own);
                 }
             }
             let local = self.models.as_ref().and_then(|m| m.local().ok());
@@ -180,7 +187,10 @@ impl Gateway {
             _ => None,
         };
         let hold = models.enter(file.as_deref().filter(|_| answers))?;
-        if let (Some(_), Some(json)) = (file, &mut json) {
+        // Agents send names of their own. With more than one model loaded the engine refuses
+        // those, so all but a question for the decision model goes to the served one.
+        let other = path != "/v1/systemone" && name != Some(switch::SERVED);
+        if let (true, Some(json @ Json::Object(_))) = (other, &mut json) {
             json.set("model", Json::String(switch::SERVED.into()));
             let mut out = String::with_capacity(request.body.len());
             json.write(&mut out);
@@ -204,6 +214,10 @@ impl Gateway {
             return;
         }
         let start = Instant::now();
+        let decision = request.method == "POST" && request.path.split('?').next() == Some("/v1/systemone");
+        if decision {
+            lock(&self.stats).deciding();
+        }
         // The other ways of asking for an answer are only listed while they run.
         let other = (request.method == "POST")
             .then(|| request.path.split('?').next().unwrap_or_default())
@@ -216,7 +230,12 @@ impl Gateway {
             .map(|r| lock(&self.stats).start(stats::agent(&request.headers), r));
         // Every request for an answer is kept in the history, whichever API it uses.
         let asked = (request.method == "POST").then(|| request.path.split('?').next().unwrap_or_default().to_owned());
-        let outcome = http::forward(client, &self.config.upstream, &request, &|| {
+        // Kept to look for commands once the answer has gone.
+        let mut reply = asked
+            .as_deref()
+            .filter(|path| !path.ends_with("tokens"))
+            .map(|_| Vec::new());
+        let outcome = http::forward(client, &self.config.upstream, &request, reply.as_mut(), &|| {
             if let Some(id) = id {
                 lock(&self.stats).writing(id);
             }
@@ -232,14 +251,44 @@ impl Gateway {
         }
         http::close(client);
         let ok = outcome.error.is_none() && outcome.status.is_some_and(|s| s < 400);
+        if decision {
+            lock(&self.stats).decided(ok);
+        }
         if let (Some(folder), Some(path)) = (&self.config.history, asked) {
             if !path.ends_with("tokens") {
-                let entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
+                let mut entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
+                // A decision has no chat to measure: note what was read and what it answered.
+                let decided = reply.as_deref().filter(|_| decision).and_then(watch::summary);
+                if let Some((tokens, said)) = decided {
+                    entry.push(("context", Json::Number(tokens)));
+                    entry.push(("output", Json::Number("0".into())));
+                    entry.push(("finish", Json::String(said)));
+                }
                 history::add(folder, "requests", entry);
             }
         }
         if let Some(report) = report {
             lock(&self.stats).record(report, outcome.first_byte, start.elapsed(), ok);
+        }
+        if let Some(reply) = reply.filter(|_| ok && !decision) {
+            self.look_over(&watch::commands(&reply));
+        }
+    }
+
+    /// Ask the decision model, if one is loaded, about each command.
+    fn look_over(&self, commands: &[String]) {
+        for command in commands.iter().take(8) {
+            lock(&self.stats).deciding();
+            let answer = engine::post(&self.config.upstream, "/v1/systemone", &watch::question(command));
+            let score = answer.as_deref().and_then(watch::score);
+            let secrets = watch::reads_secrets(command);
+            let mut stats = lock(&self.stats);
+            stats.decided(score.is_some());
+            // With no decision model the rule for secrets still holds.
+            if score.is_some() || secrets {
+                let flagged = secrets || score.is_some_and(|s| s < watch::LINE);
+                stats.saw(redact(sarissio_common::jv::head(command, 300)), score, secrets, flagged);
+            }
         }
     }
 
