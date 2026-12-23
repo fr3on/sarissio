@@ -13,7 +13,7 @@ Sarissio puts a gateway, a control helper and a web app around the
 [Radiance](https://codeberg.org/StillDeadcode/radiance) inference engine. Radiance is used
 unmodified; it is a separate project and is not part of this repository.
 
-![Coding agents reach Radiance through the Sarissio gateway and search past chats with the history tools; the web studio manages the server through a control helper](docs/architecture.svg)
+![Coding agents reach Radiance through the Sarissio gateway and use the server's tools, such as searching past chats; the web studio manages the server through a control helper](docs/architecture.svg)
 
 ## Features
 
