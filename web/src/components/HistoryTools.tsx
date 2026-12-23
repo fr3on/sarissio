@@ -15,8 +15,8 @@ export function HistoryTools() {
   }, [])
   if (!session) return null
 
-  const host = session.server ? location.host : `${session.ssh.split("@").pop() || "<server>"}:25600`
-  const config = JSON.stringify({ mcp: { servers: { history: { type: "remote", url: `http://${host}/mcp${web ? "?web=1" : ""}`, oauth: false, codemode: false, headers: { Authorization: `Bearer ${key}` } } } } }, null, 2)
+  const base = session.server ? location.origin : `http://${session.ssh.split("@").pop() || "<server>"}:25600`
+  const config = JSON.stringify({ mcp: { servers: { history: { type: "remote", url: `${base}/mcp${web ? "?web=1" : ""}`, oauth: false, codemode: false, headers: { Authorization: `Bearer ${key}` } } } } }, null, 2)
 
   async function change(todo: "new" | "remove") {
     setError("")
@@ -46,7 +46,7 @@ export function HistoryTools() {
         </>
       )}
       {error && <div role="alert" style={{ color: "var(--err)" }}>{error}</div>}
-      <div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>Anyone with the key can read your chats. It travels over your network without encryption.</div>
+      <div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>Anyone with the key can read your chats. {base.startsWith("https:") ? "" : "It travels over your network without encryption."}</div>
     </div>
   )
 }

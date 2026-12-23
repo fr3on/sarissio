@@ -482,3 +482,20 @@ fn the_model_list_does_not_tell_where_the_files_are() {
     // The engine's entry and the one for each file on disk all tell the context size.
     assert_eq!(reply.matches(r#""context_length":524288"#).count(), 3, "{reply}");
 }
+
+#[test]
+fn another_web_page_cannot_post() {
+    let gateway = start_gateway("127.0.0.1:9".into());
+    for head in [
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nOrigin: http://evil.example",
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nOrigin: null",
+    ] {
+        let reply = ask(gateway, &format!("{head}\r\nContent-Length: 0\r\n\r\n"));
+        assert!(reply.starts_with("HTTP/1.1 403"), "{reply}");
+    }
+    let reply = ask(
+        gateway,
+        "POST /v1/chat/completions HTTP/1.1\r\nContent-Length : 0\r\n\r\n",
+    );
+    assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+}

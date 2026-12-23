@@ -10,7 +10,7 @@
 //!   moving it again would free a tenth of the context.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use sarissio_common::json::Json;
@@ -122,7 +122,7 @@ fn key_of(messages: &[Json]) -> Option<u64> {
 }
 
 fn prune(messages: &mut [Json], cut: usize, report: &mut Report) {
-    let mut seen: Vec<Json> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     // Backwards, so the latest copy of an output is the one kept.
     for message in messages[..cut].iter_mut().rev() {
         for field in ["reasoning_content", "reasoning"] {
@@ -136,11 +136,11 @@ fn prune(messages: &mut [Json], cut: usize, report: &mut Report) {
                 continue;
             }
             // The whole content: equal text can come with different images.
-            if seen.contains(content) {
+            let mut whole = String::new();
+            content.write(&mut whole);
+            if !seen.insert(whole) {
                 message.set("content", Json::String(REPEATED.into()));
                 report.repeats_dropped += 1;
-            } else {
-                seen.push(content.clone());
             }
         }
     }
@@ -205,7 +205,11 @@ impl Rewriter {
         }
 
         if options.pin_effort {
-            if let Some(now) = request.get("reasoning_effort").cloned() {
+            // Kept between requests, so only a short word is remembered.
+            let effort = request
+                .get("reasoning_effort")
+                .filter(|e| e.as_str().is_some_and(|e| e.len() <= 16));
+            if let Some(now) = effort.cloned() {
                 match &conversation.effort {
                     // A re-read is being paid anyway, so take the new choice.
                     Some(first) if *first != now && !moved => {

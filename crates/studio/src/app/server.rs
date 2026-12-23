@@ -9,6 +9,8 @@ use std::time::Duration;
 use super::files::{self, downloads};
 use super::reply::{answer_with, reply};
 use super::{App, NAME};
+use sarissio_common::deadline::Deadline;
+
 use crate::auth::same;
 use crate::history::History;
 use crate::jv::{self, Json};
@@ -19,6 +21,10 @@ pub(crate) const PAGES: [&str; 7] = ["requests", "logs", "search", "pool", "mode
 pub(crate) const MAX_BODY: usize = 1 << 20;
 /// The sync program sends chats in batches.
 pub(crate) const MAX_SYNC: usize = 16 << 20;
+/// The longest wait for one read, and for a whole head or body.
+const IDLE: Duration = Duration::from_secs(30);
+const HEAD_TIME: Duration = Duration::from_secs(30);
+const BODY_TIME: Duration = Duration::from_secs(120);
 /// Connections served at once, in all and from one address.
 pub(crate) const BUSY: (usize, usize) = (96, 24);
 
@@ -28,9 +34,8 @@ pub(crate) const OPEN: [&str; 3] = ["/api/session", "/api/setup", "/api/login"];
 impl App {
     pub(crate) fn answer(&self, stream: &TcpStream) -> std::io::Result<()> {
         let from = stream.peer_addr()?.ip();
-        stream.set_read_timeout(Some(Duration::from_secs(30)))?;
         stream.set_write_timeout(Some(Duration::from_secs(30)))?;
-        let mut reader = BufReader::new(stream.take(64 * 1024));
+        let mut reader = BufReader::new(Deadline::new(stream, IDLE, HEAD_TIME).take(64 * 1024));
         let mut line = String::new();
         reader.read_line(&mut line)?;
         let mut first = line.split_whitespace();
@@ -86,7 +91,11 @@ impl App {
             };
             let mut body = vec![0; length];
             reader.get_mut().set_limit(MAX_BODY as u64);
+            reader.get_mut().get_mut().allow(BODY_TIME);
             reader.read_exact(&mut body)?;
+            if !self.auth.history_key_is(&bearer) {
+                return plain("401 Unauthorized", "that history key is not right");
+            }
             let Some(message) = Json::parse(&String::from_utf8_lossy(&body)) else {
                 return plain("400 Bad Request", "bad message");
             };
@@ -154,7 +163,11 @@ impl App {
                 };
                 let mut body = vec![0; length];
                 reader.get_mut().set_limit(MAX_SYNC as u64);
+                reader.get_mut().get_mut().allow(BODY_TIME);
                 reader.read_exact(&mut body)?;
+                if !self.auth.sync_key_is(&bearer) {
+                    return plain("401 Unauthorized", "that sync key is not right");
+                }
                 let answer = Json::parse(&String::from_utf8_lossy(&body))
                     .ok_or_else(|| "bad message".to_owned())
                     .and_then(|message| sync::receive(&self.history.claude, &message))
@@ -192,7 +205,11 @@ impl App {
                 let mut body = vec![0; length];
                 // What is already buffered, then the rest from the socket.
                 reader.get_mut().set_limit(MAX_BODY as u64);
+                reader.get_mut().get_mut().allow(BODY_TIME);
                 reader.read_exact(&mut body)?;
+                if !OPEN.contains(&target.as_str()) && !self.auth.signed_in(&session) {
+                    return plain("401 Unauthorized", "sign in");
+                }
                 let text = String::from_utf8_lossy(&body);
                 let Some(body) = Json::parse(if text.is_empty() { "{}" } else { &text }) else {
                     return fail("bad request".into());
@@ -243,8 +260,8 @@ pub(crate) fn accept(app: Arc<App>, listener: TcpListener) {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.answer(&stream)));
             // Take what was not read before closing, or the answer can be lost with it.
             let _ = stream.shutdown(std::net::Shutdown::Write);
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-            let _ = std::io::copy(&mut (&stream).take(MAX_BODY as u64), &mut std::io::sink());
+            let rest = Deadline::new(&stream, Duration::from_millis(500), Duration::from_secs(2));
+            let _ = std::io::copy(&mut rest.take(MAX_BODY as u64), &mut std::io::sink());
             if let Some(n) = open.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&from) {
                 *n -= 1;
             }

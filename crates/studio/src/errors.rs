@@ -57,7 +57,8 @@ fn private(word: &str, own: &[String]) -> bool {
 
 /// The one line that is searched for.
 fn clean(error: &str, own: &[String]) -> String {
-    let safe = redact(error);
+    // Only one line is searched for; the start of a long paste is enough.
+    let safe = redact(crate::jv::head(error, 8 * 1024));
     let mut line = String::new();
     for word in telling(&safe)
         .split_whitespace()
