@@ -83,6 +83,12 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
         ..old.clone()
     };
     let engine_changed = rehearse || gateway_only != value;
+    // A model change alone leaves the gateway running: it may be the one asking.
+    let gateway_changed = value.threshold != old.threshold
+        || value.listen != old.listen
+        || value.timeout != old.timeout
+        || value.auth != old.auth
+        || value.context != old.context;
     let files = [&paths.yaml, &paths.env];
     for path in files {
         fs::copy(path, previous(path)).map_err(|e| format!("backup: {e}"))?;
@@ -94,13 +100,22 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
         Ok(())
     };
     // Whatever goes wrong from here, the old files come back and the services read them again.
-    let done = put_in_place(paths, &old, &value, engine_changed, rehearse, &restore);
+    let done = put_in_place(
+        paths,
+        &old,
+        &value,
+        (engine_changed, gateway_changed),
+        rehearse,
+        &restore,
+    );
     if done.is_err() {
         restore()?;
         if engine_changed {
             let _ = restart_engine();
         }
-        let _ = restart_gateway();
+        if gateway_changed {
+            let _ = restart_gateway();
+        }
     }
     done
 }
@@ -109,7 +124,7 @@ fn put_in_place(
     paths: &Paths,
     old: &Settings,
     value: &Settings,
-    engine_changed: bool,
+    (engine_changed, gateway_changed): (bool, bool),
     rehearse: bool,
     restore: &dyn Fn() -> Result<()>,
 ) -> Result<Json> {
@@ -127,7 +142,9 @@ fn put_in_place(
             ]));
         }
     }
-    restart_gateway()?;
+    if gateway_changed {
+        restart_gateway()?;
+    }
     // Where agents connect, or how: make sure the gateway still answers there.
     if value.listen != old.listen || value.auth != old.auth {
         let answers = (0..15).any(|_| {

@@ -40,6 +40,7 @@ fn command(action: &str) -> Option<Command> {
         "control" => services::control,
         "boot" => |_, args| services::boot(args),
         "apply" => apply::apply,
+        "models" => |paths, _| status::model_files(paths),
         "logs" => |_, args| services::logs(args),
         "config" => |paths, _| status::config(paths),
         "key" => |paths, _| keys::key(paths),

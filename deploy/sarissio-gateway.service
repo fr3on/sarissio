@@ -7,7 +7,7 @@ StartLimitIntervalSec=0
 # LISTEN=address:port goes in this file, which stays on the server.
 EnvironmentFile=%h/.config/sarissio/sarissio-gateway.env
 # CONTEXT must match the engine's max-model-len; the studio keeps them together.
-ExecStart=%h/.local/bin/sarissio-gateway --listen ${LISTEN} --upstream 127.0.0.1:25603 --context ${CONTEXT} --threshold ${THRESHOLD} --history %h/.local/share/sarissio/history $GATEWAY_EXTRA
+ExecStart=%h/.local/bin/sarissio-gateway --listen ${LISTEN} --upstream 127.0.0.1:25603 --context ${CONTEXT} --threshold ${THRESHOLD} --history %h/.local/share/sarissio/history --control %h/.local/bin/sarissio-control $GATEWAY_EXTRA
 # The network address may not be there yet at boot.
 Restart=on-failure
 RestartSec=5

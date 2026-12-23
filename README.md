@@ -129,6 +129,15 @@ Tried with Codex 0.36.0. The engine accepts function tools only and refuses a re
 carries another kind, so a newer Codex may need those tools switched off. The gateway does not
 yet trim or pin effort on this API.
 
+## Choose a model from the agent
+
+A request that names a downloaded model, by its file's name without `.rad`
+(`GET /v1/models` lists them), loads it first. That takes some seconds and empties the prompt
+cache. The name `qwen4`, and any name that is not a model here, mean whatever is loaded. A
+switch is refused while another request is running, so two agents that want different models
+take turns. Anyone who can use the gateway can switch the model: set an API key if that
+matters.
+
 ## Search past chats from an agent
 
 Agents can search the chats kept on the server over MCP, with two tools: `search` (one hit

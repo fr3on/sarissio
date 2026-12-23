@@ -8,6 +8,7 @@ use crate::rewrite::Options;
 pub const USAGE: &str = "\
 sarissio-gateway --upstream HOST:PORT [options]
   --listen HOST:PORT   where clients connect (127.0.0.1:25601)
+  --control PATH       sarissio-control, to load the model a request names
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)
   --no-pin-effort      pass reasoning_effort through unchanged
@@ -40,6 +41,8 @@ impl Default for Limits {
 pub struct Config {
     pub listen: String,
     pub upstream: String,
+    /// The control helper, used to load the model a request names. Off without it.
+    pub control: Option<String>,
     pub options: Options,
     pub limits: Limits,
     /// The password clients must send, if any.
@@ -53,6 +56,7 @@ impl Config {
         Self {
             listen: "127.0.0.1:25601".into(),
             upstream: upstream.into(),
+            control: None,
             options: Options {
                 context: 262_144,
                 threshold: 0.6,
@@ -94,6 +98,7 @@ impl Config {
                         .ok_or("--timeout needs a whole number of seconds")?;
                     config.limits.write = Duration::from_secs(seconds);
                 }
+                "--control" => config.control = Some(value()?),
                 "--history" => config.history = Some(value()?.into()),
                 "--key-file" => config.key = Some(read_key(&value()?)?),
                 _ => return Err(format!("unknown argument {arg}")),

@@ -13,6 +13,7 @@ pub mod routes;
 mod sampler;
 mod server;
 pub mod stats;
+mod switch;
 mod views;
 
 use std::io;
@@ -28,12 +29,14 @@ use config::Config;
 use rewrite::{Report, Rewriter};
 use routes::Route;
 use stats::Stats;
+use switch::{Hold, Models};
 
 pub struct Gateway {
     config: Config,
     rewriter: Mutex<Rewriter>,
     stats: Mutex<Stats>,
     active: AtomicUsize,
+    models: Option<Models>,
 }
 
 /// A thread that panicked must not take the others down with it.
@@ -44,6 +47,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Gateway {
     pub fn new(config: Config) -> Arc<Self> {
         Arc::new(Self {
+            models: config.control.clone().map(Models::new),
             config,
             rewriter: Mutex::default(),
             stats: Mutex::default(),
@@ -93,6 +97,9 @@ impl Gateway {
                 let body = views::json::render(&self.stats, upstream);
                 http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
             }
+            Route::Engine if request.method == "GET" && request.path == "/v1/models" && self.models.is_some() => {
+                self.list_models(client);
+            }
             Route::Engine => self.pass_on(client, request),
             Route::WrongMethod => {
                 let hint = "this address is for agents: a browser visit cannot use it (wrong request method)";
@@ -102,7 +109,66 @@ impl Gateway {
         }
     }
 
+    /// The engine's own list, then the models that naming one of loads.
+    fn list_models(&self, client: &TcpStream) {
+        let answer = engine::get(&self.config.upstream, "/v1/models").and_then(|body| Json::parse(&body));
+        let Some(mut list) = answer else {
+            return http::respond_error(client, "502 Bad Gateway", "the model server did not answer");
+        };
+        if let (Some(Ok(local)), Some(Json::Array(data))) = (self.models.as_ref().map(Models::local), list.get("data"))
+        {
+            let mut data = data.clone();
+            for name in local.names() {
+                data.push(Json::Object(vec![
+                    ("id".into(), Json::String(name.into())),
+                    ("object".into(), Json::String("model".into())),
+                    ("owned_by".into(), Json::String("sarissio".into())),
+                ]));
+            }
+            list.set("data", Json::Array(data));
+        }
+        let mut body = String::new();
+        list.write(&mut body);
+        http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
+    }
+
+    /// Load the model the request names, if it names one of ours, and give the engine the
+    /// only name it knows. The result is held while the model is in use.
+    fn choose(&self, request: &mut http::Request) -> Result<Option<Hold<'_>>, String> {
+        let Some(models) = &self.models else { return Ok(None) };
+        let path = request.path.split('?').next().unwrap_or_default();
+        if request.method != "POST" {
+            return Ok(None);
+        }
+        // Counting tokens uses the model too, but is no reason to load one.
+        let answers = matches!(
+            path,
+            "/v1/chat/completions" | "/v1/completions" | "/v1/messages" | "/v1/responses"
+        );
+        let mut json = std::str::from_utf8(&request.body).ok().and_then(Json::parse);
+        let name = json.as_ref().and_then(|j| j.get("model")).and_then(Json::as_str);
+        let file = match name {
+            // A helper that fails must not stop agents that send names of their own.
+            Some(name) if name != switch::SERVED => models.local().ok().and_then(|l| l.file(name).map(str::to_owned)),
+            _ => None,
+        };
+        let hold = models.enter(file.as_deref().filter(|_| answers))?;
+        if let (Some(_), Some(json)) = (file, &mut json) {
+            json.set("model", Json::String(switch::SERVED.into()));
+            let mut out = String::with_capacity(request.body.len());
+            json.write(&mut out);
+            request.body = out.into_bytes();
+        }
+        Ok(Some(hold))
+    }
+
     fn pass_on(&self, client: &TcpStream, mut request: http::Request) {
+        // Not a status that agents retry: a retry would hide why, then swap models under
+        // another agent as soon as it paused.
+        let _model = match self.choose(&mut request) {
+            Ok(hold) => hold,
+            Err(why) => return http::respond_error(client, "400 Bad Request", &why.replace(['"', '\\'], "'")),
+        };
         let chat = request.method == "POST" && request.path.ends_with("/chat/completions");
         let report = if chat { self.rewrite(&mut request.body) } else { None };
         // The answer may take minutes to start, and the same socket is watched

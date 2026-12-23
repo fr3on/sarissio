@@ -341,3 +341,119 @@ fn health_page_says_when_the_engine_is_down() {
         "{page}"
     );
 }
+
+/// A control helper that keeps the loaded model in a file and notes every load.
+fn fake_control(name: &str, answer: &str) -> (String, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = std::env::temp_dir().join(format!("switch-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("loaded"), "one.rad").unwrap();
+    let script = folder.join("control");
+    let text = format!(
+        "#!/bin/sh\ncd '{}'\nif [ \"$1\" = models ]; then cat >/dev/null; printf '{{\"loaded\":\"%s\",\"models\":[\"one.rad\",\"two.rad\"]}}' \"$(cat loaded)\"; exit; fi\ncat >>loads; echo >>loads; sleep 0.4\n{answer}\n",
+        folder.display()
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (script.display().to_string(), folder)
+}
+
+const LOADS: &str = "echo two.rad >loaded; echo '{\"ok\":true}'";
+
+/// A model server that answers each request with the body it was given.
+fn echo() -> String {
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = upstream.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        for stream in upstream.incoming().flatten() {
+            thread::spawn(move || {
+                let (_, body) = take(&stream);
+                let mut stream = &stream;
+                if body.windows(4).any(|w| w == b"slow") {
+                    thread::sleep(Duration::from_millis(900));
+                }
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(&body);
+            });
+        }
+    });
+    address
+}
+
+fn post(address: std::net::SocketAddr, path: &str, body: &str) -> String {
+    let mut client = TcpStream::connect(address).unwrap();
+    write!(
+        client,
+        "POST {path} HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut reply = String::new();
+    client.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+fn switching(control: String) -> std::net::SocketAddr {
+    let mut config = Config::new(echo());
+    config.control = Some(control);
+    start(config)
+}
+
+fn loads(folder: &std::path::Path) -> usize {
+    std::fs::read_to_string(folder.join("loads")).map_or(0, |t| t.lines().filter(|l| !l.is_empty()).count())
+}
+
+#[test]
+fn naming_another_model_loads_it_once_for_all_who_wait() {
+    let (control, folder) = fake_control("once", LOADS);
+    let address = switching(control);
+    // Nothing that should not load does.
+    for body in [r#"{"model":"qwen4"}"#, r#"{"model":"claude-x"}"#, r#"{"model":"one"}"#] {
+        assert!(post(address, "/v1/chat/completions", body).starts_with("HTTP/1.1 200"));
+    }
+    assert!(post(address, "/v1/messages/count_tokens", r#"{"model":"two"}"#).contains(r#""model":"qwen4""#));
+    assert_eq!(loads(&folder), 0);
+
+    let both: Vec<_> = (0..2)
+        .map(|_| thread::spawn(move || post(address, "/v1/responses", r#"{"model":"two"}"#)))
+        .collect();
+    thread::sleep(Duration::from_millis(100));
+    // Whatever is loaded waits for the switch; a different model is refused.
+    let waiting = thread::spawn(move || post(address, "/v1/chat/completions", r#"{"model":"qwen4"}"#));
+    let other = post(address, "/v1/messages", r#"{"model":"one"}"#);
+    assert!(
+        other.starts_with("HTTP/1.1 400") && other.contains("being loaded"),
+        "{other}"
+    );
+    for reply in both {
+        let reply = reply.join().unwrap();
+        assert!(reply.contains(r#"{"model":"qwen4"}"#), "{reply}");
+    }
+    assert!(waiting.join().unwrap().starts_with("HTTP/1.1 200"));
+    assert_eq!(loads(&folder), 1);
+    let sent = std::fs::read_to_string(folder.join("loads")).unwrap();
+    assert_eq!(sent.trim(), r#"{"settings":{"model":"two.rad"}}"#);
+}
+
+#[test]
+fn a_running_answer_is_not_cut_and_a_failed_load_is_told() {
+    let (control, folder) = fake_control("busy", LOADS);
+    let address = switching(control);
+    let running = thread::spawn(move || post(address, "/v1/chat/completions", r#"{"model":"qwen4","x":"slow"}"#));
+    thread::sleep(Duration::from_millis(200));
+    let refused = post(address, "/v1/chat/completions", r#"{"model":"two"}"#);
+    assert!(refused.contains("another request is running"), "{refused}");
+    assert!(running.join().unwrap().contains("slow"));
+    assert_eq!(loads(&folder), 0);
+
+    for (name, answer, said) in [
+        ("restored", r#"echo '{"restored":true,"ok":true}'"#, "did not start"),
+        ("direct", r#"echo '{"busy":1}'"#, "another request"),
+        ("error", r#"echo '{"error":"no such \"file\""}'"#, "no such 'file'"),
+    ] {
+        let (control, _) = fake_control(name, answer);
+        let reply = post(switching(control), "/v1/completions", r#"{"model":"two"}"#);
+        assert!(reply.starts_with("HTTP/1.1 400") && reply.contains(said), "{reply}");
+    }
+}
