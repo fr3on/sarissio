@@ -89,6 +89,14 @@ A repository needs one `.rad` file per model; its card's `pipeline_tag`, `tags`
 (`vision`, `reasoning`) and `base_model` become the tags shown. Downloads run on the server,
 resume where they stopped, and are checked against the checksum Hugging Face publishes.
 
+The same can be done from the server's terminal:
+
+```sh
+sarissio pull                          # the models, and which are on the server
+sarissio pull muse-glimmer-1.5-30b     # download one; Ctrl-C leaves it running
+sarissio show qwen4-35b-a3b            # size, source, and whether it is in use
+```
+
 ## Run the studio on your computer
 
 Build first (see [CONTRIBUTING.md](CONTRIBUTING.md)), then:
