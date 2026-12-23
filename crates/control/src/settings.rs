@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpListener};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, s};
 
-use crate::engine::models;
+use crate::engine::{decides, models};
 use crate::keys::{key_file, key_in_use, make_key};
 use crate::paths::Paths;
 use crate::system::{put, read};
@@ -39,6 +39,8 @@ pub struct Settings {
     pub context: i64,
     pub headroom: i64,
     pub model: String,
+    /// The decision model loaded beside it, by file name; empty for none.
+    pub second: String,
     pub threshold: f64,
     pub listen: String,
     pub timeout: i64,
@@ -53,6 +55,7 @@ impl Settings {
             ("context", n(self.context)),
             ("headroom", n(self.headroom)),
             ("model", s(self.model.clone())),
+            ("second", s(self.second.clone())),
             ("threshold", n(self.threshold)),
             ("listen", s(self.listen.clone())),
             ("timeout", n(self.timeout)),
@@ -85,6 +88,9 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
         context: int("max-model-len")?,
         headroom: int("gpu-headroom-mib")?,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
+        second: second_block(&text)
+            .and_then(|block| yaml_value(&text[block], "model"))
+            .map_or(String::new(), |path| path.rsplit('/').next().unwrap_or(path).to_owned()),
         threshold: threshold.map_or(Ok(0.6), |f| {
             f.parse().map_err(|_| "THRESHOLD is not a number".to_owned())
         })?,
@@ -123,8 +129,15 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     if let Some(model) = new.get("model") {
         value.model = model.as_str().ok_or("no such model file")?.to_owned();
     }
-    if !models(paths).iter().any(|m| m.0 == value.model) {
+    if !models(paths).iter().any(|m| m.0 == value.model) || decides(paths, &value.model) {
         return Err("no such model file".into());
+    }
+    if let Some(second) = new.get("second") {
+        value.second = second.as_str().ok_or("no such decision model")?.to_owned();
+        let here = models(paths).iter().any(|m| m.0 == value.second);
+        if value.second != old.second && !value.second.is_empty() && !(here && decides(paths, &value.second)) {
+            return Err("no such decision model".into());
+        }
     }
     let timeouts = "stalled client timeout: 30 to 900 seconds";
     value.timeout = int("timeout", old.timeout, timeouts)?;
@@ -180,16 +193,87 @@ pub fn replace_value(text: &str, key: &str, new: &str) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// Where the first model's own settings are, when the file lists models by name. The app
+/// sets that one; any listed after it (a decision model) keep their values. A file without
+/// the list is one model's from top to bottom.
+fn first_model(text: &str) -> std::ops::Range<usize> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let (mut at, mut start, mut depth) = (0, None, None);
+    let mut listed = false;
+    for line in text.split_inclusive('\n') {
+        let blank = line.trim().is_empty() || line.trim_start().starts_with('#');
+        if let (Some(from), Some(depth)) = (start, depth) {
+            if !blank && indent(line) <= depth {
+                return from..at;
+            }
+        } else if listed && !blank {
+            (start, depth) = (Some(at), Some(indent(line)));
+        } else if line.trim_end() == "models:" {
+            listed = true;
+        }
+        at += line.len();
+    }
+    start.unwrap_or(0)..text.len()
+}
+
+/// The name the second model is served under, and its lines in the settings file.
+const SECOND: &str = "d1";
+
+fn second_block(text: &str) -> Option<std::ops::Range<usize>> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let (mut at, mut found) = (first_model(text).end, None);
+    for line in text[at..].split_inclusive('\n') {
+        let blank = line.trim().is_empty() || line.trim_start().starts_with('#');
+        match found {
+            Some((from, depth)) if !blank && indent(line) <= depth => return Some(from..at),
+            None if line.trim() == format!("{SECOND}:") && indent(line) > 0 => found = Some((at, indent(line))),
+            None if !blank && indent(line) == 0 => return None,
+            _ => {}
+        }
+        at += line.len();
+    }
+    found.map(|(from, _)| from..text.len())
+}
+
+/// Load `file` beside the first model, or take the second one out when it is empty.
+fn set_second(paths: &Paths, text: &mut String, file: &str) -> Result<()> {
+    if let Some(block) = second_block(text) {
+        text.replace_range(block, "");
+    }
+    if file.is_empty() {
+        return Ok(());
+    }
+    if !text.lines().any(|line| line.trim_end() == "models:") {
+        return Err("the settings file does not list models by name".into());
+    }
+    let end = first_model(text).end;
+    let first = if text[..end].ends_with('\n') { "" } else { "\n" };
+    let path = paths.engine_dir.join(file).display().to_string();
+    let block = format!("{first}  {SECOND}:\n    model: {path}\n    max-model-len: 4096\n    max-num-seqs: 4\n");
+    text.insert_str(end, &block);
+    Ok(())
+}
+
 pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
     let mut text = read(&paths.yaml)?;
     let model = paths.engine_dir.join(&value.model).display().to_string();
+    let block = first_model(&text);
+    let mut own = text[block.clone()].to_owned();
     for (key, new) in [
         ("max-num-seqs", value.seqs.to_string()),
         ("max-model-len", value.context.to_string()),
-        ("gpu-headroom-mib", value.headroom.to_string()),
         ("model", model),
     ] {
-        text = replace_value(&text, key, &new)?;
+        own = replace_value(&own, key, &new)?;
+    }
+    text.replace_range(block, &own);
+    text = replace_value(&text, "gpu-headroom-mib", &value.headroom.to_string())?;
+    let had = second_block(&text)
+        .and_then(|block| yaml_value(&text[block], "model"))
+        .map_or("", |path| path.rsplit('/').next().unwrap_or(path));
+    // Left as it is unless changed, so a file kept somewhere else stays where it is.
+    if had != value.second {
+        set_second(paths, &mut text, &value.second)?;
     }
     // The engine's own default is left unwritten until it is changed.
     if yaml_value(&text, "keepalive").is_some() {

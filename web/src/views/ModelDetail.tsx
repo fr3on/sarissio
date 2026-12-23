@@ -125,7 +125,8 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const [tab, setTab] = useState<Snippet>("openai")
   const [events, setEvents] = useState<string[] | null>(null)
   const m = status.models.find((x) => x.file === file)
-  const loaded = m?.file === status.settings.model
+  const decides = m?.task === "decision"
+  const loaded = m?.file === (decides ? status.settings.second : status.settings.model)
   const [limits, setLimits] = useState<{ context?: number; seqs?: number }>({})
   useEffect(() => setLimits({}), [file])
   const context = limits.context ?? status.settings.context
@@ -170,7 +171,11 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
       },
     })
   const pool = engine?.kv_tokens_total ?? 0
-  const code = snippet(tab, status)
+  // A decision model is asked questions, not chatted with.
+  const code = decides
+    ? `curl http://${status.address}/v1/systemone \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "d1", "state": "A coding agent wants to run: git status", "questions": {"safe": {"type": "noul", "instructions": "Is this safe to run without asking?"}}}'`
+    : snippet(tab, status)
+  const held = engine?.vram?.d1
   const from = m.from || published?.base
   const usage = (
     <div className="min-w-0">
@@ -178,7 +183,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
         <Title>Usage</Title>
         <button className="btn btn-sm h-[28px]" onClick={() => ui.copy(code, "Copied snippet")}>Copy snippet</button>
       </div>
-      <div className="mt-2 overflow-x-auto"><Seg value={tab} onChange={setTab} options={TABS} /></div>
+      {!decides && <div className="mt-2 overflow-x-auto"><Seg value={tab} onChange={setTab} options={TABS} /></div>}
       <pre className="m-0 mt-2 p-3 rounded-[6px] b-all mono text-[11px] leading-[1.6] overflow-x-auto" style={{ background: "var(--bg-canvas)" }}>{code}</pre>
     </div>
   )
@@ -194,7 +199,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11.5px] font-medium"
                 style={loaded ? { color: "var(--ok)", background: "var(--ok-soft)" } : { color: "var(--ink-sec)", background: "var(--bg-hover)" }}>
                 {loaded && <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />}
-                {loaded ? "Loaded, starts with the server" : "On disk"}
+                {loaded ? (decides ? "In the mix, starts with the server" : "Loaded, starts with the server") : "On disk"}
               </span>
             </div>
             <ModelTags model={m} />
@@ -204,12 +209,15 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
             <button className="btn" onClick={() => ui.copy(m.file, "Copied file name")}>Copy file name</button>
             {loaded ? (
               <>
+                {decides && <button className="btn" onClick={() => ui.apply({ second: "" }, `Remove ${m.file} from the mix?`)}>Remove from mix</button>}
                 <button className="btn" onClick={() => ui.restart()}>Restart engine</button>
               </>
             ) : (
               <>
                 <button className="btn btn-danger" onClick={remove}>Remove</button>
-                <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file, ...changes }, `Load ${m.file}?`)}>Load on server</button>
+                {decides
+                  ? <button className="btn btn-primary" onClick={() => ui.apply({ second: m.file }, `Add ${m.file} to the mix?`)}>Add to mix</button>
+                  : <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file, ...changes }, `Load ${m.file}?`)}>Load on server</button>}
               </>
             )}
           </div>
@@ -217,6 +225,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
       </div>
 
       {/* One engine serves one model, so these are the server's limits, set where a model is loaded. */}
+      {!decides && (
       <div className="px-6 md:px-8 py-4 b-b flex items-center gap-x-8 gap-y-3 flex-wrap text-[12px]">
         <div className="flex items-center gap-3" title="Largest window one agent can use.">
           <span style={{ color: "var(--ink-mut)" }}>Context size</span>
@@ -233,6 +242,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
             : <span style={{ color: "var(--ink-mut)" }}>Applied when you load this model.</span>
         )}
       </div>
+      )}
 
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
         {/* Wide: what the model's card says. A file with no published card has its usage here instead. */}
@@ -247,13 +257,15 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
             <Title>Overview</Title>
             <p className="text-[12.5px] mt-2 mb-0 leading-relaxed" style={{ color: "var(--ink-sec)" }}>
               Converted to the engine's own format from {from || "a checkpoint"}.
-              {vision(m) ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
+              {decides ? " Answers yes or no, choice and score questions; it does not chat." : vision(m) ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
             </p>
-            <Facts rows={[["Context window", k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", SERVED]]} />
+            <Facts rows={[["Context window", decides ? "4k" : k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", decides ? "d1" : SERVED]]} />
           </div>
           <div>
             <Title>Memory &amp; GPU</Title>
-            {!loaded || !gpu ? (
+            {decides && loaded ? (
+              <Facts rows={[["Graphics memory", held ? `${(held / 2 ** 30).toFixed(1)} GB` : "no reading"], ["Questions at once", "4"]]} />
+            ) : !loaded || !gpu ? (
               <p className="text-[12.5px] mt-3 mb-0" style={{ color: "var(--ink-mut)" }}>Measured after the model is loaded.</p>
             ) : (
               <>

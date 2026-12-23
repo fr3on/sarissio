@@ -114,6 +114,9 @@ impl Head<'_> {
     }
 }
 
+/// The most of an answer kept to be looked over.
+const KEPT: usize = 4 << 20;
+
 /// How a forwarded request went.
 #[derive(Default)]
 pub struct Outcome {
@@ -142,9 +145,15 @@ fn connect(upstream: &str) -> io::Result<TcpStream> {
 
 /// Send the request to `upstream` and copy the whole response to `client`.
 /// The client stays open, so the caller can still answer if nothing came back.
-pub fn forward(client: &TcpStream, upstream: &str, request: &Request, on_first: &dyn Fn()) -> Outcome {
+pub fn forward(
+    client: &TcpStream,
+    upstream: &str,
+    request: &Request,
+    keep: Option<&mut Vec<u8>>,
+    on_first: &dyn Fn(),
+) -> Outcome {
     let mut outcome = Outcome::default();
-    if let Err(e) = relay(client, upstream, request, &mut outcome, on_first) {
+    if let Err(e) = relay(client, upstream, request, &mut outcome, keep, on_first) {
         outcome.error = Some(e);
     }
     outcome
@@ -155,6 +164,7 @@ fn relay(
     upstream: &str,
     request: &Request,
     outcome: &mut Outcome,
+    mut keep: Option<&mut Vec<u8>>,
     on_first: &dyn Fn(),
 ) -> io::Result<()> {
     let start = Instant::now();
@@ -196,6 +206,9 @@ fn relay(
             Ok(0) => break Ok(()),
             Ok(n) => {
                 let data = &buffer[..n];
+                if let Some(keep) = keep.as_deref_mut().filter(|k| k.len() < KEPT) {
+                    keep.extend_from_slice(data);
+                }
                 if !in_body {
                     // Headers can arrive long before the answer itself.
                     seen.extend_from_slice(data);

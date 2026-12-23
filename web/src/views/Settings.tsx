@@ -26,7 +26,7 @@ const APIS = [
   ["Ollama native API", "/api/chat", "Not served", false],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key" }
+const NAMES: Record<keyof Values, string> = { model: "model", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 

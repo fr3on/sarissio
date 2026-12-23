@@ -22,6 +22,23 @@ const friendly = (file: string) =>
     .map((word) => (/^[a-z]?\d+[a-z]$/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
     .join(" ")
 
+/** One of the two loaded models: what it does, what it holds, and what it is doing now. */
+function Half({ name, job, state, detail, busy }: { name: string; job: string; state: string; detail: string; busy: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-7 py-4 min-w-0 flex-1 basis-[280px] b-r" style={{ background: busy ? "var(--bg-hover)" : undefined }}>
+      <span className="w-9 h-9 rounded-[8px] b-all inline-flex items-center justify-center" style={{ color: busy ? "var(--accent)" : "var(--ink)" }}><SlotFace awake /></span>
+      <div className="min-w-0">
+        <div className="text-[14px] font-semibold truncate">{name}</div>
+        <div className="text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{job}</div>
+      </div>
+      <div className="ml-auto text-right mono text-[11px]" style={{ color: "var(--ink-mut)" }}>
+        <div className="text-[12px] font-semibold" style={{ color: busy ? "var(--accent)" : "var(--ok)" }}>{state}</div>
+        {detail}
+      </div>
+    </div>
+  )
+}
+
 export function Overview({ status, samples, ui }: { status: Status; samples: Sample[]; ui: Ui }) {
   const { gpu, engine, gateway, settings } = status
   const active = gateway?.active ?? []
@@ -30,6 +47,11 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
   const running = active.reduce((sum, r) => sum + r.context, 0)
   const scale = running > used && running ? used / running : 1
   const url = `http://${status.address}/v1`
+  const mixed = status.models.find((m) => m.file === settings.second)
+  const held = (name: string) => (engine?.vram?.[name] ? ` · ${(engine.vram[name] / 2 ** 30).toFixed(1)} GB` : "")
+  const decisions = gateway?.decisions
+  const since = decisions?.ago
+  const decided = !decisions?.total ? "nothing asked yet" : `${decisions.total} decided${since == null ? "" : ` · ${since < 60 ? `${since}s` : `${Math.round(since / 60)} min`} ago`}`
   const [range, choose] = useState(() => Number(localStorage.getItem("charts") ?? 1440))
   const setRange = (minutes: number) => (localStorage.setItem("charts", String(minutes)), choose(minutes))
   const past = usePast(range === 5 ? null : range)
@@ -41,11 +63,17 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
     <div className="grid grid-cols-1 xl:grid-cols-12 min-h-full">
       <div className="xl:col-span-8 flex flex-col b-b xl:border-b-0 xl:border-r min-w-0">
         <section className="px-7 pt-6 b-b">
+          {engine && mixed && (
+            <div className="flex flex-wrap -mx-7 -mt-6 mb-5 b-b">
+              <Half name={friendly(settings.model)} job={`Writes${held("qwen4")}`} busy={!!active.length} state={active.length ? "Working" : "Ready"} detail={`${active.length} of ${settings.seqs} slots busy`} />
+              <Half name={mixed.base.split("/").pop() || friendly(mixed.file)} job={`Decides${held("d1")}`} busy={!!decisions?.running} state={decisions?.running ? "Deciding" : "Ready"} detail={decided} />
+            </div>
+          )}
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <Label>Context memory in use</Label>
-                {engine && <span className="text-[11px] font-medium px-2 py-[2px] rounded-full b-all" style={{ color: "var(--ink-sec)" }} title={settings.model}>{friendly(settings.model)}</span>}
+                {engine && !mixed && <span className="text-[11px] font-medium px-2 py-[2px] rounded-full b-all" style={{ color: "var(--ink-sec)" }} title={settings.model}>{friendly(settings.model)}</span>}
               </div>
               <div className="mono text-[28px] font-semibold tracking-[-0.03em] leading-tight mt-1">
                 {engine ? k(used) : "—"} <span className="text-[15px] font-normal" style={{ color: "var(--ink-mut)" }} title={engine ? `Room for ${(total / settings.context).toFixed(1)} chats of ${k(settings.context)}. A heavier model leaves less.` : undefined}>of {engine ? k(total) : "—"} tokens</span>
@@ -96,7 +124,7 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
         <section className="b-b">
           <div className="px-7 py-3 flex items-center justify-between b-b" style={{ background: "var(--bg-subtle)" }}>
             <span className="text-[12px] font-semibold">Live requests</span>
-            <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{active.length} of {settings.seqs} slots busy</span>
+            <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{!ui.blocked && !active.length && `Waiting for requests${finished?.requests?.[0] ? ` · last one ${ago(finished.requests[0].t)}` : ""} · `}{active.length} of {settings.seqs} slots busy</span>
           </div>
           {ui.blocked ?? (
             <div className="px-7 py-6">
@@ -125,11 +153,6 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
                   )
                 })}
               </div>
-              {!active.length && (
-                <p className="text-[12.5px] mt-3 mb-0 text-center" style={{ color: "var(--ink-mut)" }}>
-                  Waiting for requests{finished?.requests?.[0] && ` · last one ${ago(finished.requests[0].t)}`}
-                </p>
-              )}
             </div>
           )}
         </section>
@@ -163,10 +186,12 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
           <Seg value={range} onChange={setRange} options={[[5, "Live"], ...RANGES]} />
           <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{range === 5 ? "last 5 minutes" : past ? (past.error ?? `${past.total} requests${past.failed ? ` · ${past.failed} failed` : ""}`) : "Loading…"}</span>
         </div>
-        <Spark label="GPU busy" samples={charts} span={span} pick={(s) => s.busy} max={100} color="var(--ok)" note="R9700" format={(v) => `${Math.round(v)}%`} />
-        <Spark label="Writing speed" samples={charts} span={span} pick={(s) => s.speed} color="var(--accent)" note="decode" format={(v) => `${v.toFixed(1)} tok/s`} />
-        <Spark label="Reading speed" samples={charts} span={span} pick={(s) => s.read} color="var(--warn)" note="prefill" format={(v) => `${Math.round(v).toLocaleString()} tok/s`} />
-        <Spark label="Context memory" samples={charts} span={span} pick={(s) => (s.context === null ? null : (s.context * total) / 100)} max={total} color="var(--accent)" note="pool" format={(v) => k(Math.round(v))} />
+        <div className="grid grid-cols-2 gap-2 py-3.5">
+          <Spark tile label="GPU busy" samples={charts} span={span} pick={(s) => s.busy} max={100} color="var(--ok)" note="R9700" format={(v) => `${Math.round(v)}%`} />
+          <Spark tile label="Writing" samples={charts} span={span} pick={(s) => s.speed} color="var(--accent)" note="decode" format={(v) => `${v.toFixed(1)} tok/s`} />
+          <Spark tile label="Reading" samples={charts} span={span} pick={(s) => s.read} color="var(--warn)" note="prefill" format={(v) => `${Math.round(v).toLocaleString()} tok/s`} />
+          <Spark tile label="Context" samples={charts} span={span} pick={(s) => (s.context === null ? null : (s.context * total) / 100)} max={total} color="var(--accent)" note="pool" format={(v) => k(Math.round(v))} />
+        </div>
         <Extras status={status} past={finished && !finished.error ? finished : null} />
       </aside>
     </div>

@@ -8,7 +8,7 @@ use crate::engine;
 use crate::stats::Stats;
 
 /// The same facts for programs.
-pub fn render(stats: &Mutex<Stats>, upstream: &str) -> String {
+pub fn render(stats: &Mutex<Stats>, upstream: &str, here: bool) -> String {
     fn number(n: impl ToString) -> Json {
         Json::Number(n.to_string())
     }
@@ -50,12 +50,36 @@ pub fn render(stats: &Mutex<Stats>, upstream: &str) -> String {
             ])
         })
         .collect();
+    let decisions = object(vec![
+        ("running", number(stats.deciding)),
+        ("total", number(stats.decisions)),
+        (
+            "ago",
+            stats.decided.map_or(Json::Null, |at| number(at.elapsed().as_secs())),
+        ),
+    ]);
+    let watched = stats
+        .watched
+        .iter()
+        .filter(|_| here)
+        .map(|w| {
+            object(vec![
+                ("ago", number(w.at.elapsed().as_secs())),
+                ("command", Json::String(w.command.clone())),
+                ("score", w.score.map_or(Json::Null, number)),
+                ("secrets", Json::Bool(w.secrets)),
+                ("flagged", Json::Bool(w.flagged)),
+            ])
+        })
+        .collect();
     let mut out = String::new();
     object(vec![
         ("active", Json::Array(active)),
         ("server", Json::Array(server)),
         ("chats", number(stats.chats)),
         ("recent", Json::Array(recent)),
+        ("decisions", decisions),
+        ("watched", Json::Array(watched)),
     ])
     .write(&mut out);
     out

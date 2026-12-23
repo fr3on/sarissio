@@ -1,9 +1,7 @@
 import type { ReactNode } from "react"
 import { Label } from "@/components/bits"
-import { k } from "@/lib/format"
 import { when, type Past } from "@/lib/past"
 import type { Status } from "@/lib/studio"
-import { gigabytes, vision } from "@/views/Models"
 
 function Block({ title, link, href, children }: { title: string; link: string; href: string; children: ReactNode }) {
   return (
@@ -17,10 +15,30 @@ function Block({ title, link, href, children }: { title: string; link: string; h
   )
 }
 
-/** The model, how quickly it answered, and what happened lately. */
+type Item = { t: number; text: string; title: string; tone: string; flagged: boolean; score?: string }
+
+const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
+
+/** A recorded event in plain words. */
+function told(what: string) {
+  const second = what.match(/^settings \{"second":"([^"]*)"\}$/)
+  if (second) return second[1] ? `${second[1]} added to the mix` : "Decision model removed from the mix"
+  return what.replace(/\bproxy\b/, "gateway")
+}
+
+/** What happened lately, and how quickly the model answered. */
 export function Extras({ status, past }: { status: Status; past: Past | null }) {
-  const { engine, settings } = status
-  const model = status.models.find((m) => m.file === settings.model)
+  const { engine, gateway } = status
+  const watched = gateway?.watched ?? []
+  // Commands the model asked to run and what happened to the server, newest first.
+  const now = Date.now() / 1000
+  const all: Item[] = [
+    ...watched.map((w) => ({ t: now - w.ago, text: w.command, title: `${w.command}${w.secrets ? " (reads secrets)" : ""}`, tone: w.flagged ? "var(--warn)" : "var(--ok)", flagged: w.flagged, score: w.score == null ? "—" : w.score.toFixed(2) })),
+    ...(past?.events ?? []).map((e) => ({ t: e.t, text: told(e.what), title: [e.what, e.outcome].filter(Boolean).join(" · "), tone: "var(--line-strong, var(--ink-mut))", flagged: false })),
+  ].sort((a, b) => b.t - a.t)
+  // Flagged commands stay in view however many harmless ones came after them.
+  const kept = new Set([...all.filter((i) => i.flagged).slice(0, 5), ...all.filter((i) => !i.flagged)].slice(0, 10))
+  const feed = all.filter((i) => kept.has(i))
   const recent = past?.requests ?? []
   const firsts = recent.flatMap((r) => (r.first === null ? [] : [r.first])).sort((a, b) => a - b)
   const failed = recent.filter((r) => !r.ok).length
@@ -34,15 +52,17 @@ export function Extras({ status, past }: { status: Status; past: Past | null }) 
 
   return (
     <>
-      <Block title="Active model" link="Details" href={`/models/${settings.model}`}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="mono text-[13px] font-semibold truncate">{settings.model}</span>
-          <span className="mono text-[10.5px]" style={{ color: engine ? "var(--ok)" : "var(--ink-mut)" }}>● {engine ? "loaded" : "not loaded"}</span>
-        </div>
-        <div className="flex justify-between gap-2 mono text-[11px] mt-1" style={{ color: "var(--ink-mut)" }}>
-          <span>{[k(settings.context), `${settings.seqs} slots`, model && vision(model) && "vision"].filter(Boolean).join(" · ")}</span>
-          <span>{model && gigabytes(model.bytes)}</span>
-        </div>
+      <Block title="Activity" link="Logs" href="/logs">
+        {feed.map((item, i) => (
+          <div key={i} className="flex items-center gap-2 py-[3px] mono text-[11px] min-w-0" title={`${when(item.t)} · ${item.title}`}>
+            <span className="w-[34px] shrink-0" style={{ color: "var(--ink-mut)" }}>{clock(item.t)}</span>
+            <span className="dot shrink-0" style={{ width: 6, height: 6, background: item.tone }} />
+            <span className={`truncate min-w-0 flex-1 ${item.flagged ? "font-semibold" : ""}`} style={{ color: item.flagged ? "var(--warn)" : item.score === undefined ? "var(--ink-sec)" : undefined }}>{item.text}</span>
+            {item.score !== undefined && <span className="shrink-0" style={{ color: "var(--ink-mut)" }}>{item.score}</span>}
+          </div>
+        ))}
+        {!feed.length && <div className="text-[12px]" style={{ color: "var(--ink-mut)" }}>Nothing recorded yet.</div>}
+        {!!watched.length && <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>{watched.filter((w) => w.flagged).length} flagged of the last {watched.length} commands · nothing is blocked</div>}
       </Block>
 
       <Block title="Cache & latency" link="History" href="/requests/finished">
@@ -50,18 +70,6 @@ export function Extras({ status, past }: { status: Status; past: Past | null }) 
         {line("Median / max TTFT", firsts.length ? <>{firsts[Math.floor(firsts.length / 2)].toFixed(2)}s <span style={{ color: "var(--ink-mut)" }}>/ {firsts.at(-1)!.toFixed(2)}s</span></> : "—")}
         {line("Avg total time", average === null ? "—" : `${average.toFixed(1)}s`)}
         {line(`Last ${recent.length} requests`, <><span style={{ color: "var(--ok)" }}>{recent.length - failed} ok</span> · <span style={{ color: failed ? "var(--err)" : "var(--ink-mut)" }}>{failed} failed</span></>)}
-      </Block>
-
-      <Block title="Recent events" link="Open logs" href="/logs">
-        <div className="divide-y divide-[var(--line)]">
-          {[...(past?.events ?? [])].sort((a, b) => b.t - a.t).slice(0, 4).map((e, i) => (
-            <div key={i} className="py-2 mono text-[11px]">
-              <div style={{ color: "var(--ink-mut)" }}>{when(e.t)}{e.outcome && <span style={{ color: "var(--ink-sec)" }}> · {e.outcome}</span>}</div>
-              <div className="mt-0.5 break-words">{e.what.replace(/\bproxy\b/, "gateway")}</div>
-            </div>
-          ))}
-        </div>
-        {!past?.events.length && <div className="text-[12px]" style={{ color: "var(--ink-mut)" }}>Nothing recorded yet.</div>}
       </Block>
     </>
   )

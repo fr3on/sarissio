@@ -24,7 +24,11 @@ pub fn sample(folder: &Path, upstream: &str) {
             }
         }
         since = started.saturating_sub(900);
-        let stats = engine::get(upstream, "/stats").and_then(|body| Json::parse(&body));
+        // With several models in one engine, /stats has to name one: the one that writes.
+        let stats = ["/stats", "/stats?model=qwen4"].into_iter().find_map(|path| {
+            let answer = Json::parse(&engine::get(upstream, path)?)?;
+            answer.get("kv_tokens_total").is_some().then_some(answer)
+        });
         let value = |key: &str| stats.as_ref().and_then(|s| s.get(key)).cloned().unwrap_or(Json::Null);
         let working = matches!(value("running"), Json::Number(n) if n != "0");
         if working || since_last >= 60 {

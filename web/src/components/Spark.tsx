@@ -1,8 +1,8 @@
 import { useState } from "react"
 import type { Sample } from "@/lib/studio"
 
-export function Spark(props: { label: string; samples: Sample[]; pick: (s: Sample) => number | null; format: (v: number) => string; color: string; note: string; span: number; max?: number }) {
-  const { label, pick: value, format, color, note, span, max } = props
+export function Spark(props: { label: string; samples: Sample[]; pick: (s: Sample) => number | null; format: (v: number) => string; color: string; note: string; span: number; max?: number; tile?: boolean }) {
+  const { label, pick: value, format, color, note, span, max, tile } = props
   const now = props.samples.at(-1)?.at ?? 0
   // A moment with no value for this chart (say, the card before sampling began) is skipped.
   const samples = props.samples.filter((s) => value(s) !== null)
@@ -25,15 +25,15 @@ export function Spark(props: { label: string; samples: Sample[]; pick: (s: Sampl
   const clock = (ms: number) => new Date(ms).toLocaleString([], { ...(first > 86_400_000 ? { month: "short", day: "numeric" } : {}), hour: "2-digit", minute: "2-digit", hour12: false })
 
   return (
-    <div className="py-4">
-      <div className="flex items-baseline justify-between mb-2">
-        <span className="text-[12px] font-medium" style={{ color: "var(--ink-sec)" }}>{label}</span>
-        <span className="mono text-[12px] font-semibold" style={{ color }}>{shown ? format(pick(shown)) : "—"}</span>
+    <div className={tile ? "b-all rounded-lg px-2.5 py-2 min-w-0" : "py-4"} style={tile ? { background: "var(--bg)" } : undefined} title={tile ? [note, range].filter(Boolean).join(" · ") : undefined}>
+      <div className={tile ? "mb-1.5" : "flex items-baseline justify-between mb-2"}>
+        <span className={tile ? "block text-[11px] truncate" : "text-[12px] font-medium"} style={{ color: "var(--ink-sec)" }}>{tile && at !== null && shown ? clock(shown.at) : label}</span>
+        <span className={tile ? "block mono text-[14px] font-semibold truncate" : "mono text-[12px] font-semibold"} style={{ color: tile ? undefined : color }}>{shown ? format(pick(shown)) : "—"}</span>
       </div>
       <svg
         viewBox="0 0 360 62"
         preserveAspectRatio="none"
-        className="w-full h-[58px] block cursor-crosshair"
+        className={`w-full ${tile ? "h-[24px]" : "h-[58px]"} block cursor-crosshair`}
         role="img"
         aria-label={label}
         onPointerMove={(e) => {
@@ -56,11 +56,11 @@ export function Spark(props: { label: string; samples: Sample[]; pick: (s: Sampl
         ))}
         {at !== null && shown && <line x1={x(shown)} x2={x(shown)} y1="0" y2="62" stroke="var(--ink)" strokeDasharray="2 2" opacity="0.55" />}
       </svg>
-      <div className="flex justify-between mono text-[10px] mt-1" style={{ color: "var(--ink-mut)" }}>
+      {!tile && <div className="flex justify-between mono text-[10px] mt-1" style={{ color: "var(--ink-mut)" }}>
         <span>{now ? clock(now - first) : ""}</span>
         <span>{at !== null && shown ? clock(shown.at) : [note, range].filter(Boolean).join(" · ")}</span>
         <span>now</span>
-      </div>
+      </div>}
     </div>
   )
 }

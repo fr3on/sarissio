@@ -106,7 +106,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
             <>
               {head("Choose your model", "It is loaded into GPU memory when the server starts.")}
               <div className="divide-y b-t b-b">
-                {status.models.map((m) => (
+                {status.models.filter((m) => m.task !== "decision").map((m) => (
                   <label key={m.file} className="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
                     <span className="flex items-center gap-3">
                       <input type="radio" name="onboard-model" checked={value.model === m.file} onChange={() => setDraft({ ...draft, model: m.file })} />
