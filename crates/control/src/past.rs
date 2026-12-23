@@ -5,6 +5,7 @@ use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj};
 use sarissio_common::sqlite::Value;
 
+use crate::engine::engine_stats;
 use crate::paths::Paths;
 use crate::Result;
 
@@ -34,6 +35,10 @@ pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
         .map_or(0, |r| r.int(0) as u64);
     let start = if first == 0 { history::now() } else { first };
     let step = Value::Int((history::now().saturating_sub(start) / STEPS).max(10) as i64);
+    let fits = match engine_stats(paths).as_ref().and_then(|s| s.get("kv_tokens_total")) {
+        Some(Json::Number(n)) => n.parse().unwrap_or(i64::MAX),
+        _ => i64::MAX,
+    };
     // The card and the context come from the samples; the speeds from the requests
     // themselves, so they also cover the time before sampling began. No value, no point.
     let samples = history::rows(
@@ -41,12 +46,13 @@ pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
         "SELECT json_object('at', min(at), 'busy', round(avg(busy), 1), 'speed', round(avg(speed), 1),
            'read', round(avg(\"read\"), 1), 'context', round(max(context), 1))
          FROM (
-           SELECT at, busy, NULL AS speed, NULL AS \"read\", 100.0 * used / pool AS context FROM samples WHERE at >= ?1
+           SELECT at, busy, NULL AS speed, NULL AS \"read\", 100.0 * used / min(pool, ?3) AS context FROM samples WHERE at >= ?1
            UNION ALL
            SELECT at, NULL, iif(output >= 16, speed, NULL), iif(first > 0 AND context - cached >= 256, (context - cached) / first, NULL), NULL
            FROM requests WHERE at >= ?1
          ) GROUP BY at / ?2 ORDER BY at / ?2",
-        &[from, step],
+        // Rows kept before this was known hold the whole range a paged cache gives.
+        &[from, step, Value::Int(fits)],
     )?;
     let from = || Value::Int(since as i64);
     let requests = history::rows(

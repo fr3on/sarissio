@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Empty, Label, Seg, Table, num, td } from "@/components/bits"
+import { BaseLogo } from "@/components/BaseLogo"
 import { Extras } from "@/components/Extras"
 import { SlotFace } from "@/components/SlotFace"
 import { RANGES, reused, usePast, when } from "@/lib/past"
@@ -23,10 +24,10 @@ const friendly = (file: string) =>
     .join(" ")
 
 /** One of the two loaded models: what it does, what it holds, and what it is doing now. */
-function Half({ name, job, state, detail, busy }: { name: string; job: string; state: string; detail: string; busy: boolean }) {
+function Half({ base, name, job, state, detail, busy }: { base: string; name: string; job: string; state: string; detail: string; busy: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-3 px-7 py-4 min-w-0 flex-1 basis-[280px] b-r" style={{ background: busy ? "var(--bg-hover)" : undefined }}>
-      <span className="w-9 h-9 rounded-[8px] b-all inline-flex items-center justify-center" style={{ color: busy ? "var(--accent)" : "var(--ink)" }}><SlotFace awake /></span>
+      <BaseLogo base={base} name={name} size="size-9" />
       <div className="min-w-0">
         <div className="text-[14px] font-semibold truncate">{name}</div>
         <div className="text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{job}</div>
@@ -65,8 +66,8 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
         <section className="px-7 pt-6 b-b">
           {engine && mixed && (
             <div className="flex flex-wrap -mx-7 -mt-6 mb-5 b-b">
-              <Half name={friendly(settings.model)} job={`Writes${held("qwen4")}`} busy={!!active.length} state={active.length ? "Working" : "Ready"} detail={`${active.length} of ${settings.seqs} slots busy`} />
-              <Half name={mixed.base.split("/").pop() || friendly(mixed.file)} job={`Decides${held("d1")}`} busy={!!decisions?.running} state={decisions?.running ? "Deciding" : "Ready"} detail={decided} />
+              <Half base={status.models.find((m) => m.file === settings.model)?.base ?? ""} name={friendly(settings.model)} job={`Writes${held("qwen4")}`} busy={!!active.length} state={active.length ? "Working" : "Ready"} detail={`${active.length} of ${settings.seqs} slots busy`} />
+              <Half base={mixed.base} name={mixed.base.split("/").pop() || friendly(mixed.file)} job={`Decides${held("d1")}`} busy={!!decisions?.running} state={decisions?.running ? "Deciding" : "Ready"} detail={decided} />
             </div>
           )}
           <div className="flex items-end justify-between gap-4 flex-wrap">
