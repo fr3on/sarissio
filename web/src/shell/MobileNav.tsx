@@ -1,7 +1,7 @@
 import { LayoutGrid, Play, RotateCw, Square } from "lucide-react"
 import { useEffect, useState } from "react"
 import { to } from "@/lib/router"
-import { PAGES, type Page } from "@/shell/pages"
+import { MENU, PAGES, type Page } from "@/shell/pages"
 import type { State } from "@/shell/state"
 
 /** The pages that have their own place in the bar; the rest are named there while open. */
@@ -33,7 +33,7 @@ export function MobileNav({ page, now, canStart, start, confirm }: Props) {
           <div id="mob-sheet" className="mob-sheet">
             <div className="mob-grab" />
             <div className="mob-grid">
-              {PAGES.map(([id, label, Icon]) => (
+              {MENU.map(([id, label, Icon]) => (
                 <a key={id} href={to(id)} aria-current={page === id ? "page" : undefined} className="mob-tile" onClick={() => setOpen(false)}><Icon size={18} />{label}</a>
               ))}
               {canStart && <button className="mob-tile" onClick={act(start)}><Play size={18} />Start</button>}

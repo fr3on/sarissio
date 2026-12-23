@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { KINDS, type Chat, type Kind } from "@/lib/chats"
 
 export function Seg<T extends string | number>(props: { value: T; options: [T, ReactNode][]; onChange: (v: T) => void }) {
@@ -51,8 +51,9 @@ export function Label({ children }: { children: ReactNode }) {
 /** A chat as two strands: what was said or read above the line, what was done below. */
 export function Strand({ chat, height = 26, width = 4, most = 60, onPick }: { chat: Chat; height?: number; width?: number; most?: number; onPick?: (id: string) => void }) {
   const half = Math.floor((height - 2) / 2)
-  const step = Math.ceil(chat.dna.length / most) || 1 // long chats are sampled; errors always stay
-  const marks = chat.dna.filter((m, i) => i % step === 0 || m[0] === "e").slice(-Math.ceil((most * 4) / 3))
+  // Long chats are sampled evenly, so the strip covers the whole chat and errors keep their true share.
+  const step = Math.ceil(chat.dna.length / most) || 1
+  const marks = chat.dna.filter((_, i) => i % step === 0)
   return (
     <div className="dna-wrap" style={{ height, gap: width / 2 }} aria-label="Session strand">
       <div className="dna-spine" />
@@ -68,6 +69,46 @@ export function Strand({ chat, height = 26, width = 4, most = 60, onPick }: { ch
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** The whole chat from start to end, in up to 90 slices: what happened, where the prompts and errors are. */
+export function Activity({ chat, current, onPick }: { chat: Chat; current: string; onPick: (id: string) => void }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const size = Math.ceil(chat.dna.length / 90) || 1
+  const slices = Array.from({ length: Math.ceil(chat.dna.length / size) }, (_, i) => {
+    const marks = chat.dna.slice(i * size, (i + 1) * size)
+    const sum = (kinds: Kind[]) => marks.reduce((n, m) => n + (kinds.includes(m[0]) ? m[1] : 0), 0)
+    const of = (kind: Kind) => marks.filter((m) => m[0] === kind)
+    return { marks, parts: [sum(["t"]), sum(["a", "c"]), sum(["u"])], prompts: of("u"), errors: of("e"), tools: of("t") }
+  })
+  const top = Math.max(0.001, ...slices.map((s) => s.parts.reduce((a, b) => a + b, 0)))
+  // Error marks are shaded against the worst slice, so the bad stretches stand out.
+  const worst = Math.max(1, ...slices.map((s) => s.errors.length))
+  // A click goes to what matters most in the slice: an error, then a prompt, then its start.
+  const go = (s: (typeof slices)[number]) => onPick((s.errors[0] ?? s.prompts[0] ?? s.marks[0])[2])
+  const at = hover === null ? null : slices[hover]
+  return (
+    <div onMouseLeave={() => setHover(null)}>
+      <div className="act">
+        {slices.map((s, i) => (
+          <button key={s.marks[0][2]} type="button" aria-label={`Part ${i + 1} of ${slices.length}`} className={s.marks.some((m) => m[2] === current) ? "on" : ""} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onClick={() => go(s)}>
+            <span className="act-dot">{s.prompts.length > 0 && <b />}</span>
+            <span className="act-bar">
+              {s.parts.map((n, j) => <i key={j} style={{ height: `${(100 * n) / top}%`, background: ["var(--dna-tool)", "var(--dna-asst)", "var(--dna-user)"][j] }} />)}
+            </span>
+            <span className="act-err" style={s.errors.length ? { background: "var(--dna-err)", opacity: 0.35 + 0.65 * (s.errors.length / worst) ** 2 } : undefined} />
+          </button>
+        ))}
+      </div>
+      <div className="flex justify-between mono text-[10.5px] mt-1.5" style={{ color: "var(--ink-mut)" }}>
+        <span>start</span>
+        <span>
+          {at ? `${at.marks.length} records · ${at.tools.length} tool · ${at.prompts.length} prompt · ${at.errors.length} error` : "click a slice to jump"}
+        </span>
+        <span>end</span>
+      </div>
     </div>
   )
 }
