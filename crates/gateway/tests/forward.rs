@@ -465,7 +465,7 @@ fn the_model_list_does_not_tell_where_the_files_are() {
     thread::spawn(move || {
         let (mut stream, _) = upstream.accept().unwrap();
         take(&stream);
-        let body = r#"{"object":"list","data":[{"id":"qwen4","root":"/home/someone/one.rad"}]}"#;
+        let body = r#"{"object":"list","data":[{"id":"qwen4","root":"/home/someone/one.rad","max_model_len":524288}]}"#;
         write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -479,4 +479,6 @@ fn the_model_list_does_not_tell_where_the_files_are() {
     let reply = ask(start(config), "GET /v1/models?x=1 HTTP/1.1");
     assert!(reply.contains(r#""id":"qwen4""#), "{reply}");
     assert!(!reply.contains("root") && !reply.contains("someone"), "{reply}");
+    // The engine's entry and the one for each file on disk all tell the context size.
+    assert_eq!(reply.matches(r#""context_length":524288"#).count(), 3, "{reply}");
 }

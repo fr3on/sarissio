@@ -125,13 +125,25 @@ impl Gateway {
             for entry in &mut data {
                 entry.remove("root");
             }
+            // Agents such as opencode read the context size under this name. It is one
+            // setting for whichever model is loaded, so every name gets it.
+            let context = data.iter().find_map(|entry| entry.get("max_model_len").cloned());
+            if let Some(context) = &context {
+                for entry in &mut data {
+                    entry.set("context_length", context.clone());
+                }
+            }
             let local = self.models.as_ref().and_then(|m| m.local().ok());
             for name in local.iter().flat_map(|l| l.names()) {
-                data.push(Json::Object(vec![
+                let mut entry = Json::Object(vec![
                     ("id".into(), Json::String(name.into())),
                     ("object".into(), Json::String("model".into())),
                     ("owned_by".into(), Json::String("sarissio".into())),
-                ]));
+                ]);
+                if let Some(context) = &context {
+                    entry.set("context_length", context.clone());
+                }
+                data.push(entry);
             }
             list.set("data", Json::Array(data));
         }
