@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Activity, Composition, Empty, Label, Seg, Strand } from "@/components/bits"
+import { ProjectPicker } from "@/components/ProjectPicker"
 import { Conversation, Jumps } from "@/components/Transcript"
 import { call, folderName, type Hit, type Transcript } from "@/lib/api"
 import { nameOf, projectOf, type Chat } from "@/lib/chats"
@@ -13,6 +14,8 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
   const [view, setView] = useState<{ id: string; data: Transcript & { error?: string } } | null>(null)
   const mark = useRef<HTMLDivElement>(null)
 
+  // Most recently used first, as the chats are listed.
+  const projects = [...chats.reduce((m, c) => m.set(projectOf(c), (m.get(projectOf(c)) ?? 0) + 1), new Map<string, number>())]
   const rows = chats.filter((c) => (status === "all" || (status === "fail") === c.errors > 0) && (project === "all" || projectOf(c) === project))
   const id = open || rows[0]?.id || ""
   const chat = chats.find((c) => c.id === id || c.dna.some((m) => m[2] === id))
@@ -38,13 +41,8 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
       <aside className="b-r flex flex-col min-h-0" style={{ background: "var(--bg-subtle)" }}>
         <div className="p-3.5 b-b flex flex-col gap-2.5">
           <input type="text" dir="auto" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search sessions, projects, text..." aria-label="Search chats" className="w-full" />
-          <div className="flex items-center gap-2">
-            <Seg value={status} onChange={setStatus} options={[["all", "All"], ["fail", "Fail"], ["clean", "Clean"]]} />
-            <select value={project} onChange={(e) => setProject(e.target.value)} className="h-[28px] mono text-[10.5px] py-0 min-w-0 flex-1" aria-label="Project">
-              <option value="all">All projects</option>
-              {[...new Set(chats.map(projectOf))].sort().map((p) => <option key={p}>{p}</option>)}
-            </select>
-          </div>
+          <Seg value={status} onChange={setStatus} options={[["all", "All"], ["fail", "Fail"], ["clean", "Clean"]]} />
+          <ProjectPicker all projects={projects} value={project} pick={setProject} />
         </div>
         <div className="flex-1 overflow-auto divide-y divide-[var(--line)]">
           {hits

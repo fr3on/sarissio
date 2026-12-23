@@ -653,6 +653,7 @@
     }
 
     .pool-pick { position: relative; width: 240px; }
+    .search-split .pool-pick { width: 100%; }
     .pool-pick input { width: 100%; }
     .pool-pick-list { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: 320px; overflow: auto; padding: 4px; background: var(--bg-canvas); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14); }
     .pool-pick-list > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 9px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
@@ -718,6 +719,37 @@
       .gmap .btn { min-height: 32px; }
       .gmap input { order: 1; width: 100% !important; }
       .gmap-key { display: none !important; }
+    }
+
+    /* Settings: the config cards */
+    .cfg-card { background: var(--bg-canvas); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+    .cfg-label { font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-mut); margin-bottom: 7px; }
+    .cfg-state { flex: none; font-size: 11px; border-radius: 99px; padding: 1px 9px; color: var(--ok); background: var(--ok-soft); }
+    .cfg-state.warn { color: var(--warn); background: var(--warn-soft); }
+    .cfg-edited, .cfg-rows .edited { color: var(--warn) !important; font-weight: 600; }
+    .cfg-bar { display: flex; gap: 2px; height: 12px; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
+    .cfg-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 12px; }
+    .cfg-rows > div:first-child { border-top: 0; }
+    .cfg-rows span:first-child { flex: none; color: var(--ink-mut); }
+    .cfg-rows span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--ink); }
+
+    /* Sync: choosing projects to import */
+    .imp { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg-canvas); }
+    .imp-list { max-height: 440px; overflow: auto; }
+    .imp-group { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center; padding: 7px 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-sec); }
+    .imp-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) 190px 96px; gap: 12px; align-items: center; padding: 9px 16px; border-bottom: 1px solid var(--line); }
+    .imp-row:hover { background: var(--bg-subtle); }
+    label.imp-row { cursor: pointer; }
+    .imp-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; font-size: 12.5px; }
+    .imp-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .imp-meta { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--ink-mut); }
+    .imp-track { display: block; height: 5px; border-radius: 3px; overflow: hidden; background: var(--bg-hover); }
+    .imp-track i { display: block; height: 100%; background: var(--ok); }
+    .imp-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 11px 16px; border-top: 1px solid var(--line); background: var(--bg-subtle); }
+    @media (max-width: 700px) {
+      .imp-row { grid-template-columns: 18px minmax(0, 1fr) auto; row-gap: 4px; }
+      .imp-row > :nth-child(3) { grid-column: 2 / -1; grid-row: 2; }
+      .imp-row > :nth-child(4) { grid-column: 3; grid-row: 1; }
     }
 
     /* Subtle keyboard hint chip */

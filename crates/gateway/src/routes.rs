@@ -36,6 +36,15 @@ impl Route {
         path == "/health"
     }
 
+    /// The method a known path is asked with.
+    pub fn method(path: &str) -> &'static str {
+        let path = path.split('?').next().unwrap_or_default();
+        PASSED_ON
+            .iter()
+            .find(|(_, known)| *known == path)
+            .map_or("POST", |(method, _)| method)
+    }
+
     pub fn of(method: &str, path: &str, headers: &[String]) -> Route {
         match (method, path) {
             ("GET", "/health") if wants_page(headers) => return Route::HealthPage,
