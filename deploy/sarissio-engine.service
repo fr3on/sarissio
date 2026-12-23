@@ -5,8 +5,9 @@ StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=%h/.local/share/sarissio/engine
-# A stopped server holds the port for up to a minute and Radiance cannot bind until then.
-ExecStartPre=/bin/bash -c 'for _ in $$(seq 100); do [ -z "$$(ss -Htan sport = :25603)" ] && exit 0; sleep 1; done'
+# Wait only for another server still listening. Connections left over from a stopped one do
+# not matter: Radiance can bind over them, and waiting for them cost a minute per restart.
+ExecStartPre=/bin/bash -c 'for _ in $$(seq 100); do [ -z "$$(ss -Htln sport = :25603)" ] && exit 0; sleep 1; done'
 ExecStart=%h/.local/share/sarissio/engine/radiance/build/bin/radiance --config %h/.config/sarissio/sarissio-engine.yaml
 TimeoutStartSec=180
 Restart=on-failure

@@ -11,7 +11,7 @@ export function Jobs({ jobs, engine, loaded, retry }: { jobs: Job[]; engine?: st
   // A success leaves by itself; a problem stays until it is closed.
   const shown = jobs.filter((j) => !closed.has(j.id) && !(j.state === "done" && j.seconds > 20))
   if (!shown.length) return null
-  const step = engine === "activating" || engine === "deactivating" ? "Restarting the engine. The old one can take a minute to let go." : engine === "active" && !loaded ? "Loading the model into GPU memory." : "Applying and checking that the model answers."
+  const step = engine === "activating" || engine === "deactivating" ? "Restarting the engine." : engine === "active" && !loaded ? "Loading the model into GPU memory." : "Applying and checking that the model answers."
   return (
     <div className="fixed right-4 top-[68px] z-[60] w-[min(360px,calc(100vw-2rem))] flex flex-col gap-2" aria-live="polite">
       {shown.map((j) => {
