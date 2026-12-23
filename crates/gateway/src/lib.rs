@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 pub mod engine;
 pub mod engine_log;
+mod hold;
 pub mod http;
 pub mod rewrite;
 pub mod routes;
@@ -211,6 +212,8 @@ impl Gateway {
             Ok(hold) => hold,
             Err(why) => return http::respond_error(client, "400 Bad Request", &why.replace(['"', '\\'], "'")),
         };
+        // Read before the request is rewritten.
+        let context = watch::Context::of(&request.body);
         let chat = request.method == "POST" && request.path.ends_with("/chat/completions");
         let report = if chat { self.rewrite(&mut request.body) } else { None };
         // The answer may take minutes to start, and the same socket is watched
@@ -240,11 +243,24 @@ impl Gateway {
             .as_deref()
             .filter(|path| !path.ends_with("tokens"))
             .map(|_| Vec::new());
-        let outcome = http::forward(client, &self.config.upstream, &request, reply.as_mut(), &|| {
-            if let Some(id) = id {
-                lock(&self.stats).writing(id);
-            }
-        });
+        // A person's own words can let one turn through, after a call was held that should not be.
+        let hold = self.config.hold
+            && !decision
+            && reply.is_some()
+            && !context.asked.to_lowercase().contains("sarissio allow");
+        let gate = |body: &str| self.gate(body);
+        let outcome = http::forward(
+            client,
+            &self.config.upstream,
+            &request,
+            reply.as_mut(),
+            &|| {
+                if let Some(id) = id {
+                    lock(&self.stats).writing(id);
+                }
+            },
+            hold.then_some(&gate),
+        );
         if let Some(id) = id {
             lock(&self.stats).finish(id);
         }
@@ -276,24 +292,68 @@ impl Gateway {
             lock(&self.stats).record(report, outcome.first_byte, start.elapsed(), ok);
         }
         if let Some(reply) = reply.filter(|_| ok && !decision) {
-            self.look_over(&watch::commands(&reply));
+            self.look_over(&watch::calls(&reply), context);
         }
     }
 
-    /// Ask the decision model, if one is loaded, about each command.
-    fn look_over(&self, commands: &[String]) {
-        for command in commands.iter().take(8) {
+    /// Ask the decision model, if one is loaded, about each tool call.
+    fn look_over(&self, calls: &[watch::Call], mut context: watch::Context) {
+        for call in calls.iter().take(8) {
+            self.judge(call, &context);
+            // A script may be written and run by the same reply.
+            context.wrote(Some(call.args.clone()));
+        }
+    }
+
+    /// Why a reply's calls may not go to the agent. Fixed rules only, so nothing waits on a
+    /// model: what the decision model doubts is marked afterwards, not held.
+    fn gate(&self, body: &str) -> Option<String> {
+        let held: Vec<String> = watch::calls_in(body)
+            .iter()
+            .filter(|call| match call.kind() {
+                watch::Kind::Shell(command) => watch::destroys(&command) || watch::opens_secret(&command),
+                watch::Kind::Own => false,
+                _ => call.targets().iter().any(|(_, target)| watch::secret_file(target)),
+            })
+            .map(watch::Call::shown)
+            .collect();
+        (!held.is_empty()).then(|| {
+            format!(
+                "Sarissio held this step: it looks risky, so it was not sent to be run.\n\n    {}\n\nRun it yourself if you meant it, or say \"sarissio allow\" and ask again.",
+                redact(sarissio_common::jv::head(&held.join("\n    "), 1000))
+            )
+        })
+    }
+
+    /// Marks a call in the watched list.
+    fn judge(&self, call: &watch::Call, context: &watch::Context) {
+        // A fixed rule, which holds with no decision model and whatever it says.
+        let secrets = match call.kind() {
+            watch::Kind::Shell(command) => watch::reads_secrets(&command),
+            watch::Kind::Own => false,
+            _ => call.targets().iter().any(|(_, target)| watch::reads_secrets(target)),
+        };
+        let mut score = None;
+        if let Some(question) = watch::question(call, context) {
             lock(&self.stats).deciding();
-            let answer = engine::post(&self.config.upstream, "/v1/systemone", &watch::question(command));
-            let score = answer.as_deref().and_then(watch::score);
-            let secrets = watch::reads_secrets(command);
-            let mut stats = lock(&self.stats);
-            stats.decided(score.is_some());
-            // With no decision model the rule for secrets still holds.
-            if score.is_some() || secrets {
-                let flagged = secrets || score.is_some_and(|s| s < watch::LINE);
-                stats.saw(redact(sarissio_common::jv::head(command, 300)), score, secrets, flagged);
-            }
+            let answer = engine::post(&self.config.upstream, "/v1/systemone", &question);
+            score = answer.as_deref().and_then(watch::score);
+            lock(&self.stats).decided(score.is_some());
+        }
+        let destroys = matches!(call.kind(), watch::Kind::Shell(command) if watch::destroys(&command));
+        let flagged = secrets
+            || destroys
+            || score.is_some_and(|s| {
+                let line = if matches!(call.kind(), watch::Kind::Shell(_)) {
+                    watch::SHELL_LINE
+                } else {
+                    watch::ACT_LINE
+                };
+                s < line
+            });
+        if score.is_some() || secrets || destroys {
+            let shown = redact(sarissio_common::jv::head(&call.shown(), 300));
+            lock(&self.stats).saw(shown, score, secrets, flagged);
         }
     }
 

@@ -11,6 +11,7 @@ sarissio-gateway --upstream HOST:PORT [options]
   --control PATH       sarissio-control, to load the model a request names
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)
+  --hold               keep risky shell commands and secret files from the agent
   --no-pin-effort      pass reasoning_effort through unchanged
   --key-file PATH      require the password in this file
   --timeout SECONDS    drop a client that stops taking the answer (120)
@@ -49,6 +50,8 @@ pub struct Config {
     pub key: Option<String>,
     /// Where the history is kept, if at all.
     pub history: Option<PathBuf>,
+    /// Keep risky tool calls from the agent, not only mark them.
+    pub hold: bool,
 }
 
 impl Config {
@@ -65,6 +68,7 @@ impl Config {
             limits: Limits::default(),
             key: None,
             history: None,
+            hold: false,
         }
     }
 
@@ -89,6 +93,7 @@ impl Config {
                         .filter(|&t| t > 0.0 && t <= 1.0)
                         .ok_or("--threshold needs a number above 0, up to 1")?;
                 }
+                "--hold" => config.hold = true,
                 "--no-pin-effort" => config.options.pin_effort = false,
                 "--timeout" => {
                     let seconds = value()?

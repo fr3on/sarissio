@@ -1,6 +1,7 @@
 //! Just enough HTTP/1.1: read one request, send it upstream, and relay the
 //! response bytes as they arrive so streaming keeps working.
 
+use crate::hold::{Gate, Holder};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::thread;
@@ -151,9 +152,10 @@ pub fn forward(
     request: &Request,
     keep: Option<&mut Vec<u8>>,
     on_first: &dyn Fn(),
+    gate: Option<Gate>,
 ) -> Outcome {
     let mut outcome = Outcome::default();
-    if let Err(e) = relay(client, upstream, request, &mut outcome, keep, on_first) {
+    if let Err(e) = relay(client, upstream, request, &mut outcome, keep, on_first, gate) {
         outcome.error = Some(e);
     }
     outcome
@@ -166,7 +168,9 @@ fn relay(
     outcome: &mut Outcome,
     mut keep: Option<&mut Vec<u8>>,
     on_first: &dyn Fn(),
+    gate: Option<Gate>,
 ) -> io::Result<()> {
+    let mut holder = gate.map(Holder::new);
     let start = Instant::now();
     let mut server = connect(upstream)?;
     let mut head = format!(
@@ -225,6 +229,17 @@ fn relay(
                 } else {
                     outcome.first_byte.get_or_insert_with(|| start.elapsed());
                 }
+                let ready;
+                let data = match &mut holder {
+                    Some(holder) => {
+                        ready = holder.feed(data);
+                        if holder.too_large() {
+                            break Err(invalid("answer too large to check"));
+                        }
+                        &ready[..]
+                    }
+                    None => data,
+                };
                 if let Err(e) = client.write_all(data) {
                     break Err(e);
                 }
@@ -236,6 +251,11 @@ fn relay(
             Err(e) => break Err(e),
         }
     };
+    // A reply cut short is not judged, so what was kept back of it is not sent.
+    let relayed = relayed.and_then(|()| match holder {
+        Some(holder) => client.write_all(&holder.finish()),
+        None => Ok(()),
+    });
     // Stops the watcher without closing our side to the client.
     let _ = client.shutdown(Shutdown::Read);
     let _ = watcher.join();
