@@ -55,6 +55,10 @@ pub fn parse(text: &str, asked: &mut HashMap<String, (i64, i64)>) -> Vec<Done> {
         let number = |name| field(&words, name).and_then(|v| v.parse::<i64>().ok());
         if second != "done" {
             if let (Some(messages), Some(tools)) = (number("msgs"), number("tools")) {
+                // Some requests never report an end; do not keep them for ever.
+                if asked.len() >= 4096 {
+                    asked.clear();
+                }
                 asked.insert(id.to_owned(), (messages, tools));
             }
             continue;
