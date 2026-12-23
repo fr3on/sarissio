@@ -90,15 +90,13 @@ fn ask(paths: &Paths, url: &str) -> Result<Json> {
         .output()
         .map_err(|e| format!("curl: {e}"))?;
     let answer = done.status.success().then(|| String::from_utf8_lossy(&done.stdout));
-    answer
-        .and_then(|text| Json::parse(&text))
-        .ok_or_else(|| {
-            if curl_args(paths).is_empty() {
-                "Hugging Face did not answer.".to_owned()
-            } else {
-                "Hugging Face did not answer, or refused the saved token (Settings, Network).".to_owned()
-            }
-        })
+    answer.and_then(|text| Json::parse(&text)).ok_or_else(|| {
+        if curl_args(paths).is_empty() {
+            "Hugging Face did not answer.".to_owned()
+        } else {
+            "Hugging Face did not answer, or refused the saved token (Settings, Network).".to_owned()
+        }
+    })
 }
 
 fn items(value: &Json) -> &[Json] {
@@ -295,7 +293,10 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
             return Err("There is not enough free space on the disk.".into());
         }
     }
-    let about = models(paths)?.into_iter().find(|m| m.0 == repo).map_or(Json::Null, |m| m.1);
+    let about = models(paths)?
+        .into_iter()
+        .find(|m| m.0 == repo)
+        .map_or(Json::Null, |m| m.1);
     let mut card = String::new();
     about.write(&mut card);
     put(&target.with_extension("json"), &card)?;

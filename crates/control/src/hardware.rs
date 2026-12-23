@@ -16,7 +16,10 @@ fn line(path: impl AsRef<Path>) -> String {
 
 /// The value of the first line that starts with `key`, after its `separator`.
 fn field(text: &str, key: &str, separator: char) -> String {
-    let found = text.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_once(separator));
+    let found = text
+        .lines()
+        .find(|l| l.starts_with(key))
+        .and_then(|l| l.split_once(separator));
     found.map_or_else(String::new, |f| f.1.trim().trim_matches('"').to_owned())
 }
 
@@ -44,9 +47,18 @@ fn date(written: &str) -> String {
 /// which may be the board's slot and not the card.
 fn link(device: &Path) -> String {
     let real = fs::canonicalize(device).unwrap_or_default();
-    let number = |path: &Path| line(path).split(' ').next().and_then(|n| n.parse::<f64>().ok()).filter(|n| *n > 0.0);
+    let number = |path: &Path| {
+        line(path)
+            .split(' ')
+            .next()
+            .and_then(|n| n.parse::<f64>().ok())
+            .filter(|n| *n > 0.0)
+    };
     let hops = real.ancestors().filter_map(|hop| {
-        Some((number(&hop.join("max_link_speed"))?, number(&hop.join("max_link_width"))?))
+        Some((
+            number(&hop.join("max_link_speed"))?,
+            number(&hop.join("max_link_width"))?,
+        ))
     });
     let slowest = hops.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)));
     slowest.map_or_else(String::new, |(speed, width)| format!("PCIe {speed} GT/s x{width}"))
@@ -57,8 +69,14 @@ pub fn hardware() -> Result<Json> {
     let card = gpu::card();
     let (name, link) = card.as_ref().map_or_else(Default::default, |(_, device)| {
         let real = fs::canonicalize(device).unwrap_or_default();
-        let slot = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        (card_name(&run("lspci", &["-s", &slot]).unwrap_or_default()), link(device))
+        let slot = real
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        (
+            card_name(&run("lspci", &["-s", &slot]).unwrap_or_default()),
+            link(device),
+        )
     });
     let hipcc = run("hipcc", &["--version"]).or_else(|_| run("/opt/rocm/bin/hipcc", &["--version"]));
     let cpu = field(&line("/proc/cpuinfo"), "model name", ':');
@@ -69,15 +87,30 @@ pub fn hardware() -> Result<Json> {
     let bios = [dmi("bios_version"), date(&dmi("bios_date"))];
     Ok(obj([
         // Lenovo keeps the readable model name in product_version, others in product_name.
-        ("machine", s(Some(dmi("product_version")).filter(|v| v.contains(' ')).unwrap_or_else(|| dmi("product_name")))),
+        (
+            "machine",
+            s(Some(dmi("product_version"))
+                .filter(|v| v.contains(' '))
+                .unwrap_or_else(|| dmi("product_name"))),
+        ),
         ("card", s(name)),
         ("link", s(link)),
         ("processor", s(cpu.trim_start_matches("AMD ").to_owned())),
-        ("memory", s(memory.map_or_else(String::new, |kb| format!("{} GiB", (kb + (1 << 19)) >> 20)))),
+        (
+            "memory",
+            s(memory.map_or_else(String::new, |kb| format!("{} GiB", (kb + (1 << 19)) >> 20))),
+        ),
         ("system", s(system.split(" (").next().unwrap_or("").to_owned())),
         ("kernel", s(kernel.split('-').next().unwrap_or("").to_owned())),
         ("rocm", s(rocm(&hipcc.unwrap_or_default()))),
-        ("bios", s(bios.into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(", "))),
+        (
+            "bios",
+            s(bios
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ")),
+        ),
     ]))
 }
 

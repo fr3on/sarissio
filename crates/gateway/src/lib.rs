@@ -97,7 +97,11 @@ impl Gateway {
                 let body = views::json::render(&self.stats, upstream);
                 http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
             }
-            Route::Engine if request.method == "GET" && request.path.split('?').next() == Some("/v1/models") && self.models.is_some() => {
+            Route::Engine
+                if request.method == "GET"
+                    && request.path.split('?').next() == Some("/v1/models")
+                    && self.models.is_some() =>
+            {
                 self.list_models(client);
             }
             Route::Engine => self.pass_on(client, request),

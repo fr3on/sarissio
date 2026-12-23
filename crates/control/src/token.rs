@@ -39,7 +39,11 @@ fn well_formed(token: &str) -> bool {
 /// A new file only this user can read.
 fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
     let _ = fs::remove_file(path);
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
     file.write_all(content.as_bytes())
 }
 
@@ -90,7 +94,14 @@ mod tests {
     #[test]
     fn only_token_shaped_text_is_kept() {
         assert!(well_formed("hf_abcDEF0123456789"));
-        for bad in ["", "hf_", "hf_short", "abcDEF0123456789", "hf_abcDEF0123456789\nX: y", "hf_abc def 0123456789"] {
+        for bad in [
+            "",
+            "hf_",
+            "hf_short",
+            "abcDEF0123456789",
+            "hf_abcDEF0123456789\nX: y",
+            "hf_abc def 0123456789",
+        ] {
             assert!(!well_formed(bad), "{bad}");
         }
     }

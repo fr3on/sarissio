@@ -466,7 +466,12 @@ fn the_model_list_does_not_tell_where_the_files_are() {
         let (mut stream, _) = upstream.accept().unwrap();
         take(&stream);
         let body = r#"{"object":"list","data":[{"id":"qwen4","root":"/home/someone/one.rad"}]}"#;
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
     });
     let (control, _) = fake_control("list", LOADS);
     let mut config = Config::new(address);
