@@ -11,11 +11,16 @@ pub enum Json {
     Object(Vec<(String, Json)>),
 }
 
+const MAX_VALUES: u32 = 2_000_000;
 const MAX_DEPTH: u32 = 128;
 
 impl Json {
     pub fn parse(text: &str) -> Option<Json> {
-        let mut p = Parser { s: text, i: 0 };
+        let mut p = Parser {
+            s: text,
+            i: 0,
+            left: MAX_VALUES,
+        };
         let value = p.value(0)?;
         p.space();
         (p.i == p.s.len()).then_some(value)
@@ -108,6 +113,8 @@ fn write_string(s: &str, out: &mut String) {
 struct Parser<'a> {
     s: &'a str,
     i: usize,
+    /// How many more values may be made: each costs far more memory than its bytes.
+    left: u32,
 }
 
 impl Parser<'_> {
@@ -129,6 +136,7 @@ impl Parser<'_> {
     }
 
     fn value(&mut self, depth: u32) -> Option<Json> {
+        self.left = self.left.checked_sub(1)?;
         if depth > MAX_DEPTH {
             return None;
         }
