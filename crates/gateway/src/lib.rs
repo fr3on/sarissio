@@ -67,7 +67,8 @@ impl Gateway {
         };
         // The password is checked before the body is read.
         if let Some(key) = &self.config.key {
-            if !Route::open(&head.path) && !auth::allowed(&head.headers, key) {
+            let reading = matches!(head.method.as_str(), "GET" | "HEAD") && Route::open(&head.path);
+            if !reading && !auth::allowed(&head.headers, key) {
                 http::respond(
                     client,
                     "401 Unauthorized",
