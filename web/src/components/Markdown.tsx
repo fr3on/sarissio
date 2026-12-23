@@ -21,7 +21,7 @@ function inline(text: string): ReactNode {
   // Code first: what is inside backticks is not read further.
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^[\]]*\]\([^)\s]+\))/).map((part, i) => {
     if (part.startsWith("`") && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>
-    if (part.startsWith("**") && part.length > 4) return <strong key={i}>{inline(part.slice(2, -2))}</strong>
+    if (/^\*\*[^*]+\*\*$/.test(part)) return <strong key={i}>{inline(part.slice(2, -2))}</strong>
     const link = /^\[([^\]]*)\]\(([^)\s]+)\)$/.exec(part)
     if (!link) return <Fragment key={i}>{part}</Fragment>
     if (!/^https?:\/\//.test(link[2])) return <Fragment key={i}>{inline(link[1])}</Fragment>
