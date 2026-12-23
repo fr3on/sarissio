@@ -5,7 +5,7 @@ import type { Session } from "@/lib/api"
 const item = "block w-full px-3 py-1.5 text-left text-[12px] row-hover border-0 bg-transparent cursor-pointer"
 
 /** Who is signed in, with the way to settings, setup and out. */
-export function AccountMenu({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+export function AccountMenu({ session, onSignOut, dark, toggleTheme }: { session: Session; onSignOut: () => void; dark: boolean; toggleTheme: () => void }) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     if (!open) return
@@ -32,6 +32,7 @@ export function AccountMenu({ session, onSignOut }: { session: Session; onSignOu
           </div>
           <a role="menuitem" className={item} href="/settings">Settings</a>
           <a role="menuitem" className={item} href="/setup">Setup wizard</a>
+          <button role="menuitem" className={`${item} phone-only`} onClick={toggleTheme}>{dark ? "Light theme" : "Dark theme"}</button>
           <div className="my-1 b-t" />
           <button role="menuitem" className={`${item} font-medium !flex items-center justify-between`} style={{ color: "var(--err)" }} onClick={onSignOut}>
             Log out<LogOut size={13} />

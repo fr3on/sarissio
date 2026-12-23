@@ -346,69 +346,120 @@
       .nav-btn { width: auto !important; padding: 6px 10px !important; }
     }
 
-    /* Mobile bottom tab bar (shown <= 768px) */
-    #mobile-nav {
-      display: none;
-    }
+    /* Phones (<= 768px): a floating bar at the bottom, and a sheet with every page. */
+    #mobile-nav { display: none; }
+    .phone-only { display: none !important; }
     @media (max-width: 768px) {
       .app-body {
         grid-template-columns: minmax(0, 1fr) !important;
         grid-template-rows: minmax(0, 1fr) !important;
       }
       #left-rail { display: none !important; }
-      #mobile-nav {
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
+      .desk-only { display: none !important; }
+      .phone-only { display: inline-flex !important; }
+      .mob-state {
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      #mobile-nav { display: block; }
+      .mob-bar {
         position: fixed;
-        left: 0; right: 0; bottom: 0;
-        z-index: 35;
-        background: var(--bg-canvas);
-        border-top: 1px solid var(--line);
-        padding: 4px 2px max(6px, env(safe-area-inset-bottom));
+        left: 14px;
+        right: 14px;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        z-index: 37;
+        display: flex;
+        padding: 6px;
+        border-radius: 999px;
+        background: var(--ink);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
       }
       .mob-tab {
-        position: relative;
+        flex: 1;
+        min-width: 0;
+        height: 42px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--bg-canvas);
+        opacity: 0.6;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .mob-tab[aria-current="page"] {
+        flex: 2.2;
+        background: var(--bg-canvas);
+        color: var(--ink);
+        opacity: 1;
+      }
+      .mob-dim {
+        position: fixed;
+        inset: 0;
+        z-index: 36;
+        background: rgba(0, 0, 0, 0.4);
+      }
+      .mob-sheet {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 36;
+        max-height: 80dvh;
+        overflow-y: auto;
+        padding: 10px 14px calc(max(12px, env(safe-area-inset-bottom)) + 66px);
+        border-radius: 22px 22px 0 0;
+        background: var(--bg-canvas);
+      }
+      .mob-grab {
+        width: 36px;
+        height: 4px;
+        margin: 0 auto 10px;
+        border-radius: 9px;
+        background: var(--line-strong);
+      }
+      .mob-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .mob-tile {
+        height: 74px;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 2px;
-        padding: 5px 2px;
-        border: 0;
+        gap: 7px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
         background: transparent;
-        color: var(--ink-mut);
-        font-size: 9.5px;
-        font-weight: 500;
-        cursor: pointer;
-        border-radius: 6px;
-        min-width: 0;
-      }
-      .mob-tab.active {
         color: var(--ink);
-        font-weight: 600;
+        font-size: 11.5px;
+        cursor: pointer;
       }
-      .mob-tab .mob-badge {
-        position: absolute;
-        top: 2px;
-        right: 6px;
-        min-width: 13px;
-        height: 13px;
-        line-height: 13px;
-        border-radius: 999px;
-        font-family: var(--font-mono);
-        font-size: 8.5px;
-        text-align: center;
-        padding: 0 3px;
-        background: var(--accent);
-        color: #fff;
+      .mob-tile:disabled { opacity: 0.45; }
+      .mob-tile[aria-current="page"] {
+        background: var(--ink);
+        border-color: var(--ink);
+        color: var(--bg-canvas);
       }
       #canvas {
-        padding-bottom: 72px;
+        padding-bottom: 84px;
       }
       #toast-stack {
         right: 12px;
         left: 12px;
-        bottom: 72px;
+        bottom: 84px;
         align-items: center;
       }
       .toast {
@@ -430,10 +481,6 @@
         padding-left: 14px !important;
         padding-right: 14px !important;
         gap: 8px !important;
-      }
-      header #btn-restart, header #btn-stop {
-        width: 32px;
-        padding: 0 !important;
       }
       .px-7, .px-8 {
         padding-left: 16px !important;

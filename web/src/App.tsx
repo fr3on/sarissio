@@ -8,6 +8,7 @@ import { useStatus, type Settings as Values, type Status } from "@/lib/studio"
 import { call, copyText, type Session } from "@/lib/api"
 import { Drawer, type Inspected } from "@/shell/Drawer"
 import { Header } from "@/shell/Header"
+import { MobileNav } from "@/shell/MobileNav"
 import { PAGES, type Page } from "@/shell/pages"
 import { Palette, type Command } from "@/shell/Palette"
 import { Rail } from "@/shell/Rail"
@@ -152,11 +153,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         </main>
       </div>
 
-      <nav id="mobile-nav" aria-label="Mobile navigation">
-        {PAGES.map(([id, label, Icon]) => (
-          <a key={id} href={to(id)} className={`mob-tab ${page === id ? "active" : ""}`}><Icon size={15} /><span className="truncate max-w-full">{label}</span></a>
-        ))}
-      </nav>
+      <MobileNav page={page} now={now} canStart={canStart} start={() => control("start")} confirm={confirm} />
 
       {drawer && <Drawer drawer={drawer} close={() => setDrawer(null)} />}
       {palette !== null && <Palette text={palette} setText={setPalette} all={commands} />}
