@@ -11,7 +11,7 @@ export function frontMatter(card: string) {
   const found = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(card)
   const fields: Record<string, string> = {}
   for (const line of found?.[1].split("\n") ?? []) {
-    const at = /^([\w-]+):\s*(.+)$/.exec(line.trim())
+    const at = /^([\w-]+):\s*(\S.*)$/.exec(line.trim())
     if (at) fields[at[1]] = at[2]
   }
   return { fields, body: found ? card.slice(found[0].length) : card }
@@ -19,7 +19,7 @@ export function frontMatter(card: string) {
 
 function inline(text: string): ReactNode {
   // Code first: what is inside backticks is not read further.
-  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]*\]\([^)\s]+\))/).map((part, i) => {
+  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^[\]]*\]\([^)\s]+\))/).map((part, i) => {
     if (part.startsWith("`") && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>
     if (part.startsWith("**") && part.length > 4) return <strong key={i}>{inline(part.slice(2, -2))}</strong>
     const link = /^\[([^\]]*)\]\(([^)\s]+)\)$/.exec(part)

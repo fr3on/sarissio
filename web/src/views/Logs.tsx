@@ -25,6 +25,8 @@ function parse(src: "engine" | "gateway", text: string): Line {
 /** Short facts found in a line, shown at its end. */
 function tags(msg: string) {
   const found: string[] = []
+  // The facts are near the start; a very long line is not searched to its end.
+  msg = msg.slice(0, 2000)
   const id = msg.match(/^req \S+?-?([0-9a-f]{6})[0-9a-f]* /)
   if (id) found.push(id[1])
   const speed = msg.match(/([\d.]+) tok\/s/)
