@@ -6,6 +6,7 @@
 mod apply;
 mod client;
 mod engine;
+mod hardware;
 mod hub;
 mod keys;
 mod note;
@@ -44,6 +45,7 @@ fn command(action: &str) -> Option<Command> {
         "logs" => |_, args| services::logs(args),
         "config" => |paths, _| status::config(paths),
         "key" => |paths, _| keys::key(paths),
+        "hardware" => |_, _| hardware::hardware(),
         "history" => past::past,
         "update" => update::update,
         "hub" => hub::hub,

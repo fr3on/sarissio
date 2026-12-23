@@ -107,7 +107,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
             facts={[["Size", gigabytes(m.bytes)], ["Context", <Served key="context" repo={repoOf(m.file)} set={k(status.settings.context)} />], ["Modality", modality(m)]]}
           >
             {m.file === status.settings.model ? (
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }} title="Also the model that starts with the server">
                 <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />Loaded
               </span>
             ) : (

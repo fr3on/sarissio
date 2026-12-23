@@ -186,7 +186,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11.5px] font-medium"
                 style={loaded ? { color: "var(--ok)", background: "var(--ok-soft)" } : { color: "var(--ink-sec)", background: "var(--bg-hover)" }}>
                 {loaded && <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />}
-                {loaded ? "Loaded" : "On disk"}
+                {loaded ? "Loaded, starts with the server" : "On disk"}
               </span>
             </div>
             <ModelTags model={m} />

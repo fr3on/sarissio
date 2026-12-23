@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use crate::jv::{self, Json};
 
 use sarissio_common::install::HELPER;
-const ACTIONS: [&str; 10] = [
+const ACTIONS: [&str; 11] = [
     "status", "control", "boot", "apply", "logs", "config", "history", "key", "update", "hub",
+    "hardware",
 ];
 
 pub struct Remote {

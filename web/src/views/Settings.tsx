@@ -8,7 +8,6 @@ import { Import } from "./Import"
 import { SyncChats } from "./SyncChats"
 import { Updates } from "./Updates"
 import type { Session } from "@/lib/api"
-import { gigabytes, vision } from "./Models"
 import type { Theme, Ui } from "@/App"
 
 const SECTIONS = [["engine", "Engine"], ["memory", "GPUs & Memory"], ["network", "Network"], ["import", "Sync & Import"], ["versions", "Updates"], ["config", "Config File"]] as const
@@ -33,6 +32,8 @@ const shown = (key: keyof Values, v: Values[keyof Values]) =>
 
 type Config = { engine: string; gateway: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
 
+type Hardware = { machine: string; card: string; link: string; processor: string; memory: string; system: string; kernel: string; rocm: string; bios: string; error?: string }
+
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void }) {
   const { session, status, ui, theme, setTheme, section, onImported } = props
   const current = status.settings
@@ -46,6 +47,8 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
   const set = (part: Partial<Values>) => setDraft({ ...draft, ...part })
   const applied = JSON.stringify(current) // the object is new on every poll
   useEffect(() => void remote<Config>("config").then(setConfig), [applied])
+  const [hardware, setHardware] = useState<Hardware | null>(null)
+  useEffect(() => void remote<Hardware>("hardware").then(setHardware), [])
   useEffect(() => setApiKey(""), [applied])
 
   const pool = status.engine?.kv_tokens_total ?? 0
@@ -55,6 +58,19 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
   const weights = config?.memory?.weights ?? null
   const cache = config?.memory?.kv ?? null
   const rest = weights !== null && cache !== null && card ? Math.max(0, card - weights - cache) : null
+  const disk = status.disk ? `${(status.disk.free / 2 ** 40).toFixed(1)} of ${(status.disk.total / 2 ** 40).toFixed(1)} TiB` : ""
+  const parts: [string, string][] = !hardware || hardware.error ? [] : ([
+    ["Machine", hardware.machine],
+    ["Graphics card", hardware.card],
+    ["Graphics memory", card ? `${card.toFixed(1)} GiB` : ""],
+    ["Card link", hardware.link],
+    ["Processor", hardware.processor],
+    ["Memory", hardware.memory],
+    ["Disk free", disk],
+    ["System", [hardware.system, hardware.kernel && `kernel ${hardware.kernel}`].filter(Boolean).join(", ")],
+    ["ROCm", hardware.rocm],
+    ["BIOS", hardware.bios],
+  ] as [string, string][]).filter(([, v]) => v)
   const summary: [string, string, boolean][] = [
     ["Model", value.model, "model" in changes],
     ["Context limit", `${k(value.context)} tokens`, "context" in changes],
@@ -100,20 +116,8 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
         <div className="xl:col-span-8 px-7 py-6 min-w-0 b-b xl:border-b-0 xl:border-r">
           {/* Every section stays mounted, so edits survive moving between them. */}
           <div hidden={section !== "engine"} className="space-y-5">
-            <Group title="Default checkpoint" help="Loaded into GPU memory when the server starts."
-              footer={<><span style={{ color: "var(--ink-mut)" }}>What is on the server</span><a href="/models" className="btn btn-sm">Open Models</a></>}>
-              {status.models.map((m) => (
-                <label key={m.file} className={`px-5 py-3.5 flex items-center justify-between gap-4 cursor-pointer row-hover ${value.model === m.file ? "row-selected" : ""}`}>
-                  <span className="flex items-center gap-3 min-w-0">
-                    <input type="radio" name="model" checked={value.model === m.file} onChange={() => set({ model: m.file })} />
-                    <span className="min-w-0">
-                      <span className="mono text-[12px] font-medium block truncate">{m.file}</span>
-                      <span className="text-[11.5px] block" style={{ color: "var(--ink-mut)" }}>{vision(m) ? "With images (vision weights)" : "Text only"}</span>
-                    </span>
-                  </span>
-                  <span className="mono text-[11.5px]" style={{ color: "var(--ink-sec)" }}>{gigabytes(m.bytes)}</span>
-                </label>
-              ))}
+            <Group title="Limits" help="How much each agent can use. The model is chosen on the Models page."
+              footer={<><span style={{ color: "var(--ink-mut)" }}>Starts with the server: <span className="mono">{value.model}</span></span><a href="/models" className="btn btn-sm">Open Models</a></>}>
               <Row title="Context size" help="Largest window one agent can use.">
                 <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"]]} />
               </Row>
@@ -269,6 +273,19 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               <button className="btn btn-sm" disabled={!config || !!config.error} onClick={() => ui.copy(`${config!.engine}\n\n${config!.gateway}`, "Config copied")}>Copy config</button>
             </div>
           </div>
+          {parts.length > 0 && (
+            <div className="pt-4 b-t">
+              <div className="mb-2"><Label>Hardware</Label></div>
+              <div className="divide-y b-t b-b">
+                {parts.map(([name, v]) => (
+                  <div key={name} className="flex items-center justify-between gap-3 py-2 text-[12px]">
+                    <span className="shrink-0" style={{ color: "var(--ink-mut)" }}>{name}</span>
+                    <span className="mono text-right truncate min-w-0" title={v} style={{ color: "var(--ink)" }}>{v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </aside>
       </div>
 

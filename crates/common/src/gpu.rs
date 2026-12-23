@@ -1,6 +1,6 @@
 //! What the graphics card reports, from the kernel's files.
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::json::Json;
 
@@ -9,8 +9,8 @@ fn number(path: &Path, scale: f64) -> Json {
     read.map_or(Json::Null, |v| Json::Number((v as f64 / scale).to_string()))
 }
 
-/// The card with the most memory, or null.
-pub fn read() -> Json {
+/// The card with the most memory: its memory in bytes and its folder under /sys.
+pub fn card() -> Option<(u64, PathBuf)> {
     let cards = fs::read_dir("/sys/class/drm").into_iter().flatten().flatten();
     let best = cards
         .filter(|e| {
@@ -24,7 +24,12 @@ pub fn read() -> Json {
             Some((total.trim().parse::<u64>().ok()?, device))
         })
         .max();
-    let Some((total, device)) = best.filter(|c| c.0 > 0) else {
+    best.filter(|c| c.0 > 0)
+}
+
+/// What the card is doing now, or null.
+pub fn read() -> Json {
+    let Some((total, device)) = card() else {
         return Json::Null;
     };
     let hwmon = fs::read_dir(device.join("hwmon"))
