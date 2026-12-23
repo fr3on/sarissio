@@ -41,6 +41,13 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
             <span className="mono text-[12px]" style={{ color: "var(--ink-sec)" }}>{Math.round((100 * used) / total)}% used</span>
           </div>
 
+          {engine && (
+            // The total is the loaded model's: a heavier model leaves less memory for context.
+            <div className="mono text-[11px] mt-1" style={{ color: "var(--ink-mut)" }}>
+              {settings.model.replace(/\.rad$/, "")} · room for {(total / settings.context).toFixed(1)} chats of {k(settings.context)}
+            </div>
+          )}
+
           <div className="h-[10px] rounded-[4px] overflow-hidden flex mt-4" style={{ background: "var(--bg-hover)" }} role="group" aria-label="Context memory by request">
             {active.map((r, i) => (
               <button key={i} className="ctx-slice" title={`Request ${i + 1} · about ${k(r.context)} (${r.writing ? "writing" : "reading"})`} onClick={() => ui.inspect(`Request ${i + 1}`, r)}
