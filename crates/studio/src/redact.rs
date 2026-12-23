@@ -173,7 +173,10 @@ fn named(text: &str, before: Option<char>) -> Option<(usize, String)> {
         // `--password value`: only as a flag, so ordinary sentences stay whole.
         let flag = lower.starts_with("--") && NAMES.iter().any(|n| lower.ends_with(n));
         let from = skip(len);
-        return value(from).filter(|_| flag && from > len && !text[from..].starts_with(['-', '<', '$']));
+        if !flag || from == len || text[from..].starts_with(['-', '<', '$']) {
+            return None;
+        }
+        return value(from);
     }
     let at = skip(at + 1);
     // Behind a word that says what kind it is, the secret is what follows that word. The
@@ -190,8 +193,11 @@ fn bearer(text: &str, before: Option<char>) -> Option<(usize, String)> {
         return None;
     }
     let gap = run(&text[6..], space).0;
+    if gap == 0 {
+        return None; // checked first: `bearer-bearer-...` would be read again at each one
+    }
     let (len, count) = run(&text[6 + gap..], |c| word(c) || c == '.' || c == '-');
-    (gap > 0 && count >= 16).then(|| (6 + gap + len, format!("{}[removed]", &text[..6 + gap])))
+    (count >= 16).then(|| (6 + gap + len, format!("{}[removed]", &text[..6 + gap])))
 }
 
 /// The password in `scheme://user:password@host`.

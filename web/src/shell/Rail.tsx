@@ -23,7 +23,11 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
   const [filter, setFilter] = useState("")
   // The projects worked in last come first.
   const groups = new Map<string, Chat[]>()
-  for (const chat of chats) groups.set(projectOf(chat), [...(groups.get(projectOf(chat)) ?? []), chat])
+  for (const chat of chats) {
+    const group = groups.get(projectOf(chat))
+    if (group) group.push(chat)
+    else groups.set(projectOf(chat), [chat])
+  }
   const latest = (list: Chat[]) => list.reduce((date, c) => (c.date > date ? c.date : date), "")
   const projects = [...groups].sort((a, b) => latest(b[1]).localeCompare(latest(a[1])) || a[0].localeCompare(b[0]))
   const shown = projects.filter(([name]) => name.toLowerCase().includes(filter.trim().toLowerCase()))

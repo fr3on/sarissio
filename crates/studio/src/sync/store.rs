@@ -164,6 +164,7 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
         db.query("delete from msg where file = ?", &[(&key).into()])?;
         // Removed here too: a computer may still run an older program that misses some.
         let title = redact(text(chat, "title"));
+        let folder = text(chat, "folder");
         for row in list(chat, "rows") {
             let uid = format!("{key}#{}", text(row, "uid"));
             db.query(
@@ -173,7 +174,7 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
                     (&name).into(),
                     (&key).into(),
                     (&title).into(),
-                    text(chat, "folder").into(),
+                    folder.into(),
                     text(row, "date").into(),
                     text(row, "who").into(),
                     (&redact(text(row, "body"))).into(),
