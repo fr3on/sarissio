@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Empty, Label, Seg, Table, num, td } from "@/components/bits"
 import { Extras } from "@/components/Extras"
+import { SlotFace } from "@/components/SlotFace"
 import { RANGES, reused, usePast, when } from "@/lib/past"
 import { Spark } from "@/components/Spark"
 import { gb, k, secs } from "@/lib/format"
@@ -106,16 +107,16 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
                   const number = String(i + 1).padStart(2, "0")
                   if (!r)
                     return (
-                      <div key={i} className="h-[72px] rounded-[8px] border border-dashed flex flex-col items-center justify-center mono text-[10.5px]" style={{ borderColor: "var(--line-strong)", color: "var(--ink-mut)" }}>
-                        <span>{number}</span>
-                        <span>free</span>
+                      <div key={i} className="h-[72px] rounded-[8px] border border-dashed flex items-center justify-center gap-3 mono text-[10.5px]" style={{ borderColor: "var(--line-strong)", color: "var(--ink-mut)" }}>
+                        <SlotFace awake={false} />
+                        <span>{number} · asleep</span>
                       </div>
                     )
                   const color = r.writing ? "var(--accent)" : "var(--warn)"
                   return (
                     <button key={i} onClick={() => ui.inspect(`Request ${i + 1}`, r)} className="h-[72px] min-w-0 rounded-[8px] border p-2.5 flex flex-col justify-between text-left mono text-[10.5px] cursor-pointer" style={{ borderColor: color, background: "var(--bg-subtle)", color: "var(--ink)" }}>
                       <span className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 truncate" style={{ color }}><span className="dot" style={{ width: 6, height: 6, background: color }} />{r.writing ? "writing" : "reading"}</span>
+                        <span className="inline-flex items-center gap-1.5 truncate" style={{ color }}><SlotFace awake />{r.writing ? "writing" : "reading"}</span>
                         <span style={{ color: "var(--ink-mut)" }}>{r.seconds}s</span>
                       </span>
                       <span className="text-[13px] font-semibold truncate">~{k(r.context)}</span>

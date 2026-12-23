@@ -118,7 +118,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
               </div>
               <div className="flex items-center justify-between gap-4 flex-wrap mt-5 text-[13px]">
                 Context size
-                <Seg value={value.context} onChange={(context) => setDraft({ ...draft, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"]]} />
+                <Seg value={value.context} onChange={(context) => setDraft({ ...draft, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
               </div>
               <div className="flex items-center justify-between gap-4 flex-wrap mt-3 text-[13px]">
                 Agents at once

@@ -14,7 +14,7 @@ use crate::Result;
 /// Gateway and engine values used when the settings file does not say.
 const TIMEOUT: i64 = 120;
 const KEEPALIVE: i64 = 10;
-const CONTEXTS: [i64; 3] = [65536, 131072, 262144]; // the model was converted for at most the last
+const CONTEXTS: [i64; 4] = [65536, 131072, 262144, 524288]; // a model trained on less uses its own limit
 
 pub fn environment(paths: &Paths) -> Result<Vec<(String, String)>> {
     let text = read(&paths.env)?;

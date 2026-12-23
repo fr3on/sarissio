@@ -220,7 +220,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
       <div className="px-6 md:px-8 py-4 b-b flex items-center gap-x-8 gap-y-3 flex-wrap text-[12px]">
         <div className="flex items-center gap-3" title="Largest window one agent can use.">
           <span style={{ color: "var(--ink-mut)" }}>Context size</span>
-          <Seg value={context} onChange={(context) => setLimits({ ...limits, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"]]} />
+          <Seg value={context} onChange={(context) => setLimits({ ...limits, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
         </div>
         <label className="flex items-center gap-3" title="Parallel slots (1 to 16); more wait in line.">
           <span style={{ color: "var(--ink-mut)" }}>Agents at once</span>

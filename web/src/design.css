@@ -664,3 +664,10 @@
     *:hover { scrollbar-color: var(--line-strong) transparent; }
     .rail-scroll { margin-right: -8px; padding-right: 8px; scrollbar-gutter: stable; }
 }
+
+/* The agent faces in the live slots. */
+.face-z { opacity: 0; animation: face-z 2.4s infinite; }
+.face-blink { transform-origin: 16px 19px; animation: face-blink 2.8s infinite; }
+@keyframes face-z { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(5px, -8px); } }
+@keyframes face-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@media (prefers-reduced-motion: reduce) { .face-z { opacity: 1; animation: none; } .face-blink { animation: none; } }
