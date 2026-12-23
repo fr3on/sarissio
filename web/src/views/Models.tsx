@@ -14,7 +14,7 @@ export const vision = (m: Model) => m.vision
 const modality = (m: Model | Published) => (m.vision ? "Text + Vision" : "Text only")
 
 /** One model. The whole card opens it; its button does only its own thing. */
-function Card({ file, title, model, facts, children }: { file: string; title: string; model: Model | Published; facts: [string, string][]; children: ReactNode }) {
+function Card({ file, title, model, facts, children }: { file: string; title: string; model: Model | Published; facts: [string, ReactNode][]; children: ReactNode }) {
   return (
     <div className="b-all rounded-[10px] p-4.5 flex flex-col cursor-pointer row-hover min-w-0" onClick={() => navigate(to("models", file))}>
       <div className="flex items-center gap-3.5">
@@ -44,9 +44,15 @@ function Card({ file, title, model, facts, children }: { file: string; title: st
 function useModelContext(repo: string) {
   const [context, setContext] = useState("")
   useEffect(() => {
-    void remote<{ readme: string }>("hub", { do: "card", repo }).then((r) => r.error || setContext(frontMatter(r.readme).fields.context ?? ""))
+    if (repo) void remote<{ readme: string }>("hub", { do: "card", repo }).then((r) => r.error || setContext(frontMatter(r.readme).fields.context ?? ""))
   }, [repo])
   return context
+}
+
+/** What the server gives each chat, and what the model itself takes when that is more. */
+function Served({ repo, set }: { repo: string | undefined; set: string }) {
+  const own = useModelContext(repo ?? "")
+  return <>{own && own !== set ? `${set} of ${own}` : set}</>
 }
 
 function Offered({ m, catalog }: { m: Published; catalog: ReturnType<typeof useCatalog> }) {
@@ -98,7 +104,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
             file={m.file}
             title={(repoOf(m.file) ?? modelName(m)).split("/").pop()!}
             model={m}
-            facts={[["Size", gigabytes(m.bytes)], ["Context", k(status.settings.context)], ["Modality", modality(m)]]}
+            facts={[["Size", gigabytes(m.bytes)], ["Context", <Served key="context" repo={repoOf(m.file)} set={k(status.settings.context)} />], ["Modality", modality(m)]]}
           >
             {m.file === status.settings.model ? (
               <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
