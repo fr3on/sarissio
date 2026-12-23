@@ -12,6 +12,7 @@ sarissio-gateway --upstream HOST:PORT [options]
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)
   --hold               keep risky shell commands and secret files from the agent
+  --review             have the writing model look again at doubted commands
   --no-pin-effort      pass reasoning_effort through unchanged
   --key-file PATH      require the password in this file
   --timeout SECONDS    drop a client that stops taking the answer (120)
@@ -52,6 +53,8 @@ pub struct Config {
     pub history: Option<PathBuf>,
     /// Keep risky tool calls from the agent, not only mark them.
     pub hold: bool,
+    /// Have the writing model look again at what the decision model doubts.
+    pub review: bool,
 }
 
 impl Config {
@@ -69,6 +72,7 @@ impl Config {
             key: None,
             history: None,
             hold: false,
+            review: false,
         }
     }
 
@@ -94,6 +98,7 @@ impl Config {
                         .ok_or("--threshold needs a number above 0, up to 1")?;
                 }
                 "--hold" => config.hold = true,
+                "--review" => config.review = true,
                 "--no-pin-effort" => config.options.pin_effort = false,
                 "--timeout" => {
                     let seconds = value()?
