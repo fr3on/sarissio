@@ -12,6 +12,15 @@ const ago = (seconds: number) => {
   return s < 60 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172_800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86_400)} days ago`
 }
 
+// "muse-glimmer-1.5-30b-w4a8.rad" reads as "Muse Glimmer 1.5 30B": the packing is left out.
+const friendly = (file: string) =>
+  file
+    .replace(/\.rad$/, "")
+    .replace(/-(q\d+|w\d+a\d+)$/, "")
+    .split("-")
+    .map((word) => (/^[a-z]?\d+[a-z]$/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(" ")
+
 export function Overview({ status, samples, ui }: { status: Status; samples: Sample[]; ui: Ui }) {
   const { gpu, engine, gateway, settings } = status
   const active = gateway?.active ?? []
@@ -33,20 +42,16 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
         <section className="px-7 pt-6 b-b">
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
-              <Label>Context memory in use</Label>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Label>Context memory in use</Label>
+                {engine && <span className="text-[11px] font-medium px-2 py-[2px] rounded-full b-all" style={{ color: "var(--ink-sec)" }} title={settings.model}>{friendly(settings.model)}</span>}
+              </div>
               <div className="mono text-[28px] font-semibold tracking-[-0.03em] leading-tight mt-1">
-                {engine ? k(used) : "—"} <span className="text-[15px] font-normal" style={{ color: "var(--ink-mut)" }}>of {engine ? k(total) : "—"} tokens</span>
+                {engine ? k(used) : "—"} <span className="text-[15px] font-normal" style={{ color: "var(--ink-mut)" }} title={engine ? `Room for ${(total / settings.context).toFixed(1)} chats of ${k(settings.context)}. A heavier model leaves less.` : undefined}>of {engine ? k(total) : "—"} tokens</span>
               </div>
             </div>
             <span className="mono text-[12px]" style={{ color: "var(--ink-sec)" }}>{Math.round((100 * used) / total)}% used</span>
           </div>
-
-          {engine && (
-            // The total is the loaded model's: a heavier model leaves less memory for context.
-            <div className="mono text-[11px] mt-1" style={{ color: "var(--ink-mut)" }}>
-              {settings.model.replace(/\.rad$/, "")} · room for {(total / settings.context).toFixed(1)} chats of {k(settings.context)}
-            </div>
-          )}
 
           <div className="h-[10px] rounded-[4px] overflow-hidden flex mt-4" style={{ background: "var(--bg-hover)" }} role="group" aria-label="Context memory by request">
             {active.map((r, i) => (
