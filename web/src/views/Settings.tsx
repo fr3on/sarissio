@@ -20,11 +20,11 @@ const APIS = [
   ["OpenAI Completions", "/v1/completions", "Plain text completion", true],
   ["OpenAI Responses", "/v1/responses", "Codex", true],
   ["Anthropic Messages", "/v1/messages", "Claude Code and other Anthropic clients", true],
-  ["Token counts", "/v1/messages/count_tokens", "Size of a request before sending it", true],
-  ["Models and embeddings", "/v1/models", "What is being served; also /v1/embeddings", true],
+  ["Token counts", "/v1/messages/count_tokens", "Size of a request before sending it; chat has /v1/chat/completions/input_tokens", true],
+  ["Models", "/v1/models", "What is being served", true],
+  ["Embeddings", "/v1/embeddings", "Needs an embedding model; a chat model refuses it", true],
+  ["Decision model", "/v1/systemone", "Questions for the second model, when one is loaded", true],
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
-  ["OpenAI Responses API", "/v1/responses", "What Codex CLI uses: the gateway does not pass it on", false],
-  ["Ollama native API", "/api/chat", "Not served", false],
 ] as const
 
 const NAMES: Record<keyof Values, string> = { model: "model", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }

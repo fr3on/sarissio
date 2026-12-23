@@ -333,6 +333,18 @@ fn health_is_a_page_for_a_browser_and_the_answer_for_a_program() {
 }
 
 #[test]
+fn a_wrong_method_names_the_app_and_what_to_send() {
+    let address = start_gateway("127.0.0.1:1".into());
+    let reply = ask(address, "GET /v1/systemone HTTP/1.1\r\nHost: x");
+    assert!(reply.starts_with("HTTP/1.1 405"), "{reply}");
+    let body = reply.split_once("\r\n\r\n").unwrap().1;
+    let json = sarissio_common::json::Json::parse(body).expect("JSON");
+    assert_eq!(json.get("app").and_then(|a| a.as_str()), Some("Sarissio"));
+    assert_eq!(json.get("method").and_then(|a| a.as_str()), Some("POST"));
+    assert!(json.get("example").is_some());
+}
+
+#[test]
 fn health_page_says_when_the_engine_is_down() {
     let gone = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let page = ask(start_gateway(gone.to_string()), BROWSER);

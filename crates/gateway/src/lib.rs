@@ -120,8 +120,13 @@ impl Gateway {
             }
             Route::Engine => self.pass_on(client, request),
             Route::WrongMethod => {
-                let hint = "this address is for agents: a browser visit cannot use it (wrong request method)";
-                http::respond_error(client, "405 Method Not Allowed", hint);
+                let body = wrong_method(&request.path);
+                http::respond(
+                    client,
+                    "405 Method Not Allowed",
+                    "Content-Type: application/json\r\n",
+                    &body,
+                );
             }
             Route::Unknown => http::respond_error(client, "404 Not Found", "not offered here"),
         }
@@ -328,4 +333,20 @@ fn same_origin(host: &str, headers: &[String]) -> bool {
 fn refuse(client: &TcpStream, error: &io::Error) {
     http::respond_error(client, "400 Bad Request", &error.kind().to_string());
     http::linger(client);
+}
+
+/// Who refused, what to send instead, and for the decision model, a request that works:
+/// it is the one address whose body no agent library knows.
+fn wrong_method(path: &str) -> String {
+    let path = path.split('?').next().unwrap_or_default();
+    let method = Route::method(path);
+    let example = if path == "/v1/systemone" {
+        r#","example":{"model":"d1","state":"A coding agent wants to run this shell command: ls -la","questions":{"safe":{"type":"noul","instructions":"Is this command safe to run?"}}}"#
+    } else {
+        ""
+    };
+    // `path` is one of the listed ones, so it needs no escaping.
+    format!(
+        r#"{{"app":"Sarissio","error":{{"message":"sarissio: this address is for agents, send a {method} request"}},"method":"{method}","path":"{path}"{example}}}"#
+    )
 }
