@@ -8,16 +8,16 @@ use crate::http::status_of;
 
 /// `GET path` from the model server, giving up quickly. `None` unless it says 200.
 pub fn get(upstream: &str, path: &str) -> Option<String> {
-    ask(upstream, "GET", path, "")
+    ask(upstream, "GET", path, "", Duration::from_secs(1))
 }
 
 /// `POST` a JSON body, the same way.
 pub fn post(upstream: &str, path: &str, body: &str) -> Option<String> {
-    ask(upstream, "POST", path, body)
+    // A judgement is worth waiting longer for than a status line.
+    ask(upstream, "POST", path, body, Duration::from_secs(5))
 }
 
-fn ask(upstream: &str, method: &str, path: &str, body: &str) -> Option<String> {
-    let wait = Duration::from_secs(1);
+fn ask(upstream: &str, method: &str, path: &str, body: &str, wait: Duration) -> Option<String> {
     let address = upstream.to_socket_addrs().ok()?.next()?;
     let mut server = TcpStream::connect_timeout(&address, wait).ok()?;
     server.set_read_timeout(Some(wait)).ok()?;

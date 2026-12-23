@@ -62,7 +62,7 @@ export function Extras({ status, past }: { status: Status; past: Past | null }) 
           </div>
         ))}
         {!feed.length && <div className="text-[12px]" style={{ color: "var(--ink-mut)" }}>Nothing recorded yet.</div>}
-        {!!watched.length && <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>{watched.filter((w) => w.flagged).length} flagged of the last {watched.length} commands · nothing is blocked</div>}
+        {!!watched.length && <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>{watched.filter((w) => w.flagged).length} flagged of the last {watched.length} calls</div>}
       </Block>
 
       <Block title="Cache & latency" link="History" href="/requests/finished">
