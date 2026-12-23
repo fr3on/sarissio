@@ -211,7 +211,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             Ok(_) => {}
             Err(e) => {
                 if !once {
-                    eprintln!("sync: {e}");
+                    // The server's words: nothing in them may steer the terminal.
+                    eprintln!("sync: {}", e.replace(char::is_control, " "));
                 }
                 let _ = agent.send(vec![("error", jv::s(e.clone()))]);
                 if once {
