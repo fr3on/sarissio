@@ -32,6 +32,13 @@ pub fn engine_stats(paths: &Paths) -> Option<Json> {
         .iter()
         .map(|k| (k.to_string(), stats.get(k).cloned().unwrap_or(Json::Null)))
         .collect();
+    if let Some(fit) = backed(&stats) {
+        for (key, value) in &mut fields {
+            if key == "kv_tokens_total" {
+                *value = Json::Number(fit.to_string());
+            }
+        }
+    }
     // Graphics memory each loaded model holds, by the name it is served under.
     if let Some(Json::Array(list)) = get("/v1/models").as_ref().and_then(|l| l.get("data")) {
         let held = list.iter().filter_map(|m| {
@@ -41,6 +48,22 @@ pub fn engine_stats(paths: &Paths) -> Option<Json> {
         fields.push(("vram".into(), Json::Object(held.collect())));
     }
     Some(Json::Object(fields))
+}
+
+/// How many tokens the graphics memory really holds. A paged cache gives the whole range
+/// it can address as its size (5M tokens on a 32 GB card), with only part of it backed.
+/// `None` when the reported size already fits.
+fn backed(stats: &Json) -> Option<u64> {
+    let number = |key: &str| match stats.get(key) {
+        Some(Json::Number(n)) => n.parse::<f64>().ok(),
+        _ => None,
+    };
+    let (tokens, there, range) = (
+        number("kv_tokens_total")?,
+        number("kv_bytes_total")?,
+        number("kv_bytes_carved")?,
+    );
+    (there > 0.0 && there < range).then(|| (tokens * there / range) as u64)
 }
 
 /// The model files, by name.
@@ -79,4 +102,21 @@ pub fn busy(paths: &Paths) -> i64 {
         _ => None,
     });
     running.unwrap_or(0.0) as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paged_cache_counts_only_what_is_backed() {
+        let stats = |there| {
+            Json::parse(&format!(
+                r#"{{"kv_tokens_total":4979424,"kv_bytes_total":{there},"kv_bytes_carved":34208628480}}"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(backed(&stats("4093639680.0")), Some(595_872));
+        assert_eq!(backed(&stats("34208628480")), None);
+    }
 }

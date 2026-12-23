@@ -14,7 +14,7 @@ const fetched = (org: string) => {
 }
 
 /** The picture of the account the base model comes from; its first letter until then, or without one. */
-export function BaseLogo({ base, name }: { base: string; name: string }) {
+export function BaseLogo({ base, name, size = "size-[52px]" }: { base: string; name: string; size?: string }) {
   const org = base.includes("/") ? base.split("/")[0] : ""
   const [src, setSrc] = useState("")
   useEffect(() => {
@@ -23,7 +23,7 @@ export function BaseLogo({ base, name }: { base: string; name: string }) {
     if (org) void fetched(org).then((s) => wanted && setSrc(s))
     return () => { wanted = false }
   }, [org])
-  const box = "size-[52px] rounded-[10px] b-all shrink-0"
+  const box = `${size} rounded-[10px] b-all shrink-0`
   return src ? <img className={`${box} object-cover`} src={src} alt="" />
     : <span className={`${box} grid place-items-center text-[18px] font-semibold uppercase`} style={{ background: "var(--bg-hover)", color: "var(--ink-mut)" }} aria-hidden="true">{(org || name).charAt(0)}</span>
 }
