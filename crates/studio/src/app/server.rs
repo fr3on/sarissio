@@ -176,6 +176,7 @@ impl App {
             }
             "POST" => {
                 // A browser says which page is asking: only ours may.
+                let https = origin.as_ref().is_some_and(|o| o.starts_with("https://"));
                 if origin.is_some_and(|o| o != format!("http://{host}") && o != format!("https://{host}")) {
                     return plain("403 Forbidden", "wrong origin");
                 }
@@ -215,7 +216,11 @@ impl App {
                     return fail("bad request".into());
                 };
                 if let Some(done) = self.account(&target, &body, &session, from) {
-                    let (result, cookie) = done.unwrap_or_else(|e| (jv::error(e), None));
+                    let (result, mut cookie) = done.unwrap_or_else(|e| (jv::error(e), None));
+                    // Behind TLS the browser must never send it in the clear.
+                    if https {
+                        cookie = cookie.map(|c| c.replacen("; HttpOnly", "; Secure; HttpOnly", 1));
+                    }
                     return answer_with(
                         stream,
                         "200 OK",
