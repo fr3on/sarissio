@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::keys::key_file;
 use sarissio_common::install::{ENGINE_UNIT, GATEWAY_UNIT};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj};
@@ -67,6 +68,10 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
     let lock = apply_lock(paths)?;
     lock.lock().map_err(|e| format!("lock: {e}"))?;
     let old = settings(paths)?;
+    // Asked for by a gateway client: it must not start an engine the owner stopped.
+    if args.get("keep_stopped") == Some(&Json::Bool(true)) && service(ENGINE_UNIT)?.state == "inactive" {
+        return Err("the model server is stopped".into());
+    }
     let empty = obj([]);
     let value = checked(paths, &old, args.get("settings").unwrap_or(&empty))?;
     // A rehearsal: the change is treated as failed, to see that the old settings come back.
@@ -116,6 +121,11 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
         if gateway_changed {
             let _ = restart_gateway();
         }
+    }
+    // Turning the key off retires ours: turning it on again makes a new one. Only once the
+    // change has held, since going back would need the old key.
+    if old.auth && !value.auth && done.as_ref().is_ok_and(|d| d.get("restored").is_none()) {
+        let _ = fs::remove_file(key_file(paths));
     }
     done
 }

@@ -433,7 +433,7 @@ fn naming_another_model_loads_it_once_for_all_who_wait() {
     assert!(waiting.join().unwrap().starts_with("HTTP/1.1 200"));
     assert_eq!(loads(&folder), 1);
     let sent = std::fs::read_to_string(folder.join("loads")).unwrap();
-    assert_eq!(sent.trim(), r#"{"settings":{"model":"two.rad"}}"#);
+    assert_eq!(sent.trim(), r#"{"settings":{"model":"two.rad"},"keep_stopped":true}"#);
 }
 
 #[test]
