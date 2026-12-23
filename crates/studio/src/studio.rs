@@ -88,7 +88,8 @@ impl Remote {
             .filter(|a| jv::truthy(Some(a)))
             .map_or_else(|| "{}".into(), jv::out);
         let limit = Duration::from_secs(match action {
-            "apply" => 600,
+            // Cutting an apply short would leave it half done: longer than its own waits.
+            "apply" => 3600,
             "update" | "hub" => 60, // both ask another machine, which can be slow
             _ => 30,
         });

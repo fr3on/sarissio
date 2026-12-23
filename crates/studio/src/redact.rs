@@ -86,6 +86,11 @@ fn token(text: &str, before: Option<char>) -> Option<(usize, String)> {
     let mut shapes: Vec<(String, Class, usize, usize)> = vec![
         ("sk-".into(), &dashed, 16, usize::MAX),
         ("hf_".into(), &alnum, 20, usize::MAX),
+        // The gateway's own keys, and other common ones.
+        ("sr-".into(), &alnum, 40, usize::MAX),
+        ("sk_live_".into(), &alnum, 16, usize::MAX),
+        ("sk_test_".into(), &alnum, 16, usize::MAX),
+        ("npm_".into(), &alnum, 30, usize::MAX),
         ("github_pat_".into(), &word, 20, usize::MAX),
         ("AKIA".into(), &upper, 16, 16),
         ("AIza".into(), &dashed, 30, usize::MAX),
@@ -423,5 +428,14 @@ mod tests {
         ] {
             kept(text);
         }
+    }
+}
+
+#[cfg(test)]
+mod own_key {
+    #[test]
+    fn a_bare_gateway_key_is_removed() {
+        let key = format!("sr-{}", "0a".repeat(24));
+        assert!(!super::redact(&format!("use {key} now")).contains(&key));
     }
 }

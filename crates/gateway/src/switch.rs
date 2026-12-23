@@ -99,7 +99,11 @@ impl Models {
     fn load(&self, file: &str) -> Result<(), String> {
         let settings = Json::Object(vec![("model".into(), Json::String(file.into()))]);
         let mut input = String::new();
-        Json::Object(vec![("settings".into(), settings)]).write(&mut input);
+        Json::Object(vec![
+            ("settings".into(), settings),
+            ("keep_stopped".into(), Json::Bool(true)),
+        ])
+        .write(&mut input);
         let answer = self.ask("apply", &input)?;
         if answer.get("busy").is_some() {
             return Err("the model server is answering another request; try again when it is done".into());
