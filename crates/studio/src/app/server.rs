@@ -17,7 +17,9 @@ use crate::jv::{self, Json};
 use crate::mcp;
 use crate::sync;
 
-pub(crate) const PAGES: [&str; 7] = ["requests", "logs", "search", "pool", "models", "settings", "setup"];
+pub(crate) const PAGES: [&str; 8] = [
+    "requests", "logs", "search", "pool", "map", "models", "settings", "setup",
+];
 pub(crate) const MAX_BODY: usize = 1 << 20;
 /// The sync program sends chats in batches.
 pub(crate) const MAX_SYNC: usize = 16 << 20;

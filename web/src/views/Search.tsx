@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
-import { Composition, Empty, Label, Seg, Strand } from "@/components/bits"
+import { Activity, Composition, Empty, Label, Seg, Strand } from "@/components/bits"
+import { Conversation, Jumps } from "@/components/Transcript"
 import { call, folderName, type Hit, type Transcript } from "@/lib/api"
 import { nameOf, projectOf, type Chat } from "@/lib/chats"
 
@@ -86,25 +87,16 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
                   </div>
                   <div className="mt-5 p-4 rounded-[8px] b-all" style={{ background: "var(--bg-subtle)" }}>
                     <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-                      <Label>Session DNA · click any strand to jump</Label>
+                      <Label>Session activity</Label>
                       <Composition chat={chat} />
                     </div>
-                    <div className="overflow-x-auto pb-1"><Strand chat={chat} height={42} width={6} most={140} onPick={setOpen} /></div>
+                    <Activity chat={chat} current={view.id} onPick={setOpen} />
                   </div>
                 </>
               )}
             </div>
-            <div className="flex flex-col gap-5">
-              {view.data.rows.map((r) => (
-                <div key={r.id} ref={r.id === view.id ? mark : undefined} className={r.id === view.id && view.id !== chat?.id ? "turn-highlight" : ""}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.05em]" style={{ color: /error/.test(r.who) ? "var(--err)" : /assistant/.test(r.who) ? "var(--accent)" : /tool/.test(r.who) ? "var(--ok)" : "var(--ink)" }}>{r.who}</span>
-                    <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{r.date}</span>
-                  </div>
-                  <div dir="auto" className={`whitespace-pre-wrap break-words leading-relaxed ${/tool|error/.test(r.who) ? "mono text-[12px]" : "text-[13.5px]"}`}>{r.text}</div>
-                </div>
-              ))}
-            </div>
+            {chat && <Jumps chat={chat} current={view.id} rows={view.data.rows} onPick={setOpen} />}
+            <Conversation rows={view.data.rows} current={view.id === chat?.id ? "" : view.id} mark={mark} />
           </div>
         )}
       </section>

@@ -4,7 +4,7 @@ import { projectOf, type Chat } from "@/lib/chats"
 import { k } from "@/lib/format"
 import { to } from "@/lib/router"
 import type { Status } from "@/lib/studio"
-import { PAGES, type Page } from "@/shell/pages"
+import { MENU, type Page } from "@/shell/pages"
 import type { State } from "@/shell/state"
 
 type Props = {
@@ -42,8 +42,8 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
               <span className="inline-flex items-center gap-2"><SearchIcon size={13} />Search...</span><span className="kbd">⌘K</span>
             </button>
             <nav id="rail-groups" className="flex flex-col gap-0.5 shrink-0" aria-label="Navigation">
-              {PAGES.map(([id, label, Icon]) => (
-                <a key={id} href={to(id)} className={`nav-btn ${page === id ? "active" : ""}`} aria-current={page === id ? "page" : undefined}>
+              {MENU.map(([id, label, Icon]) => (
+                <a key={id} href={to(id)} className={`nav-btn ${page === id || (page === "map" && id === "pool") ? "active" : ""}`} aria-current={page === id ? "page" : undefined}>
                   <span className="flex items-center gap-2.5"><Icon size={15} strokeWidth={1.6} /><span>{label}</span></span>{badge(id)}
                 </a>
               ))}

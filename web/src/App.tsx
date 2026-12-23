@@ -9,13 +9,14 @@ import { call, copyText, type Session } from "@/lib/api"
 import { Drawer, type Inspected } from "@/shell/Drawer"
 import { Header } from "@/shell/Header"
 import { MobileNav } from "@/shell/MobileNav"
-import { PAGES, type Page } from "@/shell/pages"
+import { MENU, PAGES, type Page } from "@/shell/pages"
 import { Palette, type Command } from "@/shell/Palette"
 import { Rail } from "@/shell/Rail"
 import { stateOf } from "@/shell/state"
 import { useControl } from "@/shell/useControl"
 import { useJobs, type Banner } from "@/shell/useJobs"
 import { useTheme, type Theme } from "@/shell/useTheme"
+import { GraphMap } from "@/views/GraphMap"
 import { Logs } from "@/views/Logs"
 import { Models } from "@/views/Models"
 import { ModelDetail } from "@/views/ModelDetail"
@@ -61,7 +62,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const setRecord = (id: string) => navigate(to("search", id))
   const setProject = (name: string) => navigate(to("pool", name === "all" ? "" : name))
   const { status, error, samples, reload } = useStatus()
-  const chats = useChats(route.page === "pool" || route.page === "search")
+  const chats = useChats(["pool", "map", "search"].includes(route.page))
   const now = stateOf(status, error)
 
   useEffect(() => {
@@ -84,7 +85,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         setPalette(null)
         setDrawer(null)
         if (session.set_up && location.pathname.startsWith("/setup")) navigate("/settings")
-      } else if (!e.metaKey && !e.ctrlKey && /^[1-7]$/.test(e.key) && !(e.target as HTMLElement).closest("input,select,textarea")) navigate(to(PAGES[Number(e.key) - 1][0]))
+      } else if (!e.metaKey && !e.ctrlKey && /^[1-7]$/.test(e.key) && !(e.target as HTMLElement).closest("input,select,textarea")) navigate(to(MENU[Number(e.key) - 1][0]))
     }
     addEventListener("keydown", keys)
     return () => removeEventListener("keydown", keys)
@@ -144,8 +145,9 @@ export default function App({ name, session, reloadSession }: { name: string; se
         <main id="canvas" className="min-w-0 min-h-0 overflow-auto" style={{ background: "var(--bg-canvas)" }}>
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
           {page === "pool" && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
+          {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
           {page === "logs" && <Logs ui={ui} src={(["engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "all"} />}
-          {!status && !["search", "pool", "logs"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
+          {!status && !["search", "pool", "map", "logs"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
           {status && page === "models" && (route.arg ? <ModelDetail file={route.arg} status={status} ui={ui} /> : <Models status={status} ui={ui} />)}
