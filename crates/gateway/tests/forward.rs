@@ -457,3 +457,21 @@ fn a_running_answer_is_not_cut_and_a_failed_load_is_told() {
         assert!(reply.starts_with("HTTP/1.1 400") && reply.contains(said), "{reply}");
     }
 }
+
+#[test]
+fn the_model_list_does_not_tell_where_the_files_are() {
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = upstream.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let (mut stream, _) = upstream.accept().unwrap();
+        take(&stream);
+        let body = r#"{"object":"list","data":[{"id":"qwen4","root":"/home/someone/one.rad"}]}"#;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    });
+    let (control, _) = fake_control("list", LOADS);
+    let mut config = Config::new(address);
+    config.control = Some(control);
+    let reply = ask(start(config), "GET /v1/models?x=1 HTTP/1.1");
+    assert!(reply.contains(r#""id":"qwen4""#), "{reply}");
+    assert!(!reply.contains("root") && !reply.contains("someone"), "{reply}");
+}

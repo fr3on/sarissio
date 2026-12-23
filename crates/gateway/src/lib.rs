@@ -97,7 +97,7 @@ impl Gateway {
                 let body = views::json::render(&self.stats, upstream);
                 http::respond(client, "200 OK", "Content-Type: application/json\r\n", &body);
             }
-            Route::Engine if request.method == "GET" && request.path == "/v1/models" && self.models.is_some() => {
+            Route::Engine if request.method == "GET" && request.path.split('?').next() == Some("/v1/models") && self.models.is_some() => {
                 self.list_models(client);
             }
             Route::Engine => self.pass_on(client, request),
@@ -109,16 +109,20 @@ impl Gateway {
         }
     }
 
-    /// The engine's own list, then the models that naming one of loads.
+    /// The engine's own list, then the models that naming one of loads. The engine's `root`
+    /// is left out: it is the model's full path on the server, with the user's name in it.
     fn list_models(&self, client: &TcpStream) {
         let answer = engine::get(&self.config.upstream, "/v1/models").and_then(|body| Json::parse(&body));
         let Some(mut list) = answer else {
             return http::respond_error(client, "502 Bad Gateway", "the model server did not answer");
         };
-        if let (Some(Ok(local)), Some(Json::Array(data))) = (self.models.as_ref().map(Models::local), list.get("data"))
-        {
+        if let Some(Json::Array(data)) = list.get("data") {
             let mut data = data.clone();
-            for name in local.names() {
+            for entry in &mut data {
+                entry.remove("root");
+            }
+            let local = self.models.as_ref().and_then(|m| m.local().ok());
+            for name in local.iter().flat_map(|l| l.names()) {
                 data.push(Json::Object(vec![
                     ("id".into(), Json::String(name.into())),
                     ("object".into(), Json::String("model".into())),

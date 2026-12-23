@@ -126,6 +126,14 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const [events, setEvents] = useState<string[] | null>(null)
   const m = status.models.find((x) => x.file === file)
   const loaded = m?.file === status.settings.model
+  const [limits, setLimits] = useState<{ context?: number; seqs?: number }>({})
+  useEffect(() => setLimits({}), [file])
+  const context = limits.context ?? status.settings.context
+  const seqs = limits.seqs ?? status.settings.seqs
+  const changes = {
+    ...(context !== status.settings.context && { context }),
+    ...(seqs !== status.settings.seqs && { seqs }),
+  }
   const catalog = useCatalog()
   const published = catalog.models?.find((x) => x.file === file)
   const repo = published?.repo
@@ -190,23 +198,40 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
               </span>
             </div>
             <ModelTags model={m} />
-            <div className="mt-1.5 mono text-[11.5px] break-all" style={{ color: "var(--ink-mut)" }}>{m.path}</div>
+            <div className="mt-1.5 mono text-[11.5px] break-all" style={{ color: "var(--ink-mut)" }}>{m.file}</div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button className="btn" onClick={() => ui.copy(m.path, "Copied file path")}>Copy path</button>
+            <button className="btn" onClick={() => ui.copy(m.file, "Copied file name")}>Copy file name</button>
             {loaded ? (
               <>
                 <button className="btn" onClick={() => ui.restart()}>Restart engine</button>
-                <a href="/settings" className="btn">Settings</a>
               </>
             ) : (
               <>
                 <button className="btn btn-danger" onClick={remove}>Remove</button>
-                <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load on server</button>
+                <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file, ...changes }, `Load ${m.file}?`)}>Load on server</button>
               </>
             )}
           </div>
         </div>
+      </div>
+
+      {/* One engine serves one model, so these are the server's limits, set where a model is loaded. */}
+      <div className="px-6 md:px-8 py-4 b-b flex items-center gap-x-8 gap-y-3 flex-wrap text-[12px]">
+        <div className="flex items-center gap-3" title="Largest window one agent can use.">
+          <span style={{ color: "var(--ink-mut)" }}>Context size</span>
+          <Seg value={context} onChange={(context) => setLimits({ ...limits, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"]]} />
+        </div>
+        <label className="flex items-center gap-3" title="Parallel slots (1 to 16); more wait in line.">
+          <span style={{ color: "var(--ink-mut)" }}>Agents at once</span>
+          <input type="range" min={1} max={16} value={seqs} onChange={(e) => setLimits({ ...limits, seqs: Number(e.target.value) })} className="w-[160px]" />
+          <span className="mono font-medium w-[22px] text-right">{seqs}</span>
+        </label>
+        {Object.keys(changes).length > 0 && (
+          loaded
+            ? <button className="btn btn-primary btn-sm" onClick={() => ui.apply(changes, "Apply and restart the engine?", () => setLimits({}))}>Apply & Restart</button>
+            : <span style={{ color: "var(--ink-mut)" }}>Applied when you load this model.</span>
+        )}
       </div>
 
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
@@ -243,11 +268,8 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
             )}
           </div>
           <div>
-            <div className="flex items-center justify-between gap-2">
-              <Title>Server settings</Title>
-              <a href="/settings" className="text-[11.5px]" style={{ color: "var(--ink-sec)" }}>Edit</a>
-            </div>
-            <Facts rows={[["Context limit", `${k(settings.context)} tokens`], ["Agents at once", settings.seqs], ["Memory left free", `${settings.headroom} MiB`], ["Address", status.address]]} />
+            <Title>Server settings</Title>
+            <Facts rows={[["Memory left free", `${status.settings.headroom} MiB`], ["Address", status.address]]} />
           </div>
           <div>
             <Title>File</Title>

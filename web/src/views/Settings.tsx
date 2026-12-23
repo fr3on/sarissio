@@ -34,6 +34,31 @@ type Config = { engine: string; gateway: string; files: string[]; memory?: { wei
 
 type Hardware = { machine: string; card: string; link: string; processor: string; memory: string; system: string; kernel: string; rocm: string; bios: string; error?: string }
 
+/** The token model downloads use. The server never sends it back. */
+function HubToken({ ui }: { ui: Ui }) {
+  const [saved, setSaved] = useState<boolean | null>(null)
+  const [token, setToken] = useState("")
+  const [busy, setBusy] = useState(false)
+  useEffect(() => void remote<{ set?: boolean }>("token").then((r) => setSaved(!!r.set)), [])
+  async function send(change: { do: "set"; token: string } | { do: "clear" }) {
+    setBusy(true)
+    const r = await remote<{ set?: boolean; name?: string; error?: string }>("token", change)
+    setBusy(false)
+    if (r.error) return ui.toast(r.error)
+    setSaved(!!r.set)
+    setToken("")
+    ui.toast(r.set ? `Token saved for ${r.name}` : "Token removed")
+  }
+  return (
+    <Row title="Hugging Face token" help={saved ? "Saved. Model downloads use it." : "Optional. Downloads use it; a read token is enough."}>
+      <input type="password" className="mono w-[190px]" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off"
+        placeholder={saved ? "replace the saved token" : "hf_..."} aria-label="Hugging Face token" />
+      <button className="btn btn-sm" disabled={busy || !token.trim()} onClick={() => send({ do: "set", token })}>Save</button>
+      {saved && <button className="btn btn-sm" disabled={busy} onClick={() => send({ do: "clear" })}>Remove</button>}
+    </Row>
+  )
+}
+
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void }) {
   const { session, status, ui, theme, setTheme, section, onImported } = props
   const current = status.settings
@@ -116,17 +141,6 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
         <div className="xl:col-span-8 px-7 py-6 min-w-0 b-b xl:border-b-0 xl:border-r">
           {/* Every section stays mounted, so edits survive moving between them. */}
           <div hidden={section !== "engine"} className="space-y-5">
-            <Group title="Limits" help="How much each agent can use. The model is chosen on the Models page."
-              footer={<><span style={{ color: "var(--ink-mut)" }}>Starts with the server: <span className="mono">{value.model}</span></span><a href="/models" className="btn btn-sm">Open Models</a></>}>
-              <Row title="Context size" help="Largest window one agent can use.">
-                <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"]]} />
-              </Row>
-              <Row title="Agents at once" help="Parallel slots (1 to 16); more wait in line.">
-                <input type="range" min={1} max={16} value={value.seqs} onChange={(e) => set({ seqs: Number(e.target.value) })} aria-label="Agents at once" className="w-[160px]" />
-                <span className="mono font-medium w-[26px] text-right">{value.seqs}</span>
-              </Row>
-            </Group>
-
             <Group title="Lifecycle & appearance" help="Cleanup, startup and the look of this app.">
               <Row title="Clean old chat content" help="Past this much of the context, old thinking and repeated tool output are removed.">
                 <input type="range" min={20} max={100} step={5} value={Math.round(value.threshold * 100)} onChange={(e) => set({ threshold: Number(e.target.value) / 100 })} aria-label="Cleanup threshold" className="w-[160px]" />
@@ -190,10 +204,8 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                 </Row>
               ))}
             </Group>
-            <Group title="Credentials" help="Secrets the server would need.">
-              <Row title="Hugging Face token" help="Not used yet: this app cannot download models, so it asks for no token.">
-                <input type="password" className="mono w-[190px]" disabled placeholder="comes with model downloads" aria-label="Hugging Face token" />
-              </Row>
+            <Group title="Credentials" help="Kept on the server, readable by its user only.">
+              <HubToken ui={ui} />
             </Group>
             <Group title="Connect coding agents" help="Ready-to-copy setup for this server.">
               <div className="px-5 py-4"><AgentGrid status={status} copy={ui.copy} /></div>

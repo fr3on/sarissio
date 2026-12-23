@@ -14,6 +14,7 @@ use sarissio_common::jv::{list, n, obj, s, text};
 use crate::paths::Paths;
 use crate::settings::yaml_value;
 use crate::system::{disk, put, read, run_checked, systemctl};
+use crate::token::curl_args;
 use crate::Result;
 
 const AUTHOR: &str = "sarissio";
@@ -22,20 +23,24 @@ const UNIT: &str = "sarissio-download";
 /// Left free on the disk after a download.
 const SPARE: u64 = 2_000_000_000;
 /// Run in its own unit. Everything it works on arrives as arguments, never in the text.
-const FETCH: &str = r#"if curl -fL -C - --retry 5 -sS -o "$2.part" "$1"; then
-  if echo "$3  $2.part" | sha256sum -c --status; then
-    mv "$2.part" "$2" && echo ok >"$4" && exit 0
+/// Run in its own unit. Everything it works on arrives as arguments, never in the text:
+/// address, file, checksum, result file, then anything more for curl. systemd-run fills in
+/// `${name}` in what it is given before bash sees it, so no braces are used.
+const FETCH: &str = r#"url=$1 out=$2 sum=$3 state=$4; shift 4
+if curl -fL -C - --retry 5 -sS "$@" -o "$out.part" "$url"; then
+  if echo "$sum  $out.part" | sha256sum -c --status; then
+    mv "$out.part" "$out" && echo ok >"$state" && exit 0
   fi
   # All of it arrived and it is wrong: carrying on from it could never succeed.
-  rm -f -- "$2.part"
+  rm -f -- "$out.part"
 fi
-echo failed >"$4""#;
+echo failed >"$state""#;
 
 pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
         "list" => published(paths),
         "download" => download(paths, text(args, "repo"), text(args, "file")),
-        "card" => readme(text(args, "repo")),
+        "card" => readme(paths, text(args, "repo")),
         "logo" => logo(paths, text(args, "org")),
         "remove" => remove(paths, text(args, "file")),
         "state" => state(paths),
@@ -77,15 +82,23 @@ fn ours(repo: &str) -> bool {
         .is_some_and(|(author, name)| author == AUTHOR && plain(name))
 }
 
-fn ask(url: &str) -> Result<Json> {
+/// A question to huggingface.co, with the user's token when there is one.
+fn ask(paths: &Paths, url: &str) -> Result<Json> {
     let done = Command::new("curl")
         .args(["-sfL", "--max-time", "15", url])
+        .args(curl_args(paths))
         .output()
         .map_err(|e| format!("curl: {e}"))?;
     let answer = done.status.success().then(|| String::from_utf8_lossy(&done.stdout));
     answer
         .and_then(|text| Json::parse(&text))
-        .ok_or_else(|| "Hugging Face did not answer.".to_owned())
+        .ok_or_else(|| {
+            if curl_args(paths).is_empty() {
+                "Hugging Face did not answer.".to_owned()
+            } else {
+                "Hugging Face did not answer, or refused the saved token (Settings, Network).".to_owned()
+            }
+        })
 }
 
 fn items(value: &Json) -> &[Json] {
@@ -96,12 +109,13 @@ fn items(value: &Json) -> &[Json] {
 }
 
 /// A model's card as written, for the app to show. Only our own repositories, and only so much.
-fn readme(repo: &str) -> Result<Json> {
+fn readme(paths: &Paths, repo: &str) -> Result<Json> {
     if !ours(repo) {
         return Err(format!("Only models under {AUTHOR} can be shown."));
     }
     let done = Command::new("curl")
         .args(["-sfL", "--max-time", "15", "--max-filesize", "200000"])
+        .args(curl_args(paths))
         .arg(format!("{HUB}/{repo}/raw/main/README.md"))
         .output()
         .map_err(|e| format!("curl: {e}"))?;
@@ -127,7 +141,7 @@ fn logo(paths: &Paths, org: &str) -> Result<Json> {
     let src = match fs::read_to_string(&kept) {
         Ok(src) => src,
         Err(_) => {
-            let about = ask(&format!("{HUB}/api/organizations/{org}/overview"))?;
+            let about = ask(paths, &format!("{HUB}/api/organizations/{org}/overview"))?;
             let url = text(&about, "avatarUrl");
             if !url.starts_with(AVATARS) {
                 return Err("That account has no picture.".into());
@@ -188,8 +202,8 @@ struct File {
 }
 
 /// The model files of a repository that can be checked after downloading.
-fn files(repo: &str) -> Result<Vec<File>> {
-    let tree = ask(&format!("{HUB}/api/models/{repo}/tree/main"))?;
+fn files(paths: &Paths, repo: &str) -> Result<Vec<File>> {
+    let tree = ask(paths, &format!("{HUB}/api/models/{repo}/tree/main"))?;
     let found = items(&tree).iter().filter_map(|entry| {
         let name = text(entry, "path");
         let lfs = entry.get("lfs")?;
@@ -229,8 +243,8 @@ fn card(model: &Json) -> Json {
     ])
 }
 
-fn models() -> Result<Vec<(String, Json)>> {
-    let found = ask(&format!("{HUB}/api/models?author={AUTHOR}&full=true&limit=20"))?;
+fn models(paths: &Paths) -> Result<Vec<(String, Json)>> {
+    let found = ask(paths, &format!("{HUB}/api/models?author={AUTHOR}&full=true&limit=20"))?;
     Ok(items(&found)
         .iter()
         .filter(|model| ours(text(model, "id")))
@@ -240,8 +254,8 @@ fn models() -> Result<Vec<(String, Json)>> {
 
 fn published(paths: &Paths) -> Result<Json> {
     let mut rows = Vec::new();
-    for (repo, about) in models()? {
-        for file in files(&repo)? {
+    for (repo, about) in models(paths)? {
+        for file in files(paths, &repo)? {
             let mut row = about.clone();
             row.set("repo", s(repo.as_str()));
             row.set("installed", Json::Bool(paths.engine_dir.join(&file.name).exists()));
@@ -265,7 +279,7 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
     if running()? {
         return Err("A download is already running.".into());
     }
-    let file = files(repo)?
+    let file = files(paths, repo)?
         .into_iter()
         .find(|f| f.name == name)
         .ok_or("That file is not in the repository.")?;
@@ -281,7 +295,7 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
             return Err("There is not enough free space on the disk.".into());
         }
     }
-    let about = models()?.into_iter().find(|m| m.0 == repo).map_or(Json::Null, |m| m.1);
+    let about = models(paths)?.into_iter().find(|m| m.0 == repo).map_or(Json::Null, |m| m.1);
     let mut card = String::new();
     about.write(&mut card);
     put(&target.with_extension("json"), &card)?;
@@ -295,7 +309,7 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
     let unit = format!("--unit={UNIT}");
     let url = format!("{HUB}/{repo}/resolve/main/{}", file.name);
     let (target, result) = (target.display().to_string(), state.display().to_string());
-    let args = [
+    let mut args = vec![
         "--user",
         "--collect",
         "--quiet",
@@ -309,6 +323,8 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
         &file.sha256,
         &result,
     ];
+    let header = curl_args(paths);
+    args.extend(header.iter().map(String::as_str));
     if let Err(e) = run_checked("systemd-run", &args) {
         put(&state, "failed\n")?;
         return Err(format!("Could not start the download: {e}"));

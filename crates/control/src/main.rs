@@ -16,6 +16,7 @@ mod services;
 mod settings;
 mod status;
 mod system;
+mod token;
 mod update;
 
 use std::env;
@@ -46,6 +47,7 @@ fn command(action: &str) -> Option<Command> {
         "config" => |paths, _| status::config(paths),
         "key" => |paths, _| keys::key(paths),
         "hardware" => |_, _| hardware::hardware(),
+        "token" => token::token,
         "history" => past::past,
         "update" => update::update,
         "hub" => hub::hub,
