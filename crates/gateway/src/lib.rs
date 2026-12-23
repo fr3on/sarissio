@@ -77,6 +77,12 @@ impl Gateway {
                 return http::linger(client);
             }
         }
+        // A web page in someone's browser must not drive the model. A browser names the
+        // page on every POST; agents name none.
+        if head.method == "POST" && !same_origin(&head.host, &head.headers) {
+            http::respond_error(client, "403 Forbidden", "not from another web page");
+            return http::linger(client);
+        }
         let mut request = match head.read_body() {
             Ok(request) => request,
             Err(e) => return refuse(client, &e),
@@ -259,6 +265,14 @@ impl Gateway {
         *body = out.into_bytes();
         Some(r)
     }
+}
+
+fn same_origin(host: &str, headers: &[String]) -> bool {
+    headers
+        .iter()
+        .filter_map(|h| h.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("origin"))
+        .all(|(_, o)| o.trim().split_once("://").is_some_and(|(_, at)| at == host))
 }
 
 fn refuse(client: &TcpStream, error: &io::Error) {

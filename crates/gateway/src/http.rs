@@ -6,8 +6,12 @@ use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use sarissio_common::deadline::Deadline;
+
 const MAX_HEAD: u64 = 64 * 1024;
 const MAX_BODY: usize = 64 * 1024 * 1024;
+const HEAD_TIME: Duration = Duration::from_secs(30);
+const BODY_TIME: Duration = Duration::from_secs(300);
 const CONNECT: Duration = Duration::from_secs(5);
 
 pub struct Request {
@@ -24,7 +28,8 @@ pub struct Head<'a> {
     pub path: String,
     pub headers: Vec<String>,
     length: usize,
-    reader: BufReader<&'a TcpStream>,
+    reader: BufReader<Deadline<'a>>,
+    pub host: String,
 }
 
 fn invalid(what: &str) -> io::Error {
@@ -32,7 +37,8 @@ fn invalid(what: &str) -> io::Error {
 }
 
 pub fn read_head(stream: &TcpStream) -> io::Result<Head<'_>> {
-    let mut reader = BufReader::new(stream);
+    let idle = stream.read_timeout()?.unwrap_or(HEAD_TIME);
+    let mut reader = BufReader::new(Deadline::new(stream, idle, HEAD_TIME));
     let mut head = (&mut reader).take(MAX_HEAD);
     let mut line = String::new();
     head.read_line(&mut line)?;
@@ -40,7 +46,7 @@ pub fn read_head(stream: &TcpStream) -> io::Result<Head<'_>> {
     let method = parts.next().ok_or_else(|| invalid("no method"))?.to_owned();
     let path = parts.next().ok_or_else(|| invalid("no path"))?.to_owned();
 
-    let (mut headers, mut length) = (Vec::new(), None);
+    let (mut headers, mut length, mut host) = (Vec::new(), None, String::new());
     loop {
         line.clear();
         if head.read_line(&mut line)? == 0 {
@@ -55,6 +61,14 @@ pub fn read_head(stream: &TcpStream) -> io::Result<Head<'_>> {
             return Err(invalid("header"));
         }
         let (name, value) = header.split_once(':').ok_or_else(|| invalid("header"))?;
+        // `Content-Length :` would pass the match below and be read upstream.
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        {
+            return Err(invalid("header name"));
+        }
         match name.to_ascii_lowercase().as_str() {
             "content-length" => {
                 let value = value.trim().parse().map_err(|_| invalid("length"))?;
@@ -63,7 +77,8 @@ pub fn read_head(stream: &TcpStream) -> io::Result<Head<'_>> {
                 }
             }
             "transfer-encoding" => return Err(invalid("chunked requests are not supported")),
-            "connection" | "host" | "expect" => {}
+            "host" => host = value.trim().to_owned(),
+            "connection" | "expect" => {}
             _ => headers.push(header.to_owned()),
         }
     }
@@ -77,6 +92,7 @@ pub fn read_head(stream: &TcpStream) -> io::Result<Head<'_>> {
         headers,
         length,
         reader,
+        host,
     })
 }
 
@@ -84,6 +100,7 @@ impl Head<'_> {
     pub fn read_body(mut self) -> io::Result<Request> {
         // Grow with what arrives rather than trusting the announced length.
         let mut body = Vec::new();
+        self.reader.get_mut().allow(BODY_TIME);
         (&mut self.reader).take(self.length as u64).read_to_end(&mut body)?;
         if body.len() != self.length {
             return Err(invalid("body cut short"));
