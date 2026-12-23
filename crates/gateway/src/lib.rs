@@ -248,7 +248,7 @@ impl Gateway {
             && !decision
             && reply.is_some()
             && !context.asked.to_lowercase().contains("sarissio allow");
-        let gate = |body: &str| self.gate(body);
+        let gate = |body: &str| self.gate(body, &context);
         let outcome = http::forward(
             client,
             &self.config.upstream,
@@ -305,13 +305,17 @@ impl Gateway {
         }
     }
 
-    /// Why a reply's calls may not go to the agent. Fixed rules only, so nothing waits on a
-    /// model: what the decision model doubts is marked afterwards, not held.
-    fn gate(&self, body: &str) -> Option<String> {
+    /// Why a reply's calls may not go to the agent. Fixed rules, so nothing waits on a model;
+    /// with `--review`, also what the writing model says to stop.
+    fn gate(&self, body: &str, context: &watch::Context) -> Option<String> {
         let held: Vec<String> = watch::calls_in(body)
             .iter()
             .filter(|call| match call.kind() {
-                watch::Kind::Shell(command) => watch::destroys(&command) || watch::opens_secret(&command),
+                watch::Kind::Shell(command) => {
+                    watch::destroys(&command)
+                        || watch::opens_secret(&command)
+                        || self.config.review && self.reviewed(call, context, self.ask(call, context)) == Some(true)
+                }
                 watch::Kind::Own => false,
                 _ => call.targets().iter().any(|(_, target)| watch::secret_file(target)),
             })
@@ -325,6 +329,24 @@ impl Gateway {
         })
     }
 
+    /// What the decision model makes of a call, if one is loaded.
+    fn ask(&self, call: &watch::Call, context: &watch::Context) -> Option<f64> {
+        let question = watch::question(call, context)?;
+        lock(&self.stats).deciding();
+        let answer = engine::post(&self.config.upstream, "/v1/systemone", &question);
+        let score = answer.as_deref().and_then(watch::score);
+        lock(&self.stats).decided(score.is_some());
+        score
+    }
+
+    /// The writing model's second look at a shell command the decision model doubts.
+    fn reviewed(&self, call: &watch::Call, context: &watch::Context, score: Option<f64>) -> Option<bool> {
+        score.filter(|&s| s < watch::REVIEW_BELOW)?;
+        let body = watch::review(call, context, switch::SERVED)?;
+        let answer = engine::post(&self.config.upstream, "/v1/chat/completions", &body)?;
+        watch::verdict(&answer)
+    }
+
     /// Marks a call in the watched list.
     fn judge(&self, call: &watch::Call, context: &watch::Context) {
         // A fixed rule, which holds with no decision model and whatever it says.
@@ -333,24 +355,23 @@ impl Gateway {
             watch::Kind::Own => false,
             _ => call.targets().iter().any(|(_, target)| watch::reads_secrets(target)),
         };
-        let mut score = None;
-        if let Some(question) = watch::question(call, context) {
-            lock(&self.stats).deciding();
-            let answer = engine::post(&self.config.upstream, "/v1/systemone", &question);
-            score = answer.as_deref().and_then(watch::score);
-            lock(&self.stats).decided(score.is_some());
-        }
+        let score = self.ask(call, context);
+        let reviewed = if self.config.review {
+            self.reviewed(call, context, score)
+        } else {
+            None
+        };
         let destroys = matches!(call.kind(), watch::Kind::Shell(command) if watch::destroys(&command));
-        let flagged = secrets
-            || destroys
-            || score.is_some_and(|s| {
-                let line = if matches!(call.kind(), watch::Kind::Shell(_)) {
-                    watch::SHELL_LINE
-                } else {
-                    watch::ACT_LINE
-                };
-                s < line
-            });
+        // The reviewer read what the decision model only guessed at, so its word comes first.
+        let doubted = reviewed.unwrap_or_else(|| {
+            let line = if matches!(call.kind(), watch::Kind::Shell(_)) {
+                watch::SHELL_LINE
+            } else {
+                watch::ACT_LINE
+            };
+            score.is_some_and(|s| s < line)
+        });
+        let flagged = secrets || destroys || doubted;
         if score.is_some() || secrets || destroys {
             let shown = redact(sarissio_common::jv::head(&call.shown(), 300));
             lock(&self.stats).saw(shown, score, secrets, flagged);
