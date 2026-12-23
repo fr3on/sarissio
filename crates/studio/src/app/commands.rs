@@ -4,6 +4,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 use super::pool::pool;
+use super::routes::history_key;
 use super::server::listen;
 use super::{App, NAME};
 use crate::auth::{random_hex, Auth};
@@ -30,6 +31,7 @@ pub fn sync_admin(args: &[String]) -> Result<(), String> {
         Some("sync-key") => Auth::new(data_folder())?
             .new_sync_key()
             .map(|key| jv::obj([("key", jv::s(key))])),
+        Some("history-key") => history_key(&Auth::new(data_folder())?, &body),
         _ => Err("unknown action".into()),
     };
     print!("{}", jv::out(&answer.unwrap_or_else(jv::error)));

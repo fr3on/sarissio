@@ -1,4 +1,4 @@
-//! The MCP server (stdin and stdout) that gives coding agents `search` and `read`, and with
+//! The MCP server (over stdin and stdout, or the web app's `/mcp`) that gives coding agents `search` and `read`, and with
 //! `--web` also `error_search`.
 
 use std::io::{BufRead, Write};
@@ -86,30 +86,29 @@ impl History {
     }
 }
 
+/// The reply to one message, or nothing for a notification, which gets no answer.
+pub(crate) fn respond(history: &History, message: &Json, web: bool) -> Option<Json> {
+    let (id, method) = (message.get("id")?, message.get("method").and_then(Json::as_str)?);
+    let params = message.get("params").unwrap_or(&Json::Null);
+    let (name, result) = match history.handle(method, params, web) {
+        Some(result) => ("result", result),
+        None => (
+            "error",
+            jv::obj([("code", jv::n(-32601)), ("message", jv::s("method not found"))]),
+        ),
+    };
+    Some(jv::obj([("jsonrpc", jv::s("2.0")), ("id", id.clone()), (name, result)]))
+}
+
 /// Answer MCP requests, one per line, until the input ends.
 pub fn serve(input: impl BufRead, mut output: impl Write, web: bool) -> std::io::Result<()> {
     let history = History::from_env();
     for line in input.split(b'\n') {
-        let Some(message) = Json::parse(&String::from_utf8_lossy(&line?)) else {
-            continue;
-        };
-        let (Some(id), Some(method)) = (message.get("id"), message.get("method").and_then(Json::as_str)) else {
-            continue; // notifications need no answer
-        };
-        let params = message.get("params").unwrap_or(&Json::Null);
-        let reply = match history.handle(method, params, web) {
-            Some(result) => jv::obj([("jsonrpc", jv::s("2.0")), ("id", id.clone()), ("result", result)]),
-            None => jv::obj([
-                ("jsonrpc", jv::s("2.0")),
-                ("id", id.clone()),
-                (
-                    "error",
-                    jv::obj([("code", jv::n(-32601)), ("message", jv::s("method not found"))]),
-                ),
-            ]),
-        };
-        writeln!(output, "{}", jv::out(&reply))?;
-        output.flush()?;
+        let message = Json::parse(&String::from_utf8_lossy(&line?));
+        if let Some(reply) = message.and_then(|m| respond(&history, &m, web)) {
+            writeln!(output, "{}", jv::out(&reply))?;
+            output.flush()?;
+        }
     }
     Ok(())
 }

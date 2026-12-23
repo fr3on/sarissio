@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
 import { Table, num, td } from "@/components/bits"
+import { HistoryTools } from "@/components/HistoryTools"
 import { SyncAgent } from "@/components/SyncAgent"
 import { call } from "@/lib/api"
 
@@ -125,6 +126,10 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
             </span>
           </div>
         ))}
+      </Box>
+
+      <Box title="History for your agents" help="An address agents connect to instead of SSH. It can read chats, never change them.">
+        <div className="px-5 py-3.5"><HistoryTools /></div>
       </Box>
 
       <section>

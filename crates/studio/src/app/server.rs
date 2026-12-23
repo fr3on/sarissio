@@ -10,7 +10,9 @@ use super::files::{self, downloads};
 use super::reply::{answer_with, reply};
 use super::{App, NAME};
 use crate::auth::same;
+use crate::history::History;
 use crate::jv::{self, Json};
+use crate::mcp;
 use crate::sync;
 
 pub(crate) const PAGES: [&str; 7] = ["requests", "logs", "search", "pool", "models", "settings", "setup"];
@@ -68,6 +70,33 @@ impl App {
         // Refuses other names pointed at this machine (DNS rebinding).
         if !self.hosts.contains(&host) {
             return plain("403 Forbidden", "wrong host");
+        }
+        // Agents reading the chat history: a key instead of a session, and never a browser.
+        let (route, query) = target.split_once('?').unwrap_or((&target, ""));
+        if route == "/mcp" {
+            if !self.server || origin.is_some() || !self.auth.history_key_is(&bearer) {
+                return plain("401 Unauthorized", "that history key is not right");
+            }
+            // There is no stream to listen on: each message is a POST with its own answer.
+            if method != "POST" {
+                return plain("405 Method Not Allowed", "send messages with POST");
+            }
+            let Some(length) = length.filter(|l| *l <= MAX_BODY) else {
+                return plain("413 Payload Too Large", "too large");
+            };
+            let mut body = vec![0; length];
+            reader.get_mut().set_limit(MAX_BODY as u64);
+            reader.read_exact(&mut body)?;
+            let Some(message) = Json::parse(&String::from_utf8_lossy(&body)) else {
+                return plain("400 Bad Request", "bad message");
+            };
+            // Online error search only for an address that asks for it.
+            let web = query.split('&').any(|part| part == "web=1");
+            // What a search from this machine finds, its own opencode chats included.
+            return match mcp::respond(&History::from_env(), &message, web) {
+                Some(answer) => reply(stream, "200 OK", "application/json", jv::out(&answer).as_bytes()),
+                None => reply(stream, "202 Accepted", "text/plain", b""),
+            };
         }
         match method.as_str() {
             "GET" => {

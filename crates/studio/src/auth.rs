@@ -185,6 +185,37 @@ impl Auth {
         !kept.trim().is_empty() && Self::stored(key).is_ok_and(|h| same(h.as_bytes(), kept.trim().as_bytes()))
     }
 
+    /// A new key for agents to read the chat history over the network; any older one stops
+    /// working. It is not the sync key: that one writes chats, this one only reads them.
+    pub fn new_history_key(&self) -> Result<String, String> {
+        let key = random_hex(32)?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(self.folder.join("history-key"))
+            .and_then(|mut f| writeln!(f, "{}", Self::stored(&key)?))
+            .map_err(|e| e.to_string())?;
+        Ok(key)
+    }
+
+    pub fn history_key_is(&self, key: &str) -> bool {
+        let kept = fs::read_to_string(self.folder.join("history-key")).unwrap_or_default();
+        !kept.trim().is_empty() && Self::stored(key).is_ok_and(|h| same(h.as_bytes(), kept.trim().as_bytes()))
+    }
+
+    pub fn has_history_key(&self) -> bool {
+        self.folder.join("history-key").exists()
+    }
+
+    pub fn remove_history_key(&self) -> Result<(), String> {
+        match fs::remove_file(self.folder.join("history-key")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
     /// Only a hash is kept. One round is enough: the key is long and random.
     fn stored(key: &str) -> std::io::Result<String> {
         derive(key.as_bytes(), b"sarissio-sync", 1)
@@ -194,7 +225,7 @@ impl Auth {
 
     /// Forgotten password, from the machine itself: the account goes, chats stay.
     pub fn reset(folder: &std::path::Path) -> Result<PathBuf, String> {
-        for name in ["account.db", "set-up", "setup-code", "sync-key"] {
+        for name in ["account.db", "set-up", "setup-code", "sync-key", "history-key"] {
             let _ = fs::remove_file(folder.join(name));
         }
         Ok(Auth::new(folder.to_owned())?.code_file())

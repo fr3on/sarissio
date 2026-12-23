@@ -7,12 +7,31 @@ use sarissio_common::install::STUDIO;
 use super::jobs::{lock, queue_json};
 use super::pool::pool;
 use super::App;
+use crate::auth::Auth;
 use crate::jv::{self, text, Json};
 use crate::studio::Remote;
 use crate::sync;
 
 /// What the app on your computer passes to the server, and the command that answers it there.
-pub(crate) const SYNC_ACTIONS: [&str; 7] = ["sync", "sync-set", "sync-options", "sync-key", "map", "search", "read"];
+pub(crate) const SYNC_ACTIONS: [&str; 8] = [
+    "sync",
+    "sync-set",
+    "sync-options",
+    "sync-key",
+    "history-key",
+    "map",
+    "search",
+    "read",
+];
+
+/// Make or remove the key agents read the history with, or say whether there is one.
+pub(crate) fn history_key(auth: &Auth, body: &Json) -> Result<Json, String> {
+    match text(body, "do") {
+        "new" => auth.new_history_key().map(|key| jv::obj([("key", jv::s(key))])),
+        "remove" => auth.remove_history_key().map(|()| jv::obj([("on", Json::Bool(false))])),
+        _ => Ok(jv::obj([("on", Json::Bool(auth.has_history_key()))])),
+    }
+}
 
 impl App {
     pub(crate) fn on_server(&self, remote: &Remote, action: &str, body: &Json) -> Json {
@@ -35,6 +54,7 @@ impl App {
         Some(match path {
             "/api/apply" => Ok(self.apply(body)),
             "/api/sync-key" => self.auth.new_sync_key().map(|key| jv::obj([("key", jv::s(key))])),
+            "/api/history-key" => history_key(&self.auth, body),
             "/api/setup-done" => self.auth.finish_setup().map(|()| jv::obj([])),
             "/api/jobs" => Ok(queue_json(&self.queue.lock().unwrap_or_else(|e| e.into_inner()))),
             "/api/studio" if text(body, "action") == "apply" => Ok(jv::error("Changes are applied through the queue.")),

@@ -45,6 +45,7 @@ fn nothing_is_open_without_a_session() {
         job: Arc::default(),
     };
     let sync = app.auth.new_sync_key().unwrap();
+    let reading = app.auth.new_history_key().unwrap();
     let code = std::fs::read_to_string(app.auth.code_file()).unwrap();
     std::thread::spawn(move || accept(Arc::new(app), listener));
     let ask = |path: &str, extra: &str, body: &str| {
@@ -75,6 +76,7 @@ fn nothing_is_open_without_a_session() {
         "jobs",
         "setup-done",
         "sync-key",
+        "history-key",
         "delete",
         "logout",
         "unknown",
@@ -113,6 +115,42 @@ fn nothing_is_open_without_a_session() {
         ask("/api/map", &format!("{token}{keyed}"), "{}").starts_with("HTTP/1.1 401"),
         "the key is not a session"
     );
+    // The history key opens `/mcp` and nothing else; the sync key does not open it.
+    let read = format!("Authorization: Bearer {reading}\r\n");
+    let list = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+    for (who, extra) in [
+        ("nobody", String::new()),
+        ("the sync key", keyed.clone()),
+        ("a session token", token.to_owned()),
+        ("a browser", format!("{read}Origin: http://{address}\r\n")),
+    ] {
+        assert!(ask("/mcp", &extra, list).starts_with("HTTP/1.1 401"), "{who}");
+    }
+    assert!(
+        ask("/api/agent", &read, "{}").starts_with("HTTP/1.1 401"),
+        "it cannot write"
+    );
+    let plain = ask("/mcp", &read, list);
+    assert!(
+        plain.starts_with("HTTP/1.1 200") && plain.contains("\"search\"") && !plain.contains("error_search"),
+        "{plain}"
+    );
+    assert!(
+        ask("/mcp?web=1", &read, list).contains("error_search"),
+        "asked for online search"
+    );
+    let note = ask(
+        "/mcp",
+        &read,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+    );
+    assert!(note.starts_with("HTTP/1.1 202"), "{note}");
+    let mut stream = TcpStream::connect(&address).unwrap();
+    write!(stream, "GET /mcp HTTP/1.1\r\nHost: {address}\r\n{read}\r\n").unwrap();
+    let mut got = String::new();
+    stream.read_to_string(&mut got).unwrap();
+    assert!(got.starts_with("HTTP/1.1 405"), "{got}");
+
     let elsewhere = format!("{token}Origin: http://evil.example\r\n");
     assert!(ask("/api/session", &elsewhere, "{}").starts_with("HTTP/1.1 403"));
     let made = ask(

@@ -131,16 +131,36 @@ yet trim or pin effort on this API.
 
 ## Search past chats from an agent
 
-`sarissio mcp` is an MCP server (stdio) with `search` and `read` over opencode's chats and
-the chats stored on that machine (imported Claude Code ones and, on the server, synced ones).
-`search` returns one hit per chat and day before any second one, and takes `from` and `to` dates. In opencode, add it to `~/.config/opencode/opencode.json`
-under `mcp.servers.history` with `codemode: false`.
+Agents can search the chats kept on the server over MCP, with two tools: `search` (one hit
+per chat and day before any second one, with `from` and `to` dates) and `read`. In the web
+app, make a history key under Settings, Sync & Import, then add this to
+`~/.config/opencode/opencode.json`:
+
+```json
+"mcp": {
+  "servers": {
+    "history": {
+      "type": "remote",
+      "url": "http://SERVER:25600/mcp",
+      "oauth": false,
+      "codemode": false,
+      "headers": { "Authorization": "Bearer YOUR-HISTORY-KEY" }
+    }
+  }
+}
+```
+
+The key only reads, and the sync key does not open this address. It travels over plain HTTP
+with your chats, so use it on a network you trust. To keep the traffic encrypted, or without
+a key, run the same tools over SSH instead: `"type": "local"` with
+`"command": ["ssh", "you@SERVER", ".local/bin/sarissio", "mcp"]`.
 
 ### Look up errors online
 
-`sarissio mcp --web` adds a third tool, `error_search`: it looks an error message up on
-Stack Overflow and in GitHub issues (in one project, if the agent names it). It is off without
-`--web`, because it is the one thing here that sends text outside your network.
+Ending the address with `/mcp?web=1` (or running `sarissio mcp --web`) adds a third tool,
+`error_search`: it looks an error message up on Stack Overflow and in GitHub issues (in one
+project, if the agent names it). It is off otherwise, because it is the one thing here that
+sends text outside your network.
 
 - What is sent: one line of the message, with keys, paths, addresses and your user and
   machine names taken out by pattern. Patterns can miss things, such as a project's or a
