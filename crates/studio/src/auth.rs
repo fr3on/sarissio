@@ -108,6 +108,8 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
 struct Session {
     began: Instant,
     used: Instant,
+    /// The salt of the account it was made for: a reset or a new account ends it.
+    account: String,
 }
 
 impl Session {
@@ -261,6 +263,14 @@ impl Auth {
             .map(|r| r.text(0).to_owned()))
     }
 
+    fn salt(&self) -> Option<String> {
+        if !self.folder.join("account.db").exists() {
+            return None;
+        }
+        let rows = self.db().ok()?.query("select salt from account", &[]).ok()?;
+        rows.first().map(|r| r.text(0).to_owned())
+    }
+
     /// Make the account; returns a session.
     pub fn create(&self, from: IpAddr, name: &str, password: &str, code: &str) -> Result<String, String> {
         let _one = held(&self.hashing);
@@ -287,6 +297,11 @@ impl Auth {
         )?;
         let _ = fs::remove_file(self.code_file());
         self.forget(from);
+        // Nothing made under an earlier account carries over to this one.
+        held(&self.sessions).clear();
+        for name in ["sync-key", "history-key"] {
+            let _ = fs::remove_file(self.folder.join(name));
+        }
         self.begin()
     }
 
@@ -325,6 +340,7 @@ impl Auth {
 
     fn begin(&self) -> Result<String, String> {
         let token = random_hex(32)?;
+        let account = self.salt().ok_or("there is no account")?;
         let mut sessions = held(&self.sessions);
         sessions.retain(|_, s| s.live());
         if sessions.len() >= SESSIONS {
@@ -337,6 +353,7 @@ impl Auth {
             Session {
                 began: Instant::now(),
                 used: Instant::now(),
+                account,
             },
         );
         Ok(token)
@@ -344,9 +361,10 @@ impl Auth {
 
     /// Whether this session is signed in; using it keeps it alive.
     pub fn signed_in(&self, token: &str) -> bool {
+        let Some(account) = self.salt() else { return false };
         let mut sessions = held(&self.sessions);
         match sessions.get_mut(token) {
-            Some(session) if session.live() => {
+            Some(session) if session.live() && session.account == account => {
                 session.used = Instant::now();
                 true
             }
@@ -396,6 +414,13 @@ mod tests {
             .unwrap_err()
             .starts_with("Too many"));
         assert!(auth.sign_in(here, "me", "long enough").is_ok());
+        // A reset from the command line ends sessions and keys, also in a running app.
+        let old = auth.sign_in(here, "me", "long enough").unwrap();
+        let code = fs::read_to_string(Auth::reset(&folder).unwrap()).unwrap();
+        assert!(!auth.signed_in(&old));
+        let history = auth.new_history_key().unwrap();
+        auth.create(here, "me", "long enough", &code).unwrap();
+        assert!(!auth.signed_in(&old) && !auth.history_key_is(&history));
         fs::remove_dir_all(folder).unwrap();
     }
 }
