@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
-import { Table, num, td } from "@/components/bits"
 import { HistoryTools } from "@/components/HistoryTools"
 import { SyncAgent } from "@/components/SyncAgent"
 import { call } from "@/lib/api"
+import { colorOf } from "@/lib/chats"
 
 type Computer = { name: string; ago: number; error: string }
 type Project = { computer: string; tool: "claude" | "opencode"; project: string; chats: number; bytes: number; enabled: boolean; synced: number }
@@ -41,6 +41,8 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
   const [note, setNote] = useState("")
   const [tool, setTool] = useState("all")
   const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [query, setQuery] = useState("")
+  const [sort, setSort] = useState<"bytes" | "chats" | "name">("bytes")
 
   const load = useCallback(async () => {
     const r = await call<Sync>("sync")
@@ -68,15 +70,27 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
   }
 
   if (!data) return <div className="text-[12.5px]" style={{ color: "var(--ink-mut)" }}>{note || "Loading…"}</div>
-  const rows = data.projects.filter((p) => tool === "all" || p.tool === tool)
+  const rows = data.projects
+    .filter((p) => (tool === "all" || p.tool === tool) && short(p.project).toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => (sort === "name" ? short(a.project).localeCompare(short(b.project)) : b[sort] - a[sort]))
   const open = rows.filter((p) => !p.enabled) // what can still be picked
-  const chosen = open.filter((p) => picked.has(id(p)))
-  const every = open.length > 0 && chosen.length === open.length
-  const selectAll = (
-    <input type="checkbox" aria-label="Select all" title="Select all" disabled={!open.length} checked={every || (rows.length > 0 && !open.length)}
-      ref={(box) => { if (box) box.indeterminate = chosen.length > 0 && !every }}
-      onChange={() => setPicked(new Set(every ? [] : open.map(id)))} />
+  const syncing = rows.filter((p) => p.enabled)
+  // A choice hidden by the search is still a choice.
+  const chosen = data.projects.filter((p) => !p.enabled && picked.has(id(p)))
+  const every = open.length > 0 && open.every((p) => picked.has(id(p)))
+  const flip = (names: string[], add: boolean) => {
+    const next = new Set(picked)
+    for (const name of names) add ? next.add(name) : next.delete(name)
+    setPicked(next)
+  }
+  const label = (p: Project) => (
+    <span className="imp-name" title={`${p.computer}: ${p.project}`}>
+      <span className="dot" style={{ width: 7, height: 7, background: colorOf(NAME[p.tool]) }} />
+      <span dir="auto">{short(p.project)}{data.computers.length > 1 ? ` · ${p.computer}` : ""}</span>
+    </span>
   )
+  // The server can hold chats that are no longer on the computer.
+  const arrived = (p: Project) => (p.synced < p.chats ? `${p.synced} of ${p.chats} chats` : p.synced > p.chats ? `${p.synced} chats · ${p.synced - p.chats} only on server` : `all ${p.chats} chats`)
   const on = SOURCES.filter(([key]) => key && !data.paused.includes(key)).length
   const connected = data.computers.filter((c) => c.ago < 90)
 
@@ -133,41 +147,61 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
       </Box>
 
       <section>
-        <div className="flex items-end justify-between b-b pb-3 mb-4 gap-4 flex-wrap">
-          <div>
-            <h2 className="text-[17px] font-semibold tracking-[-0.02em] m-0">Import chats</h2>
-            <p className="text-[12.5px] mt-0.5 mb-0" style={{ color: "var(--ink-sec)" }}>Project by project. An imported project stays in sync.</p>
-          </div>
-          <select value={tool} onChange={(e) => setTool(e.target.value)} aria-label="Tool">
-            <option value="all">All tools</option><option value="claude">Claude Code</option><option value="opencode">opencode</option>
+        <div className="b-b pb-3 mb-4">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em] m-0">Import chats</h2>
+          <p className="text-[12.5px] mt-0.5 mb-0" style={{ color: "var(--ink-sec)" }}>Project by project. An imported project stays in sync.</p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap mb-3">
+          <input type="text" dir="auto" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a project…" aria-label="Find a project" className="w-[220px]" />
+          {([["all", "All tools"], ["claude", "Claude Code"], ["opencode", "opencode"]] as const).map(([key, name]) => (
+            <button key={key} type="button" className={`btn btn-sm ${tool === key ? "btn-primary" : ""}`} aria-pressed={tool === key} onClick={() => setTool(key)}>{name}</button>
+          ))}
+          <span className="flex-1" />
+          <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort by">
+            <option value="bytes">Largest first</option><option value="chats">Most chats</option><option value="name">Name</option>
           </select>
         </div>
-        <div className="b-all rounded-[8px] overflow-auto max-h-[420px]" style={{ background: "var(--bg-canvas)" }}>
-          <Table head={[[selectAll], ["Tool"], ["Project folder"], ["Chats", true], ["Here", true], ["Size", true], ["State", true]]}>
-            {rows.map((p) => (
-              <tr key={id(p)} className="row-hover">
-                <td className={td}>
-                  <input type="checkbox" aria-label={`Select ${short(p.project)}`} disabled={p.enabled} checked={p.enabled || picked.has(id(p))}
-                    onChange={() => { const next = new Set(picked); if (!next.delete(id(p))) next.add(id(p)); setPicked(next) }} />
-                </td>
-                <td className={`${td} whitespace-nowrap`}>{NAME[p.tool]}</td>
-                <td className={td}><span className="mono text-[11.5px] block truncate max-w-[220px]" title={`${p.computer}: ${p.project}`}>{short(p.project)}</span></td>
-                <td className={num}>{p.chats}</td>
-                <td className={num}>{p.synced}</td>
-                <td className={`${num} whitespace-nowrap`}>{size(p.bytes)}</td>
-                <td className={`${td} text-right text-[11.5px] whitespace-nowrap`}>
-                  {p.enabled ? <button className="btn btn-sm" onClick={() => set(p, false)}>{p.synced ? "Remove" : "Waiting · cancel"}</button> : <span style={{ color: "var(--ink-mut)" }}>Ready</span>}
-                </td>
-              </tr>
-            ))}
-          </Table>
-          {!rows.length && <div className="p-5 text-center text-[12px]" style={{ color: "var(--ink-mut)" }}>Projects appear once a computer connects.</div>}
-        </div>
-        <div className="mt-4 flex items-center justify-between gap-3 flex-wrap">
-          <span className="flex items-center gap-3 mono text-[11.5px]" style={{ color: "var(--ink-sec)" }}>
-            {chosen.length} project(s) · {chosen.reduce((n, p) => n + p.chats, 0)} chat(s) selected
-          </span>
-          <button className="btn btn-primary" disabled={!chosen.length} onClick={async () => { for (const p of chosen) await set(p, true); setPicked(new Set()) }}>Import selected</button>
+        <div className="imp">
+          <div className="imp-list">
+            {open.length > 0 && (
+              <>
+                <label className="imp-group cursor-pointer">
+                  <input type="checkbox" checked={every} onChange={() => flip(open.map(id), !every)} />
+                  Ready to import · {open.length}
+                </label>
+                {open.map((p) => (
+                  <label key={id(p)} className="imp-row">
+                    <input type="checkbox" checked={picked.has(id(p))} onChange={() => flip([id(p)], !picked.has(id(p)))} />
+                    {label(p)}
+                    <span className="imp-meta">{p.chats} chat{p.chats === 1 ? "" : "s"} · {size(p.bytes)}</span>
+                    <span />
+                  </label>
+                ))}
+              </>
+            )}
+            {syncing.length > 0 && (
+              <>
+                <div className="imp-group">Syncing · {syncing.length}</div>
+                {syncing.map((p) => (
+                  <div key={id(p)} className="imp-row">
+                    <span style={{ color: p.synced ? "var(--ok)" : "var(--ink-mut)" }}>{p.synced ? "✓" : "…"}</span>
+                    {label(p)}
+                    <span>
+                      <span className="imp-track"><i style={{ width: `${Math.min(100, (100 * p.synced) / (p.chats || 1))}%` }} /></span>
+                      <span className="imp-meta">{p.synced ? arrived(p) : "waiting for the next sync"}</span>
+                    </span>
+                    <button type="button" className="btn btn-sm justify-self-end" onClick={() => set(p, false)}>{p.synced ? "Remove" : "Cancel"}</button>
+                  </div>
+                ))}
+              </>
+            )}
+            {!rows.length && <div className="p-5 text-center text-[12px]" style={{ color: "var(--ink-mut)" }}>{data.projects.length ? "No project matches." : "Projects appear once a computer connects."}</div>}
+          </div>
+          <div className="imp-foot">
+            <span className="imp-meta flex-1">{chosen.length} project(s) · {chosen.reduce((n, p) => n + p.chats, 0)} chat(s) · {chosen.length ? size(chosen.reduce((n, p) => n + p.bytes, 0)) : "0 KB"} selected</span>
+            {chosen.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setPicked(new Set())}>Clear</button>}
+            <button className="btn btn-primary" disabled={!chosen.length} onClick={async () => { for (const p of chosen) await set(p, true); setPicked(new Set()) }}>Import selected</button>
+          </div>
         </div>
       </section>
       {note && <div role="status" className="text-[12px]" style={{ color: "var(--ink-mut)" }}>{note}</div>}

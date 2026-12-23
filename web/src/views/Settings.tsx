@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Label, Seg } from "@/components/bits"
 import { AgentGrid } from "@/components/AgentGrid"
+import { ConfigCards } from "@/components/ConfigCards"
 import { Group, Mono, Row } from "@/components/Panel"
 import { gb, k } from "@/lib/format"
 import { remote, type Settings as Values, type Status } from "@/lib/studio"
@@ -96,17 +97,6 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
     ["ROCm", hardware.rocm],
     ["BIOS", hardware.bios],
   ] as [string, string][]).filter(([, v]) => v)
-  const summary: [string, string, boolean][] = [
-    ["Model", value.model, "model" in changes],
-    ["Context limit", `${k(value.context)} tokens`, "context" in changes],
-    ["Agents at once", `${value.seqs} slots`, "seqs" in changes],
-    ["Token pool", pool ? `${k(pool)} (${k(pool / current.seqs)}/agent)` : "—", false],
-    ["Active GPUs", "1× R9700", false],
-    ["Split mode", "single card", false],
-    ["Memory left free", `${value.headroom} MiB`, "headroom" in changes],
-    ["Listen address", value.listen, "listen" in changes],
-    ["API key", value.auth ? "required" : "off", "auth" in changes],
-  ]
   async function reveal() {
     const r = await remote<{ key: string }>("key")
     if (r.error) return ui.toast(r.error)
@@ -239,42 +229,16 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
           </div>
         </div>
 
-        <aside className="xl:col-span-4 px-7 py-6 min-w-0 flex flex-col gap-6" style={{ background: "var(--bg-subtle)" }}>
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <Label>Effective config</Label>
-              <span className="mono text-[10.5px]" style={{ color: changed.length ? "var(--warn)" : "var(--ok)" }}>{changed.length ? `${changed.length} unsaved` : "in sync"}</span>
-            </div>
-            <div className="divide-y b-t b-b">
-              {summary.map(([name, v, edited]) => (
-                <div key={name} className="flex items-center justify-between gap-3 py-2 text-[12px]">
-                  <span style={{ color: "var(--ink-mut)" }}>{name}</span>
-                  <span className="mono text-right truncate max-w-[65%]" style={{ color: edited ? "var(--warn)" : "var(--ink)", fontWeight: edited ? 600 : 400 }}>{v}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <Label>Memory budget</Label>
-              <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{card ? `${card.toFixed(1)} GiB VRAM` : "—"}</span>
-            </div>
-            {rest === null ? <div className="text-[12px]" style={{ color: "var(--ink-mut)" }}>The engine has not reported it.</div> : (
-              <>
-                <div className="h-[8px] w-full rounded-[4px] overflow-hidden flex" style={{ background: "var(--bg-hover)" }}>
-                  <div style={{ width: `${(100 * weights!) / card}%`, background: "var(--accent)" }} />
-                  <div style={{ width: `${(100 * cache!) / card}%`, background: "var(--ok)" }} />
-                  <div style={{ width: `${(100 * rest) / card}%`, background: "var(--warn)" }} />
-                </div>
-                <div className="flex items-center justify-between gap-2 flex-wrap mt-2 mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>
-                  {([["var(--accent)", "Model", weights!], ["var(--ok)", "Token cache", cache!], ["var(--warn)", "Buffers & free", rest]] as const).map(([color, name, v]) => (
-                    <span key={name} className="inline-flex items-center gap-1"><span className="dot" style={{ width: 6, height: 6, background: color }} />{name} {v.toFixed(1)}</span>
-                  ))}
-                </div>
-                <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>As the engine reported when it last started.</div>
-              </>
-            )}
-          </div>
+        <aside className="xl:col-span-4 px-5 py-6 min-w-0 flex flex-col gap-2.5" style={{ background: "var(--bg-subtle)" }}>
+          <ConfigCards
+            model={String(value.model)}
+            edited={"model" in changes}
+            pending={changed.length}
+            tiles={[["context", k(value.context), "context" in changes], ["agents at once", String(value.seqs), "seqs" in changes], ["tokens each", pool ? k(pool / current.seqs) : "—"]]}
+            memory={{ total: card || 0, parts: rest === null ? null : [["Model", weights!, "var(--accent)"], ["Token cache", cache!, "var(--ok)"], ["Buffers & free", rest, "var(--warn)"]] }}
+            server={[["Token pool", pool ? k(pool) : "—"], ["Active GPUs", "1× R9700"], ["Split mode", "single card"], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
+            hardware={parts}
+          />
           <div className="pt-4 b-t flex flex-col gap-2.5">
             <Label>Config & tools</Label>
             <div className="text-[12px]" style={{ color: changed.length ? "var(--warn)" : "var(--ink-mut)" }}>
@@ -285,19 +249,6 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               <button className="btn btn-sm" disabled={!config || !!config.error} onClick={() => ui.copy(`${config!.engine}\n\n${config!.gateway}`, "Config copied")}>Copy config</button>
             </div>
           </div>
-          {parts.length > 0 && (
-            <div className="pt-4 b-t">
-              <div className="mb-2"><Label>Hardware</Label></div>
-              <div className="divide-y b-t b-b">
-                {parts.map(([name, v]) => (
-                  <div key={name} className="flex items-center justify-between gap-3 py-2 text-[12px]">
-                    <span className="shrink-0" style={{ color: "var(--ink-mut)" }}>{name}</span>
-                    <span className="mono text-right truncate min-w-0" title={v} style={{ color: "var(--ink)" }}>{v}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </aside>
       </div>
 
