@@ -3,7 +3,7 @@
 # Safe to repeat. If the new version does not answer, the previous one is put back.
 #
 # usage: ./install.sh [--engine-dir DIR] [--restart-engine]
-#   --engine-dir DIR   the folder with radiance/ and the models (needed the first time)
+#   --engine-dir DIR   the folder with radiance/ and the models, if not found by itself
 #   --restart-engine   also restart Radiance, after changing its settings
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -40,8 +40,11 @@ systemctl --user show-environment >/dev/null 2>&1 || die "no systemd user sessio
 
 if [ -z "$engine_dir" ]; then
   if [ -e "$link" ]; then engine_dir=$(readlink -f "$link")
-  elif [ -x "$HOME/engine_trials/radiance/build/bin/radiance" ]; then engine_dir="$HOME/engine_trials"
-  else die "say where Radiance is: ./install.sh --engine-dir DIR"
+  else
+    for dir in "$HOME/sarissio" "$HOME/engine_trials" "$HOME"; do
+      if [ -x "$dir/radiance/build/bin/radiance" ]; then engine_dir=$dir; break; fi
+    done
+    [ -n "$engine_dir" ] || die "no Radiance build found; say where it is: ./install.sh --engine-dir DIR"
   fi
 fi
 [ -x "$engine_dir/radiance/build/bin/radiance" ] ||
