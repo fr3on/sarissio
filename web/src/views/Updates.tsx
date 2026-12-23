@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react"
 import { Group, Mono, Row } from "@/components/Panel"
 import { remote, type Status } from "@/lib/studio"
 
-type State = { version: string; source: boolean; running: boolean; last: "ok" | "failed" | null; log: string[]; error?: string }
-type Found = { behind: number; changes: string[]; blocked: string | null; error?: string }
+type State = { version: string; channel: "git" | "release"; running: boolean; last: "ok" | "failed" | null; log: string[]; error?: string }
+type Found = { behind: number; latest?: string; changes: string[]; blocked: string | null; error?: string }
 
 const WATCHED = "update-watched"
 const warn = { color: "var(--warn)" }
@@ -70,14 +70,14 @@ export function Updates({ status }: { status: Status }) {
 
   return (
     <>
-      <Group title="Software update" help="New commits from the branch this server was installed from."
+      <Group title="Software update" help={state?.channel === "git" ? "New commits from the branch this server was installed from." : "New releases of Sarissio."}
         footer={<>
           <span role="status" style={error || (!state && unread) || found?.blocked ? warn : muted}>
             {running ? "Updating. The app restarts on the way and asks you to sign in again."
-              : error || (!state && unread) || (found ? found.blocked ?? (found.behind ? `${found.behind} new change${found.behind === 1 ? "" : "s"}.` : "Up to date.") : "Checking changes nothing.")}
+              : error || (!state && unread) || (found ? found.blocked ?? (found.behind ? (found.latest ? `${found.latest} is available.` : `${found.behind} new change${found.behind === 1 ? "" : "s"}.`) : "Up to date.") : "Checking changes nothing.")}
           </span>
           <span className="flex items-center gap-2 flex-wrap">
-            <button className="btn btn-sm" disabled={running || busy !== "" || !state?.source} onClick={check}>{busy === "check" ? "Checking…" : "Check for updates"}</button>
+            <button className="btn btn-sm" disabled={running || busy !== "" || !state} onClick={check}>{busy === "check" ? "Checking…" : "Check for updates"}</button>
             {ready && !running && (asking
               ? <><button className="btn btn-sm" onClick={() => setAsking(false)}>Cancel</button><button className="btn btn-sm btn-primary" onClick={start}>Restart and update</button></>
               : <button className="btn btn-sm btn-primary" disabled={busy !== ""} onClick={() => setAsking(true)}>Update</button>)}
@@ -85,8 +85,7 @@ export function Updates({ status }: { status: Status }) {
         </>}>
         <Row title="Installed version"><Mono>{state?.version || "unknown"}</Mono></Row>
         <Row title="Engine" help="Radiance is installed on its own; updates here leave it as it is."><Mono>{status.engine?.version ?? "not running"}</Mono></Row>
-        {state && !state.source && <Row title="Updates are off" help="This server was installed from a copy, not from a git checkout. Clone the repository on the server and run install.sh there."><Mono>no source</Mono></Row>}
-        {asking && <Row title="Before you update" help="The gateway and this app restart, so agents lose their connection for a moment and you sign in again. If the new version does not answer, the previous one is put back."><Mono>{found?.behind} to install</Mono></Row>}
+        {asking && <Row title="Before you update" help="The gateway and this app restart, so agents lose their connection for a moment and you sign in again. If the new version does not answer, the previous one is put back."><Mono>{found?.latest ?? `${found?.behind} to install`}</Mono></Row>}
         {!!found?.changes.length && (
           <div className="px-5 py-4">
             <ul className="m-0 p-0 list-none mono text-[11.5px] leading-[1.8]">{found.changes.map((c) => <li key={c}>{c}</li>)}</ul>

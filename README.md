@@ -42,11 +42,12 @@ PRO R9700 (32 GB). Reports from other hardware are welcome.
 
 ## Install
 
-On the server:
+On the server (x86_64 Linux), download the latest release:
 
 ```
-git clone https://github.com/fr3on/sarissio.git
-cd sarissio
+curl -fLO https://github.com/fr3on/sarissio/releases/latest/download/sarissio-linux-x86_64.tar.gz
+tar -xzf sarissio-linux-x86_64.tar.gz
+cd sarissio-linux-x86_64
 mkdir -p ~/.config/sarissio
 cp deploy/sarissio-engine.example.yaml ~/.config/sarissio/sarissio-engine.yaml
 ```
@@ -57,14 +58,17 @@ Set the paths to your Radiance build and model in that file, then:
 ./install.sh
 ```
 
+A release needs no Rust or Node, only the SQLite and OpenSSL libraries most systems already
+have. To build from the source instead, clone the repository and run `./install.sh` there.
+
 The installer looks for `radiance/` in `~/sarissio` and in your home folder. If it is
 elsewhere, add `--engine-dir DIR`: the folder that holds `radiance/` and your models. If you
 cloned into your home folder, `~/sarissio` is the cloned folder itself; git ignores them there.
 
-The installer tests, builds and installs the three programs into `~/.local/bin`, sets up the
+The installer installs the three programs (building and testing them first, from the source) into `~/.local/bin`, sets up the
 services `sarissio-engine`, `sarissio-gateway` and `sarissio-web`, and checks that each
-answers. If one does not, the previous version is put back. Run `./install.sh` again to
-update, and add `--restart-engine` after changing the engine's settings. No sudo is used.
+answers. If one does not, the previous version is put back. Run `./install.sh` again from a
+newer release to update, and add `--restart-engine` after changing the engine's settings. No sudo is used.
 
 ## First sign-in
 
@@ -75,11 +79,13 @@ Point your coding agents at `http://<server>:25601/v1`.
 
 ## Update from the web app
 
-When the server was installed from a git checkout, **Settings > Updates** checks that
-checkout's upstream branch, lists the new commits and installs them with `install.sh`.
-The server needs npm, and must be able to fetch without a password (a private fork needs a
-read-only deploy key). Anyone who can sign in to the web app can start an update, so
-whoever can push to that branch can run code on the server.
+**Settings > Updates** looks for a newer release, shows its notes, downloads it, checks it
+against the release's checksums and installs it. A server installed from a git checkout
+follows that checkout's upstream branch instead; it needs npm and must be able to fetch
+without a password. Anyone who can sign in to the web app can start an update, and whoever
+can publish a release (or push to that branch) can run code on the server.
+
+To publish a release, push a version tag such as `v0.2.0`.
 
 ## Models from Hugging Face
 

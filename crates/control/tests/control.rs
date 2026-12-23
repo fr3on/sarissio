@@ -302,7 +302,35 @@ fn updates_are_listed_and_started_from_the_checkout_only() {
     fs::write(data.join("version"), git(&source, &["rev-parse", "HEAD"])).unwrap();
     let run = |input: &str| call(&home, "127.0.0.1:1", "update", input);
 
-    assert!(run(r#"{"do":"check"}"#).contains("not installed from a git checkout"));
+    // Without a checkout, the releases are followed.
+    let curl = home.join("bin/curl");
+    fs::write(
+        &curl,
+        "#!/bin/sh\necho '{\"tag_name\":\"v0.10.0\",\"body\":\"Faster.\\nSafer.\"}'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let found = run(r#"{"do":"check"}"#);
+    assert!(found.contains(r#""behind":1"#) && found.contains("Safer."), "{found}");
+    assert!(run(r#"{"do":"run"}"#).contains("by hand once"));
+    let script = data.join("update-release.sh");
+    fs::write(&script, "").unwrap();
+    let version = fs::read_to_string(data.join("version")).unwrap();
+    for (here, behind) in [("v0.9.9", 1), ("v0.10.0", 0), ("v1.0.0", 0)] {
+        fs::write(data.join("version"), here).unwrap();
+        let found = run(r#"{"do":"check"}"#);
+        assert!(found.contains(&format!(r#""behind":{behind}"#)), "{here}: {found}");
+    }
+    assert!(run(r#"{"do":"run"}"#).contains("nothing to install"));
+    fs::write(data.join("version"), "v0.9.9").unwrap();
+    assert!(run(r#"{"do":"run","latest":"v6.6.6"}"#).contains(r#""started":true"#));
+    let command = fs::read_to_string(home.join("started")).unwrap();
+    assert!(
+        command.ends_with(&format!("bash {} v0.10.0\n", script.display())),
+        "{command}"
+    );
+    fs::remove_file(home.join("started")).unwrap();
+    fs::write(data.join("version"), version).unwrap();
     fs::write(data.join("checkout"), source.display().to_string()).unwrap();
     assert!(run(r#"{"do":"check"}"#).contains(r#""behind":0"#));
     assert!(run(r#"{"do":"run"}"#).contains("nothing to install"));

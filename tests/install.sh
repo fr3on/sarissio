@@ -23,6 +23,7 @@ for a; do u=$a; done
 case $u in
   */metrics) echo 'radiance:x 1'; echo 'vllm:num_requests_running{m="q"} 0.0' ;;
   */health) [ ! -f "$FAIL" ] ;;
+  */releases/download/*) cp "$RELEASE/${u##*/}" "$5" ;;
 esac
 S
 printf '#!/bin/sh\necho no\n' >"$T/stub/loginctl"
@@ -84,6 +85,27 @@ old moved
 check "moves" run "$T/src"
 check "old units kept aside" test -f "$units/agent-proxy.service.replaced" -a -f "$units/agent-radiance.service.replaced"
 check "listen address kept" grep -qx LISTEN=1.2.3.4:25601 "$conf/sarissio-gateway.env"
+
+echo "install from a release archive"
+server release
+"$T/src/deploy/package.sh" v9.9.9 "$CARGO_TARGET_DIR/release" "$T/out_release" >"$T/out" 2>&1
+mkdir "$T/unpacked"
+check "the archive matches its checksum" sh -c "cd '$T/out_release' && sha256sum -c SHA256SUMS"
+tar -xzf "$T/out_release/sarissio-linux-x86_64.tar.gz" -C "$T/unpacked"
+check "installs without cargo" env PATH="$T/stub:/usr/bin:/bin" bash -c ": >'$LOG'; '$T/unpacked/sarissio-linux-x86_64/install.sh' >'$T/out' 2>&1"
+check "records the release" grep -qx v9.9.9 "$data/version"
+check "keeps the updater" test -f "$data/update-release.sh"
+check "follows releases" test ! -e "$data/checkout"
+echo v0.0.1 >"$data/version"
+RELEASE=$T/out_release "$data/update-release.sh" v9.9.9 >"$T/out" 2>&1
+cp "$data/update.log" "$T/out"
+check "update-release.sh succeeds" grep -qx ok "$data/update.state"
+check "the release is installed" grep -qx v9.9.9 "$data/version"
+echo damaged >>"$T/out_release/sarissio-linux-x86_64.tar.gz"
+echo v0.0.1 >"$data/version"
+RELEASE=$T/out_release "$data/update-release.sh" v9.9.9 >"$T/out" 2>&1
+check "a damaged download is refused" grep -qx failed "$data/update.state"
+check "and nothing is installed" grep -qx v0.0.1 "$data/version"
 
 echo "update from the git checkout"
 server git
