@@ -73,7 +73,10 @@ update() {
     fetch "$current" "$origin" "$tag" "$new" || return 1
     say "Building $tag; the engine keeps running meanwhile"
     local began=$SECONDS
-    (cd "$new" && ./build.sh) || return 1
+    # Without Radiance's own tests, which take a large part of the build. The switch below
+    # asks the new engine a real question and goes back if it does not answer.
+    cmake -S "$new" -B "$new/build" -G Ninja -DRAD_BUILD_TESTS=OFF &&
+      cmake --build "$new/build" -j"$(nproc)" || return 1
     [ -x "$new/build/bin/radiance" ] || { echo "the build left no radiance program"; return 1; }
     touch "$new/.built"
     # For the Updates page: how long a build takes on this machine.
