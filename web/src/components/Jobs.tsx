@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { call } from "@/lib/api"
 
 export type Job = { id: number; args: { settings: Record<string, unknown>; rehearse?: boolean }; state: "queued" | "running" | "done" | "restored" | "failed" | "busy"; message: string; seconds: number }
 
@@ -11,6 +12,11 @@ export function Jobs({ jobs, engine, loaded, retry }: { jobs: Job[]; engine?: st
   // A success leaves by itself; a problem stays until it is closed.
   const shown = jobs.filter((j) => !closed.has(j.id) && !(j.state === "done" && j.seconds > 20))
   if (!shown.length) return null
+  // Hidden at once here, and forgotten by the server so a reload does not bring it back.
+  const close = (id: number) => {
+    setClosed((old) => new Set(old).add(id))
+    void call("jobs-close", { id })
+  }
   const step = engine === "activating" || engine === "deactivating" ? "Restarting the engine." : engine === "active" && !loaded ? "Loading the model into GPU memory." : "Applying and checking that the model answers."
   return (
     <div className="fixed right-4 top-[68px] z-[60] w-[min(360px,calc(100vw-2rem))] flex flex-col gap-2" aria-live="polite">
@@ -30,8 +36,8 @@ export function Jobs({ jobs, engine, loaded, retry }: { jobs: Job[]; engine?: st
             {j.state === "running" && <div className="h-[3px] rounded-full overflow-hidden mt-2" style={{ background: "var(--bg-hover)" }}><div className="h-full w-1/3 animate-pulse rounded-full" style={{ background: "var(--accent)" }} /></div>}
             {j.state !== "running" && j.state !== "queued" && (
               <div className="flex justify-end gap-2 mt-2">
-                {j.state === "busy" && <button className="btn btn-sm btn-primary" onClick={() => (setClosed(new Set(closed).add(j.id)), retry(j))}>Apply anyway</button>}
-                <button className="btn btn-sm" onClick={() => setClosed(new Set(closed).add(j.id))}>Close</button>
+                {j.state === "busy" && <button className="btn btn-sm btn-primary" onClick={() => (close(j.id), retry(j))}>Apply anyway</button>}
+                <button className="btn btn-sm" onClick={() => close(j.id)}>Close</button>
               </div>
             )}
           </div>

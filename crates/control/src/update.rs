@@ -22,6 +22,7 @@ use crate::Result;
 const UNIT: &str = "sarissio-update";
 const LOG_LINES: usize = 40;
 const LATEST: &str = "https://api.github.com/repos/fr3on/sarissio/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/fr3on/sarissio/releases?per_page=5";
 
 pub fn update(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
@@ -29,6 +30,9 @@ pub fn update(paths: &Paths, args: &Json) -> Result<Json> {
         "check" if source(paths).is_some() => check(paths),
         "check" => check_release(paths),
         "run" => start(paths),
+        "changes" => Ok(changelog(paths)),
+        "engine-check" => check_engine(paths),
+        "engine-run" => start_engine(paths),
         _ => Err("unknown action".into()),
     }
 }
@@ -45,6 +49,11 @@ fn short(commit: &str) -> &str {
 fn source(paths: &Paths) -> Option<PathBuf> {
     let folder = PathBuf::from(line(&paths.data.join("checkout")));
     folder.join(".git").exists().then_some(folder)
+}
+
+fn age(path: &Path) -> Option<u64> {
+    let written = fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    written.elapsed().ok().map(|d| d.as_secs())
 }
 
 fn running() -> Result<bool> {
@@ -72,8 +81,23 @@ fn state(paths: &Paths) -> Result<Json> {
     };
     Ok(obj([
         ("version", s(shown)),
+        ("engine", engine_version(paths).map_or(Json::Null, s)),
         ("channel", s(if source(paths).is_some() { "git" } else { "release" })),
         ("running", Json::Bool(running)),
+        // How long this run has taken: `update.state` is written as it starts.
+        (
+            "seconds",
+            running
+                .then(|| age(&paths.data.join("update.state")))
+                .flatten()
+                .map_or(Json::Null, n),
+        ),
+        (
+            "lastBuild",
+            line(&paths.data.join("radiance-build.seconds"))
+                .parse::<u64>()
+                .map_or(Json::Null, n),
+        ),
         ("last", last),
         ("log", Json::Array(tail.iter().map(|l| s(*l)).collect())),
     ]))
@@ -181,6 +205,137 @@ fn check_release(paths: &Paths) -> Result<Json> {
     ]))
 }
 
+/// The notes of the last releases of Sarissio.
+fn releases() -> Option<Json> {
+    let done = Command::new("curl")
+        .args(["-fsS", "-m", "20", "-H", "User-Agent: sarissio", RELEASES])
+        .output()
+        .ok()?;
+    let Json::Array(found) = Json::parse(&String::from_utf8_lossy(&done.stdout))? else {
+        return None;
+    };
+    let one = |r: &Json| {
+        let field = |name| r.get(name).and_then(Json::as_str).unwrap_or_default();
+        let date = field("published_at").get(..10).unwrap_or_default();
+        let lines = field("body").lines().map(str::trim).filter(|l| !l.is_empty()).take(30);
+        obj([
+            ("tag", s(field("tag_name"))),
+            ("date", s(date)),
+            ("lines", Json::Array(lines.map(s).collect())),
+        ])
+    };
+    Some(Json::Array(found.iter().map(one).collect()))
+}
+
+/// Radiance tags releases but writes no notes, so the versions are named and the
+/// difference is left to its own site to show.
+fn engine_changes(paths: &Paths) -> Option<Json> {
+    let folder = radiance(paths);
+    let here = engine_version(paths)?;
+    let here = here.split('-').next().unwrap_or_default();
+    let (listed, said) = git(&folder, &["ls-remote", "--tags", "--refs", "origin"]).ok()?;
+    let newer = newer_than(&said, numbers(here)?);
+    let (_, origin) = git(&folder, &["remote", "get-url", "origin"]).ok()?;
+    let site = origin.strip_suffix(".git").unwrap_or(&origin);
+    let link = newer
+        .first()
+        .filter(|_| listed && site.starts_with("https://"))
+        .map(|latest| format!("{site}/compare/{here}...{latest}"));
+    Some(obj([
+        ("installed", s(here)),
+        ("newer", Json::Array(newer.iter().map(|t| s(*t)).collect())),
+        ("link", link.map_or(Json::Null, s)),
+    ]))
+}
+
+/// The release tags past this one, newest first.
+fn newer_than(listed: &str, here: [u32; 3]) -> Vec<&str> {
+    let mut found: Vec<_> = listed
+        .lines()
+        .filter_map(|l| l.split_once("refs/tags/"))
+        .filter_map(|(_, tag)| Some((numbers(tag)?, tag)))
+        .filter(|(version, _)| *version > here)
+        .collect();
+    found.sort_unstable_by(|a, b| b.cmp(a));
+    found.into_iter().map(|(_, tag)| tag).collect()
+}
+
+fn changelog(paths: &Paths) -> Json {
+    obj([
+        ("sarissio", releases().unwrap_or(Json::Null)),
+        ("radiance", engine_changes(paths).unwrap_or(Json::Null)),
+    ])
+}
+
+/// The Radiance checkout in use: the last one switched to, or the one installed by hand.
+fn radiance(paths: &Paths) -> PathBuf {
+    match line(&paths.data.join("radiance-active")) {
+        folder if folder.is_empty() => paths.engine_dir.join("radiance"),
+        folder => PathBuf::from(folder),
+    }
+}
+
+fn engine_version(paths: &Paths) -> Option<String> {
+    let (ok, tag) = git(&radiance(paths), &["describe", "--tags", "--match", "v*"]).ok()?;
+    ok.then_some(tag)
+}
+
+/// The highest release tag in `git ls-remote --tags` output.
+fn newest(listed: &str) -> Option<([u32; 3], &str)> {
+    listed
+        .lines()
+        .filter_map(|l| l.split_once("refs/tags/"))
+        .filter_map(|(_, tag)| Some((numbers(tag)?, tag)))
+        .max()
+}
+
+/// The newest Radiance release, and what stands in the way of building it.
+fn check_engine(paths: &Paths) -> Result<Json> {
+    let folder = radiance(paths);
+    if !folder.join(".git").exists() {
+        return Err("Radiance here is not a git checkout, so it cannot be updated from the app.".into());
+    }
+    let (listed, said) = git(&folder, &["ls-remote", "--tags", "--refs", "origin"])?;
+    if !listed {
+        let why = said.lines().next().unwrap_or("it failed");
+        return Err(format!("Cannot read Radiance's releases: {why}"));
+    }
+    let (found, tag) = newest(&said).ok_or("Radiance has no release tags.")?;
+    // `v2.12.0-3-gabc1234` is three commits past v2.12.0.
+    let here = engine_version(paths).and_then(|v| numbers(v.split('-').next().unwrap_or_default()));
+    let missing = ["cmake", "ninja", "flock"].into_iter().find(|p| !installed(p));
+    let blocked = if let Some(program) = missing {
+        Some(format!(
+            "{program} is not installed on the server, so Radiance cannot be built."
+        ))
+    } else if !paths.data.join("radiance-update.sh").is_file() {
+        Some("Run install.sh once to add the engine updater.".into())
+    } else {
+        None
+    };
+    Ok(obj([
+        ("behind", n(usize::from(here.is_none_or(|here| found > here)))),
+        ("latest", s(tag)),
+        ("changes", Json::Array(Vec::new())),
+        ("blocked", blocked.map_or(Json::Null, s)),
+    ]))
+}
+
+fn start_engine(paths: &Paths) -> Result<Json> {
+    if running()? {
+        return Err("An update is already running.".into());
+    }
+    let found = check_engine(paths)?;
+    if let Some(why) = found.get("blocked").and_then(Json::as_str) {
+        return Err(why.to_owned());
+    }
+    if found.get("behind") == Some(&n(0)) {
+        return Err("There is nothing to install.".into());
+    }
+    let tag = found.get("latest").and_then(Json::as_str).ok_or("No release found.")?;
+    launch(paths, &paths.data.join("radiance-update.sh"), Some(tag))
+}
+
 fn start(paths: &Paths) -> Result<Json> {
     if running()? {
         return Err("An update is already running.".into());
@@ -210,6 +365,11 @@ fn start(paths: &Paths) -> Result<Json> {
             found.get("latest").and_then(Json::as_str),
         ),
     };
+    launch(paths, &script, tag)
+}
+
+/// Run an updater in its own unit.
+fn launch(paths: &Paths, script: &Path, tag: Option<&str>) -> Result<Json> {
     // Written first, so that the app never reads the last run's result as this one's.
     let _ = fs::write(paths.data.join("update.log"), "");
     crate::system::put(&paths.data.join("update.state"), "running\n")?;
@@ -222,4 +382,18 @@ fn start(paths: &Paths) -> Result<Json> {
         return Err(format!("Could not start the update: {e}"));
     }
     Ok(obj([("started", Json::Bool(true))]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{newer_than, newest};
+
+    #[test]
+    fn the_newest_release_is_picked_by_number() {
+        let listed = "a\trefs/tags/v2.9.0\nb\trefs/tags/v2.13.0\nc\trefs/tags/v2.14.0-rc1\nd\trefs/tags/nightly";
+        assert_eq!(newest(listed), Some(([2, 13, 0], "v2.13.0")));
+        assert_eq!(newest(""), None);
+        assert_eq!(newer_than(listed, [2, 9, 0]), ["v2.13.0"]);
+        assert!(newer_than(listed, [2, 13, 0]).is_empty());
+    }
 }

@@ -13,8 +13,18 @@ function Rows({ rows }: { rows: ConfigRow[] }) {
   )
 }
 
+function Use({ name, value, part }: { name: string; value: string; part: number }) {
+  return (
+    <div className="mt-2">
+      <div className="flex justify-between gap-3 text-[12px]"><span>{name}</span><span className="mono">{value}</span></div>
+      <div className="h-[6px] rounded-full overflow-hidden mt-1" style={{ background: "var(--bg-hover)" }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, part * 100)}%`, background: "var(--accent)" }} /></div>
+    </div>
+  )
+}
+
 /** The right column of Settings: the model and three numbers large, the rest in short cards. */
-export function ConfigCards({ model, edited, pending, tiles, memory, server, hardware }: {
+export function ConfigCards({ model, edited, pending, tiles, memory, server, hardware, host }: {
+  host?: { cpu: number | null; used: number; total: number } | null
   model: string
   edited: boolean
   pending: number
@@ -61,6 +71,13 @@ export function ConfigCards({ model, edited, pending, tiles, memory, server, har
         <div className="cfg-label">Server</div>
         <Rows rows={server} />
       </div>
+      {host && (
+        <div className="cfg-card">
+          <div className="cfg-label">In use now</div>
+          {host.cpu !== null && <Use name="Processor" value={`${host.cpu}%`} part={host.cpu / 100} />}
+          <Use name="Memory" value={`${(host.used / 2 ** 30).toFixed(1)} of ${(host.total / 2 ** 30).toFixed(0)} GiB`} part={host.used / host.total} />
+        </div>
+      )}
       {hardware.length > 0 && (
         <div className="cfg-card">
           <div className="cfg-label">Hardware</div>

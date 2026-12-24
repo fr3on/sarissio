@@ -272,6 +272,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
 
         <aside className="xl:col-span-4 px-5 py-6 min-w-0 flex flex-col gap-2.5" style={{ background: "var(--bg-subtle)" }}>
           <ConfigCards
+            host={status.host}
             model={String(value.model)}
             edited={"model" in changes}
             pending={changed.length}

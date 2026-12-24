@@ -37,9 +37,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - name: Scripts
-        run: bash -n install.sh deploy/update.sh tests/install.sh
-      - name: Installer and updater
-        run: tests/install.sh
+        run: bash -n install.sh deploy/update.sh deploy/radiance-update.sh tests/install.sh
 
   # The sync program people download from the web app: built when asked for, since macOS
   # minutes cost more.

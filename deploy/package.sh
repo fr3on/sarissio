@@ -13,7 +13,7 @@ for p in sarissio sarissio-gateway sarissio-control; do
   chmod 755 "$stage/$name/bin/$p"
 done
 cp "$repo/install.sh" "$repo/LICENSE" "$stage/$name/"
-cp "$repo"/deploy/*.service "$repo/deploy/update-release.sh" "$repo/deploy/sarissio-engine.example.yaml" "$stage/$name/deploy/"
+cp "$repo"/deploy/*.service "$repo/deploy/update-release.sh" "$repo/deploy/radiance-update.sh" "$repo/deploy/sarissio-engine.example.yaml" "$stage/$name/deploy/"
 echo "$version" >"$stage/$name/VERSION"
 tar -czf "$out/$name.tar.gz" -C "$stage" "$name"
 (cd "$out" && sha256sum "$name.tar.gz" >SHA256SUMS)

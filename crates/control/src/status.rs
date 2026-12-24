@@ -1,6 +1,8 @@
 //! `status` and `config`: the state of the server.
 
 use std::fs;
+use std::thread;
+use std::time::Duration;
 
 use sarissio_common::gpu;
 use sarissio_common::install::ENGINE_UNIT;
@@ -70,6 +72,7 @@ pub fn status(paths: &Paths) -> Result<Json> {
     }
     Ok(obj([
         ("gpu", gpu::read()),
+        ("host", host()),
         ("engine", engine_stats(paths).unwrap_or(Json::Null)),
         ("gateway", gateway.unwrap_or(Json::Null)),
         ("settings", value.json()),
@@ -80,6 +83,43 @@ pub fn status(paths: &Paths) -> Result<Json> {
         ("address", s(value.listen.clone())),
         ("password", Json::Bool(value.auth)),
     ]))
+}
+
+/// Busy and all time of every processor so far, from the first line of /proc/stat.
+fn cpu_times(stat: &str) -> Option<(u64, u64)> {
+    let line = stat.lines().next()?.strip_prefix("cpu ")?;
+    let spent: Vec<u64> = line.split_whitespace().take(8).filter_map(|v| v.parse().ok()).collect();
+    let all: u64 = spent.iter().sum();
+    // The fourth and fifth are doing nothing and waiting for the disk.
+    Some((all - spent.get(3)? - spent.get(4)?, all))
+}
+
+/// Memory in use and in all, in bytes, from /proc/meminfo.
+fn memory_use(meminfo: &str) -> Option<(u64, u64)> {
+    let kib = |name: &str| {
+        let line = meminfo.lines().find_map(|l| l.strip_prefix(name))?;
+        line.split_whitespace().next()?.parse::<u64>().ok()
+    };
+    let total = kib("MemTotal:")?;
+    Some(((total - kib("MemAvailable:")?) * 1024, total * 1024))
+}
+
+/// What the processor and memory are doing now, or null.
+fn host() -> Json {
+    let sample = || cpu_times(&fs::read_to_string("/proc/stat").unwrap_or_default());
+    let before = sample();
+    thread::sleep(Duration::from_millis(200));
+    let cpu = before.zip(sample()).and_then(|((busy, all), (busy_then, all_then))| {
+        (100 * busy_then.saturating_sub(busy)).checked_div(all_then.saturating_sub(all))
+    });
+    let Some((used, total)) = memory_use(&fs::read_to_string("/proc/meminfo").unwrap_or_default()) else {
+        return Json::Null;
+    };
+    obj([
+        ("cpu", cpu.map_or(Json::Null, n)),
+        ("used", n(used)),
+        ("total", n(total)),
+    ])
 }
 
 pub fn config(paths: &Paths) -> Result<Json> {
@@ -131,4 +171,19 @@ pub fn model_files(paths: &Paths) -> Result<Json> {
         ("loaded".into(), Json::String(crate::settings::settings(paths)?.model)),
         ("models".into(), Json::Array(names.collect())),
     ]))
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::{cpu_times, memory_use};
+
+    #[test]
+    fn processor_and_memory_use_are_read() {
+        assert_eq!(cpu_times("cpu  10 0 5 80 5 0 0 0 0 0\ncpu0 1"), Some((15, 100)));
+        assert_eq!(
+            memory_use("MemTotal: 100 kB\nMemFree: 1 kB\nMemAvailable: 60 kB\n"),
+            Some((40960, 102400))
+        );
+        assert_eq!(memory_use(""), None);
+    }
 }
