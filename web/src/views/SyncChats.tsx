@@ -96,51 +96,78 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <Box title="Continuous data sync" help="Chats from your computers, with keys removed by pattern (it can miss some). What agents find in them is sent to the model."
-        footer={<><span style={{ color: "var(--ink-mut)" }}>{on} of {SOURCES.length} sources on</span><button className="btn btn-sm btn-accent" disabled={!connected.length} onClick={() => options({ now: true }, "Asked: it starts within 15 seconds.")}>Sync now</button></>}>
-        <div className="px-5 py-3.5">
-          {data.computers.map((c) => (
-            <div key={c.name} className="flex items-center justify-between gap-3 py-0.5">
-              <span className="text-[13px] font-medium">{c.name}</span>
-              <span className="inline-flex items-center gap-1.5 mono text-[11px]" style={{ color: c.error ? "var(--err)" : c.ago < 90 ? "var(--ok)" : "var(--ink-mut)" }}>
-                <span className="dot" style={{ width: 6, height: 6, background: "currentColor" }} />{c.error || (c.ago < 90 ? "connected" : `offline · last seen ${since(c.ago)}`)}
-              </span>
+      <section className="rounded-[10px] b-all overflow-hidden" style={{ background: "var(--bg-canvas)" }}>
+        {!data.computers.length ? (
+          <>
+            <div className="px-5 py-4 b-b">
+              <h2 className="text-[14px] font-semibold tracking-[-0.015em] m-0">Connect your computer</h2>
+              <p className="text-[12px] mt-0.5 mb-0" style={{ color: "var(--ink-mut)" }}>Your chats are sent to this server. Keys are removed by pattern (it can miss some). They travel over your network without encryption.</p>
             </div>
-          ))}
-          {!data.computers.length && <div className="text-[12.5px] mb-3">No computer has connected yet. Get the sync program and run it on the computer with your chats.</div>}
-          <details open={!connected.length} className="mt-1">
-            <summary className="text-[12.5px] font-medium cursor-pointer mb-3">Sync program: download and steps</summary>
-            <SyncAgent />
-          </details>
-        </div>
-        <div className="px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
-          <div><div className="text-[13px] font-medium">Background sync</div><div className="text-[12px]" style={{ color: "var(--ink-mut)" }}>While the program above is running.</div></div>
-          <select value={data.interval} onChange={(e) => options({ interval: Number(e.target.value) })} aria-label="Background sync">
-            <option value={300}>Every 5 minutes</option><option value={900}>Every 15 minutes</option><option value={3600}>Every hour</option><option value={0}>Manual only</option>
-          </select>
-        </div>
-        <div className="px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
-          <div><div className="text-[13px] font-medium">Conflict handling</div><div className="text-[12px]" style={{ color: "var(--ink-mut)" }}>A chat that is already here and has grown since.</div></div>
-          <div className="seg">
-            <button className={data.conflict === "skip" ? "active" : ""} onClick={() => options({ conflict: "skip" })}>Skip existing</button>
-            <button className={data.conflict === "update" ? "active" : ""} onClick={() => options({ conflict: "update" })}>Update</button>
-          </div>
-        </div>
-        {SOURCES.map(([key, name, path]) => (
-          <div key={name} className="px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
-            <div className="flex items-center gap-3.5">
-              <label className="switch">
-                <input type="checkbox" aria-label={name} disabled={!key} checked={!!key && !data.paused.includes(key)} onChange={(e) => options({ tool: key, paused: !e.target.checked })} />
-                <span className="switch-track" style={key ? undefined : { opacity: 0.45 }}><span className="switch-knob" /></span>
-              </label>
-              <div><div className="font-medium text-[13px]">{name}</div><div className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{path}</div></div>
+            <div className="px-5 py-4 b-b"><SyncAgent /></div>
+            <div className="px-5 py-3.5 text-[12px]" style={{ color: "var(--ink-mut)" }} role="status">Waiting for your computer to connect…</div>
+          </>
+        ) : (
+          <div className="divide-y">
+            <div className="px-5 py-4">
+              <div className="flex items-start justify-between gap-4 flex-wrap">
+                <div className="min-w-0">
+                  {data.computers.map((c) => (
+                    <div key={c.name} className="mb-1">
+                      <div className="flex items-center gap-2 text-[14px] font-semibold">
+                        <span className="dot" style={{ width: 8, height: 8, background: c.error ? "var(--err)" : c.ago < 90 ? "var(--ok)" : "var(--ink-mut)" }} />
+                        {c.name} {c.error ? "has a problem" : c.ago < 90 ? "is connected" : "is offline"}
+                      </div>
+                      <div className="text-[11.5px]" style={{ color: c.error ? "var(--err)" : "var(--ink-mut)" }}>{c.error || `Last heard from ${since(c.ago)}`}</div>
+                    </div>
+                  ))}
+                </div>
+                <button className="btn btn-primary" disabled={!connected.length} onClick={() => options({ now: true }, "Asked: it starts within 15 seconds.")}>Sync now</button>
+              </div>
+              <div className="flex gap-8 mt-3">
+                {([[data.projects.reduce((n, p) => n + p.synced, 0), "chats here"], [data.projects.filter((p) => p.enabled).length, "projects"], [on, on === 1 ? "tool" : "tools"]] as const).map(([value, name]) => (
+                  <div key={name}><div className="mono text-[19px] font-semibold leading-tight">{value}</div><div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{name}</div></div>
+                ))}
+              </div>
             </div>
-            <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>
-              {key ? `${data.projects.filter((p) => p.tool === key).reduce((n, p) => n + p.synced, 0)} chats here` : "not supported yet"}
-            </span>
+            <div className="px-5 py-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {SOURCES.filter(([key]) => key).map(([key, name, path]) => (
+                  <label key={key} className="rounded-[10px] b-all px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-medium">{name}</span>
+                      <span className="block mono text-[10.5px] truncate" style={{ color: "var(--ink-mut)" }} title={path}>{data.projects.filter((p) => p.tool === key).reduce((n, p) => n + p.synced, 0)} chats</span>
+                    </span>
+                    <span className="switch">
+                      <input type="checkbox" aria-label={name} checked={!data.paused.includes(key)} onChange={(e) => options({ tool: key, paused: !e.target.checked })} />
+                      <span className="switch-track"><span className="switch-knob" /></span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="text-[11.5px] mt-2.5" style={{ color: "var(--ink-mut)" }}>Not supported yet: {SOURCES.filter(([key]) => !key).map(([, name]) => name).join(", ")}</div>
+            </div>
+            <div className="px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+              <div className="text-[13px] font-medium">How often</div>
+              <div className="seg">
+                {([[0, "Manual"], [300, "5 min"], [900, "15 min"], [3600, "1 h"]] as const).map(([value, name]) => (
+                  <button key={value} className={data.interval === value ? "active" : ""} onClick={() => options({ interval: value })}>{name}</button>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+              <div className="text-[13px] font-medium">A chat that has grown since</div>
+              <div className="seg">
+                <button className={data.conflict === "skip" ? "active" : ""} onClick={() => options({ conflict: "skip" })}>Keep old copy</button>
+                <button className={data.conflict === "update" ? "active" : ""} onClick={() => options({ conflict: "update" })}>Update</button>
+              </div>
+            </div>
+            <details className="px-5 py-3.5">
+              <summary className="text-[12.5px] cursor-pointer" style={{ color: "var(--ink-mut)" }}>Add another computer, or reinstall</summary>
+              <div className="mt-3"><SyncAgent /></div>
+            </details>
           </div>
-        ))}
-      </Box>
+        )}
+      </section>
 
       <Box title="History for your agents" help="An address agents connect to instead of SSH. It can read chats, never change them.">
         <div className="px-5 py-3.5"><HistoryTools /></div>

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Code } from "@/components/Code"
 import { call, type Session } from "@/lib/api"
 
-const LABEL: Record<string, string> = { "sarissio-macos-arm64": "Download for Mac (Apple silicon)", "sarissio-linux-x86_64": "Download for Linux (x86_64)" }
+const LABEL: Record<string, string> = { "sarissio-macos-arm64": "Download for Mac", "sarissio-linux-x86_64": "Linux" }
 
 /** Get the sync program and run it on the computer that has the chats. */
 export function SyncAgent() {
@@ -24,29 +24,33 @@ export function SyncAgent() {
     setKey(r.key)
   }
 
-  return (
-    <div className="flex flex-col gap-3 text-[12.5px]">
-      <div className="flex items-center gap-2 flex-wrap">
-        {session.downloads.map((d) => <a key={d} className={`btn btn-sm ${d === name ? "btn-primary" : ""}`} href={`/download/${d}`} download>{LABEL[d] ?? d}</a>)}
-        {!session.downloads.length && <span style={{ color: "var(--warn)" }}>No download is available from here yet.</span>}
+  const step = (n: number, title: string, side?: ReactNode, body?: ReactNode) => (
+    <div className="py-3 first:pt-0">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 text-[13px] font-medium">
+          <span className="w-[20px] h-[20px] rounded-full grid place-items-center mono text-[10.5px] font-semibold" style={{ background: "var(--ink)", color: "var(--bg-canvas)" }}>{n}</span>
+          {title}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">{side}</div>
       </div>
-      <div>1. Make it runnable</div>
-      <Code text={prepare} />
-      <div>2. Make a sync key</div>
-      {key ? (
-        <>
-          <Code text={key} />
-          <div className="text-[11.5px]" style={{ color: "var(--warn)" }}>Shown once. A new key stops the old one.</div>
-        </>
-      ) : (
-        <button className="btn btn-sm self-start" onClick={make}>Make sync key</button>
-      )}
-      <div>3. Run it, paste the key when it asks, and leave it running</div>
-      <Code text={`./${name} sync --server http://${host}`} />
-      <div>Or run it in the background from login on, with no terminal left open</div>
-      <Code text={`./${name} sync --server http://${host} --install`} />
-      {error && <div role="alert" style={{ color: "var(--err)" }}>{error}</div>}
-      <div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>The key is saved on that computer. Chats travel over your network without encryption, with keys removed by pattern. Then switch on the projects you want here: all are off at first.</div>
+      {body && <div className="mt-2 flex flex-col gap-1.5">{body}</div>}
+    </div>
+  )
+  const note = (text: string, warn?: boolean) => <div className="text-[11.5px]" style={{ color: warn ? "var(--warn)" : "var(--ink-mut)" }}>{text}</div>
+
+  return (
+    <div className="flex flex-col divide-y text-[12.5px]">
+      {step(1, "Get the program",
+        session.downloads.length ? session.downloads.map((d) => <a key={d} className={`btn btn-sm ${d === name ? "btn-primary" : ""}`} href={`/download/${d}`} download>{LABEL[d] ?? d}</a>)
+          : <span style={{ color: "var(--warn)" }}>No download is available from here yet.</span>)}
+      {step(2, "Make a sync key",
+        !key && <button className="btn btn-sm" onClick={make}>Make sync key</button>,
+        key && <><Code text={key} />{note("Shown once. A new key stops the old one.", true)}</>)}
+      {step(3, "Run this once", undefined, <>
+        <Code text={`${prepare}\n./${name} sync --server http://${host} --install`} />
+        {note("Paste the key when it asks. It then runs in the background from login on. Leave out --install to watch it in the terminal instead.")}
+      </>)}
+      {error && <div role="alert" className="pt-3" style={{ color: "var(--err)" }}>{error}</div>}
     </div>
   )
 }
