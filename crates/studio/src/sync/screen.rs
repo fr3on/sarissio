@@ -4,12 +4,16 @@
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
+use crate::jv::{self, Json};
+
 const BAR: usize = 20;
 /// A first run shows how far it is from this many chats on.
 const LONG: usize = 50;
 
 pub struct Screen {
     live: bool,
+    /// One JSON object a line, for the menu bar app.
+    json: bool,
     /// Chats sent since the program started.
     total: usize,
     last: Option<(usize, String)>,
@@ -40,13 +44,20 @@ pub fn lasted(time: Duration) -> String {
 }
 
 impl Screen {
-    pub fn new() -> Self {
+    pub fn new(json: bool) -> Self {
         Self {
-            live: std::io::stdout().is_terminal(),
+            live: !json && std::io::stdout().is_terminal(),
+            json,
             total: 0,
             last: None,
             lost: None,
         }
+    }
+
+    fn emit(&self, event: &str, fields: Vec<(&str, Json)>) {
+        let mut all = vec![("event".to_owned(), jv::s(event))];
+        all.extend(fields.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        println!("{}", jv::out(&Json::Object(all)));
     }
 
     fn paint(&self, code: &str, text: &str) -> String {
@@ -72,6 +83,9 @@ impl Screen {
     }
 
     pub fn header(&self, server: &str, interval: i64) {
+        if self.json {
+            return self.emit("connected", vec![("interval", jv::n(interval))]);
+        }
         let every = match interval {
             0 => "only when you press Sync now".to_owned(),
             s => format!("every {}", lasted(Duration::from_secs(s.unsigned_abs()))),
@@ -92,6 +106,9 @@ impl Screen {
         if total < LONG || sent == 0 {
             return;
         }
+        if self.json {
+            return self.emit("progress", vec![("sent", jv::n(sent)), ("total", jv::n(total))]);
+        }
         let filled = BAR * sent / total;
         let left = since.elapsed().as_secs_f64() * (total - sent) as f64 / sent as f64;
         let bar = "█".repeat(filled) + &"░".repeat(BAR - filled);
@@ -104,6 +121,9 @@ impl Screen {
 
     /// A round finished: `sent` chats went, from `projects` switched-on projects.
     pub fn sent(&mut self, sent: usize, projects: usize) {
+        if self.json {
+            return self.emit("sent", vec![("sent", jv::n(sent)), ("projects", jv::n(projects))]);
+        }
         if sent > 0 {
             self.total += sent;
             self.last = Some((sent, clock()));
@@ -131,6 +151,10 @@ impl Screen {
     /// Said once when it starts to fail; after that only the status line counts the time.
     pub fn failed(&mut self, error: &str) {
         let error = clean(error);
+        if self.json {
+            self.lost.get_or_insert_with(Instant::now);
+            return self.emit("failed", vec![("message", jv::s(error))]);
+        }
         match self.lost {
             None => {
                 self.lost = Some(Instant::now());
@@ -146,6 +170,9 @@ impl Screen {
 
     pub fn worked(&mut self, projects: usize) {
         if let Some(since) = self.lost.take() {
+            if self.json {
+                return self.emit("back", Vec::new());
+            }
             self.event(
                 &self.paint("32", "✓"),
                 &format!("Back after {}", lasted(since.elapsed())),

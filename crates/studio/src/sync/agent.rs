@@ -186,6 +186,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         _ => {}
     }
     let (mut server, mut fresh, mut once, mut install) = (String::new(), false, false, false);
+    let mut json = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -193,6 +194,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--new-key" => fresh = true,
             "--once" => once = true,
             "--install" => install = true,
+            // For the menu bar app, which also ends this program by closing its input.
+            "--json" => json = true,
             _ => return Err(format!("unknown option {arg}")),
         }
     }
@@ -224,7 +227,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         save_key(&folder, &agent.key)?;
         return service::install(&agent.server);
     }
-    let mut screen = Screen::new();
+    if json {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            std::process::exit(0);
+        });
+    }
+    let mut screen = Screen::new(json);
     let (mut greeted, mut projects) = (false, 0);
     // The last full sync: when, and at which "sync now".
     let mut done: Option<(std::time::Instant, i64)> = None;
