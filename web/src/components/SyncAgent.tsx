@@ -2,21 +2,28 @@ import { useEffect, useState, type ReactNode } from "react"
 import { Code } from "@/components/Code"
 import { call, type Session } from "@/lib/api"
 
-const LABEL: Record<string, string> = { "sarissio-macos-arm64": "Download for Mac", "sarissio-linux-x86_64": "Linux" }
-
 /** Get the sync program and run it on the computer that has the chats. */
 export function SyncAgent() {
   const [session, setSession] = useState<Session | null>(null)
   const [key, setKey] = useState("")
   const [error, setError] = useState("")
+  const [os, setOs] = useState<"macos" | "linux">(/Mac/.test(navigator.userAgent) ? "macos" : "linux")
   useEffect(() => void call<Session>("session").then((s) => !s.error && setSession(s)), [])
   if (!session) return null
 
   // The program talks to the app on the server, also when this page is the one on your computer.
   const host = session.server ? location.host : `${session.ssh.split("@").pop() || "<server>"}:25600`
-  const mac = /Mac/.test(navigator.userAgent)
-  const name = session.downloads.find((d) => d.includes(mac ? "macos" : "linux")) ?? session.downloads[0] ?? "sarissio-macos-arm64"
-  const prepare = name.includes("macos") ? `cd ~/Downloads\nchmod +x ${name}\nxattr -d com.apple.quarantine ${name}` : `cd ~/Downloads\nchmod +x ${name}`
+  const name = os === "macos" ? "sarissio-macos-arm64" : "sarissio-linux-x86_64"
+  const there = session.downloads.includes(name)
+  // The shell reads all of it as one line, so pasting it cannot feed the next line to the key prompt. The key is typed once, is not
+  // shown, and stays out of the shell's history and the process list.
+  const command = [
+    `cd "$(mktemp -d)"`,
+    `printf 'Sync key: ' && read -rs K && echo`,
+    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS -H @- -o sarissio http://${host}/download/${name}`,
+    `chmod +x sarissio`,
+    `printf '%s\\n' "$K" | ./sarissio sync --server http://${host} --new-key --install`,
+  ].join(" && \\\n") + "; unset K"
 
   async function make() {
     const r = await call<{ key: string }>("sync-key")
@@ -40,16 +47,16 @@ export function SyncAgent() {
 
   return (
     <div className="flex flex-col divide-y text-[12.5px]">
-      {step(1, "Get the program",
-        session.downloads.length ? session.downloads.map((d) => <a key={d} className={`btn btn-sm ${d === name ? "btn-primary" : ""}`} href={`/download/${d}`} download>{LABEL[d] ?? d}</a>)
-          : <span style={{ color: "var(--warn)" }}>No download is available from here yet.</span>)}
-      {step(2, "Make a sync key",
+      {step(1, "Make a sync key",
         !key && <button className="btn btn-sm" onClick={make}>Make sync key</button>,
         key && <><Code text={key} />{note("Shown once. A new key stops the old one.", true)}</>)}
-      {step(3, "Run this once", undefined, <>
-        <Code text={`${prepare}\n./${name} sync --server http://${host} --install`} />
-        {note("Paste the key when it asks. It then runs in the background from login on. Leave out --install to watch it in the terminal instead.")}
-      </>)}
+      {step(2, "Paste this in a terminal",
+        (["macos", "linux"] as const).map((o) => <button key={o} className={`btn btn-sm ${o === os ? "btn-primary" : ""}`} aria-pressed={o === os} onClick={() => setOs(o)}>{o === "macos" ? "Mac" : "Linux"}</button>),
+        there ? <>
+          <Code text={command} />
+          {note("It asks for the key, gets the program and runs it in the background from login on. To remove it: ~/.local/share/sarissio/sarissio-sync sync --uninstall")}
+          <a className="text-[11.5px] underline self-start" style={{ color: "var(--ink-mut)" }} href={`/download/${name}`} download>Or download the program by itself</a>
+        </> : note(`This server has no ${os === "macos" ? "Mac (Apple silicon)" : "Linux (x86_64)"} program to give out.`, true))}
       {error && <div role="alert" className="pt-3" style={{ color: "var(--err)" }}>{error}</div>}
     </div>
   )

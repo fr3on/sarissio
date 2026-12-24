@@ -124,7 +124,8 @@ impl App {
                     }
                 }
                 if let Some(name) = path.strip_prefix("/download/") {
-                    if !self.auth.signed_in(&session) {
+                    // The sync key too, so a terminal can fetch the program.
+                    if !(self.auth.signed_in(&session) || self.server && self.auth.sync_key_is(&bearer)) {
                         return plain("401 Unauthorized", "sign in");
                     }
                     let Some((name, file)) = downloads().into_iter().find(|d| d.0 == name) else {

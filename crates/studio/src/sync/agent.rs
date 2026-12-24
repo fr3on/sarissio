@@ -1,5 +1,6 @@
 //! The program on your computer: `sarissio sync`.
 
+use std::io::IsTerminal as _;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::OpenOptionsExt;
@@ -137,7 +138,10 @@ fn sync_key(folder: &std::path::Path, fresh: bool) -> Result<String, String> {
             return Ok(key.trim().to_owned());
         }
     }
-    eprint!("Paste the sync key from the app and press Enter (it stays hidden): ");
+    // A key piped in by the install command needs no asking.
+    if std::io::stdin().is_terminal() {
+        eprint!("Paste the sync key from the app and press Enter (it stays hidden): ");
+    }
     let mut key = String::new();
     // Not shown while typed, so that it is not left on screen. Without a terminal `stty` does nothing.
     let echo = |how: &str| {
