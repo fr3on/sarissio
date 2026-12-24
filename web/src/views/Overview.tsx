@@ -18,7 +18,7 @@ const ago = (seconds: number) => {
 const friendly = (file: string) =>
   file
     .replace(/\.rad$/, "")
-    .replace(/-(q\d+|w\d+a\d+)$/, "")
+    .replace(/-(i?q\d+r?|w\d+a\d+)(-.*)?$/, "") // q4, iq4r-v4, w4a8 and what follows
     .split("-")
     .map((word) => (/^[a-z]?\d+[a-z]$/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
     .join(" ")
