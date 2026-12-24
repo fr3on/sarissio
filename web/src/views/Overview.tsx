@@ -129,27 +129,29 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
           </div>
           {ui.blocked ?? (
             <div className="px-7 py-6">
-              {/* One box for every slot; the busy ones are filled, in the order they are listed. */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 2xl:grid-cols-6 gap-2">
+              {/* One tile for every slot; the busy ones are filled, in the order they are listed. */}
+              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-1.5">
                 {Array.from({ length: Math.max(settings.seqs, active.length) }, (_, i) => {
                   const r = active[i]
                   const number = String(i + 1).padStart(2, "0")
+                  const tile = "h-[46px] min-w-0 rounded-[8px] border flex items-center gap-1.5 px-2 mono text-[10.5px]"
                   if (!r)
                     return (
-                      <div key={i} className="h-[72px] rounded-[8px] border border-dashed flex items-center justify-center gap-3 mono text-[10.5px]" style={{ borderColor: "var(--line-strong)", color: "var(--ink-mut)" }}>
+                      <div key={i} title={`Slot ${number}: asleep`} className={`${tile} border-dashed`} style={{ borderColor: "var(--line-strong)", color: "var(--ink-mut)" }}>
                         <SlotFace awake={false} />
-                        <span>{number} · asleep</span>
+                        <span>{number}</span>
                       </div>
                     )
                   const color = r.writing ? "var(--accent)" : "var(--warn)"
+                  const what = r.writing ? "writing" : "reading"
                   return (
-                    <button key={i} onClick={() => ui.inspect(`Request ${i + 1}`, r)} className="h-[72px] min-w-0 rounded-[8px] border p-2.5 flex flex-col justify-between text-left mono text-[10.5px] cursor-pointer" style={{ borderColor: color, background: "var(--bg-subtle)", color: "var(--ink)" }}>
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 truncate" style={{ color }}><SlotFace awake />{r.writing ? "writing" : "reading"}</span>
-                        <span style={{ color: "var(--ink-mut)" }}>{r.seconds}s</span>
+                    <button key={i} onClick={() => ui.inspect(`Request ${i + 1}`, r)} className={`${tile} text-left cursor-pointer`} style={{ borderColor: color, background: "var(--bg-subtle)", color: "var(--ink)" }}
+                      title={`Slot ${number}: ${what} for ${r.seconds}s · about ${k(r.context)} · ${r.messages} msg${r.removed ? ` · ${r.removed} removed` : ""}`}>
+                      <span style={{ color }}><SlotFace awake /></span>
+                      <span className="min-w-0 leading-tight">
+                        <span className="block truncate" style={{ color }}>{number}</span>
+                        <span className="block truncate" style={{ color: "var(--ink-mut)" }}>~{k(r.context)}</span>
                       </span>
-                      <span className="text-[13px] font-semibold truncate">~{k(r.context)}</span>
-                      <span className="truncate" style={{ color: "var(--ink-mut)" }}>{r.messages} msg{r.removed ? ` · ${r.removed} removed` : ""}</span>
                     </button>
                   )
                 })}
