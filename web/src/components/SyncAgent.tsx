@@ -19,6 +19,8 @@ export function SyncAgent() {
   // The shell reads all of it as one line, so pasting it cannot feed the next line to the key prompt.
   // The key is typed once, is not shown, and stays out of the shell's history and the process list.
   const command = [
+    // Pasted on a Mac by mistake, it should say so and not fetch a program that cannot run there.
+    `{ [ "$(uname -sm)" = "Linux x86_64" ] || { echo 'This command is for Linux (x86_64). On a Mac, download Sarissio Sync.'; false; }; }`,
     `mkdir -p ~/.local/bin`,
     `printf 'Sync key: ' && read -rs K && echo`,
     `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS -H @- -o ~/.local/bin/sarissio-sync http://${host}/download/sarissio-linux-x86_64`,
