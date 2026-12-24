@@ -863,3 +863,7 @@
 @keyframes face-z { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(5px, -8px); } }
 @keyframes face-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 @media (prefers-reduced-motion: reduce) { .face-z { opacity: 1; animation: none; } .face-blink { animation: none; } }
+/* The sign-in artwork: a ripple from the middle bar outwards. */
+.art-bar { transform-box: fill-box; transform-origin: center; animation: art-ripple 2.4s ease-in-out infinite; }
+@keyframes art-ripple { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.55); } }
+@media (prefers-reduced-motion: reduce) { .art-bar { animation: none; } }
