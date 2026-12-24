@@ -105,35 +105,41 @@ const MEASURED: Record<string, Record<number, [number, string]>> = {
   "qwen4-35b-a3b-q4.rad": { 16: [52, "794k"], 20: [46, "746k"], 24: [42, "698k"], 32: [35, "602k"] },
 }
 
-function AgentsAtOnce({ value, model, pool, set }: { value: number; model: string; pool: number; set: (seqs: number) => void }) {
-  const measured = MEASURED[model]
-  const to = (n: number) => set(Math.min(32, Math.max(1, n)))
+/** A number set with a stepper, or from four cards that say what each choice means. */
+function Choices({ title, help, value, shown, min, max, step, picks, note, foot, set }: { title: string; help: string; value: number; shown: (n: number) => string; min: number; max: number; step: number; picks: number[]; note: (n: number) => React.ReactNode; foot?: string; set: (n: number) => void }) {
+  const to = (n: number) => set(Math.min(max, Math.max(min, n)))
   return (
     <div className="px-5 py-4">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="min-w-[180px] flex-1">
-          <div className="text-[13px] font-medium">Agents at once</div>
-          <div className="text-[12px] mt-0.5" style={{ color: "var(--ink-mut)" }}>More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone.</div>
+          <div className="text-[13px] font-medium">{title}</div>
+          <div className="text-[12px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{help}</div>
         </div>
         <div className="flex items-center rounded-[8px] b-all">
-          <button className="px-3 py-1.5 cursor-pointer" aria-label="One agent fewer" disabled={value <= 1} onClick={() => to(value - 1)}>−</button>
-          <span className="mono text-[14px] font-semibold w-[36px] text-center b-l b-r" aria-live="polite">{value}</span>
-          <button className="px-3 py-1.5 cursor-pointer" aria-label="One agent more" disabled={value >= 32} onClick={() => to(value + 1)}>+</button>
+          <button className="px-3 py-1.5 cursor-pointer" aria-label={`${title}: less`} disabled={value <= min} onClick={() => to(value - step)}>−</button>
+          <span className="mono text-[14px] font-semibold min-w-[48px] px-1 text-center b-l b-r" aria-live="polite">{shown(value)}</span>
+          <button className="px-3 py-1.5 cursor-pointer" aria-label={`${title}: more`} disabled={value >= max} onClick={() => to(value + step)}>+</button>
         </div>
       </div>
       <div className="grid grid-cols-4 gap-2 mt-3">
-        {[16, 20, 24, 32].map((n) => (
+        {picks.map((n) => (
           <button key={n} aria-pressed={value === n} onClick={() => set(n)} className="rounded-[10px] b-all px-3 py-2.5 text-left cursor-pointer" style={value === n ? { borderColor: "var(--ink)", boxShadow: "0 0 0 1px var(--ink)" } : undefined}>
-            <span className="block mono text-[22px] font-semibold leading-tight">{n}</span>
-            <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>
-              {measured ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
-            </span>
+            <span className="block mono text-[22px] font-semibold leading-tight">{shown(n)}</span>
+            <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{note(n)}</span>
           </button>
         ))}
       </div>
-      {measured && <div className="text-[11px] mt-2" style={{ color: "var(--ink-mut)" }}>Measured on one Radeon AI PRO R9700 with this model, in short requests.</div>}
+      {foot && <div className="text-[11px] mt-2" style={{ color: "var(--ink-mut)" }}>{foot}</div>}
     </div>
   )
+}
+
+function AgentsAtOnce({ value, model, pool, set }: { value: number; model: string; pool: number; set: (seqs: number) => void }) {
+  const measured = MEASURED[model]
+  return <Choices title="Agents at once" help="More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone."
+    value={value} shown={String} min={1} max={32} step={1} picks={[16, 20, 24, 32]} set={set}
+    note={(n) => measured ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
+    foot={measured && "Measured on one Radeon AI PRO R9700 with this model, in short requests."} />
 }
 
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void; samples: Sample[] }) {
@@ -220,10 +226,9 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               </Row>
             </Group>
             <Group title="Lifecycle & appearance" help="Cleanup, startup and the look of this app.">
-              <Row title="Clean old chat content" help="Past this much of the context, old thinking and repeated tool output are removed.">
-                <input type="range" min={20} max={100} step={5} value={Math.round(value.threshold * 100)} onChange={(e) => set({ threshold: Number(e.target.value) / 100 })} aria-label="Cleanup threshold" className="w-[160px]" />
-                <span className="mono w-[38px] text-right">{Math.round(value.threshold * 100)}%</span>
-              </Row>
+              <Choices title="Clean old chat content" help="Past this much of the context, old thinking and repeated tool output are removed."
+                value={Math.round(value.threshold * 100)} shown={(n) => `${n}%`} min={20} max={100} step={5} picks={[25, 40, 60, 100]} set={(n) => set({ threshold: n / 100 })}
+                note={(n) => n === 100 ? "only when full" : `after ${k((value.context * n) / 100)} in a chat`} />
               <Row title="Appearance" help="Light, dark, or match your system.">
                 <Seg value={theme} onChange={setTheme} options={[["light", "Light"], ["dark", "Dark"], ["system", "System"]]} />
               </Row>
