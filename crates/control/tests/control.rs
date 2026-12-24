@@ -187,7 +187,12 @@ fn settings_are_checked_applied_and_restored() {
             "{bad}"
         );
     }
-    assert!(!run("models", "").contains("d.rad"));
+    let listed = run("models", "");
+    assert!(!listed.contains("d.rad"));
+    assert!(
+        listed.contains(r#""abilities":{"#) && listed.contains(r#""vision":"#),
+        "{listed}"
+    );
     let alone = fs::read_to_string(&yaml).unwrap();
     let listed = "memory:\n  gpu-headroom-mib: 384\nmodels:\n  qwen4:\n    model: /x/a.rad\n    max-model-len: 262144\n    max-num-seqs: 8\n";
     fs::write(

@@ -1,7 +1,7 @@
 import type { Status } from "./studio"
 
 /** Both model files are served under this name (see the engine's settings file). */
-export const SERVED = "qwen4"
+export const SERVED = "sarissio"
 
 export type Snippet = "opencode" | "claude" | "aider" | "cursor" | "webui" | "openai" | "anthropic"
 

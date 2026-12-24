@@ -12,13 +12,30 @@ use crate::lock;
 /// The name agents use for whatever is loaded; the engine knows no other.
 pub const SERVED: &str = "qwen4";
 
+/// The name the list of models gives for whatever is loaded.
+pub const LISTED: &str = "sarissio";
+
 /// What the control helper says is on disk and in memory.
 pub struct Local {
     loaded: String,
     files: Vec<String>,
+    abilities: Option<Json>,
 }
 
 impl Local {
+    /// What the model of this name takes and can do, as far as its card says, under the
+    /// engine's own names.
+    pub fn capabilities(&self, name: &str) -> Option<Json> {
+        let card = self.abilities.as_ref()?.get(&format!("{name}.rad"))?;
+        let has = |key: &str| Json::Bool(matches!(card.get(key), Some(Json::Bool(true))));
+        Some(Json::Object(vec![
+            ("tools".into(), Json::Bool(true)),
+            ("reasoning".into(), has("reasoning")),
+            ("image".into(), has("vision")),
+            ("documents".into(), has("vision")),
+        ]))
+    }
+
     /// The name of the model now in memory.
     pub fn loaded_name(&self) -> Option<&str> {
         self.loaded.strip_suffix(".rad")
@@ -98,6 +115,7 @@ impl Models {
                 Some(Json::Array(list)) => list.iter().filter_map(text).collect(),
                 _ => Vec::new(),
             },
+            abilities: answer.get("abilities").cloned(),
         })
     }
 

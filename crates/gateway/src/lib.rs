@@ -169,6 +169,14 @@ impl Gateway {
             // The first model's details, which are those of the file it was loaded from.
             let first = data.first().and_then(|entry| entry.get("capabilities").cloned());
             let loaded = local.as_ref().and_then(|l| l.loaded_name());
+            // The engine's name for the first model says nothing about what is loaded. Only a
+            // gateway that knows the local models turns other names into it.
+            if local.is_some() {
+                let served = |e: &&mut Json| e.get("id").and_then(Json::as_str) == Some(switch::SERVED);
+                if let Some(entry) = data.iter_mut().find(served) {
+                    entry.set("id", Json::String(switch::LISTED.into()));
+                }
+            }
             for name in local.iter().flat_map(|l| l.names()) {
                 let mut entry = Json::Object(vec![
                     ("id".into(), Json::String(name.into())),
@@ -178,8 +186,13 @@ impl Gateway {
                 if let Some(context) = &context {
                     entry.set("context_length", context.clone());
                 }
-                if let (true, Some(first)) = (Some(name) == loaded, &first) {
-                    entry.set("capabilities", first.clone());
+                // The engine knows the loaded one; a card says enough about the others.
+                let can = match (&first, Some(name) == loaded) {
+                    (Some(first), true) => Some(first.clone()),
+                    _ => local.as_ref().and_then(|l| l.capabilities(name)),
+                };
+                if let Some(can) = can {
+                    entry.set("capabilities", can);
                 }
                 data.push(entry);
             }

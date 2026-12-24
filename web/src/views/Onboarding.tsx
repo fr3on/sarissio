@@ -171,7 +171,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
           )}
           {step === 4 && status && ui && (
             <>
-              {head("Connect your coding agent", <>Use this address and the model name <span className="mono">qwen4</span>.</>)}
+              {head("Connect your coding agent", <>Use this address and the model name <span className="mono">sarissio</span>.</>)}
               <AgentGrid status={status} copy={ui.copy} />
             </>
           )}
