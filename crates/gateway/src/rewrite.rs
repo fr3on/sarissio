@@ -1,5 +1,8 @@
 //! What the gateway changes in a chat request, and why.
 //!
+//! The same is done for the three APIs agents use: chat completions, Anthropic's messages
+//! (Claude Code) and responses (Codex).
+//!
 //! The model's server can reuse its work only for an unchanged prefix, so every
 //! change here is made once and then repeated identically on later requests.
 //!
@@ -22,6 +25,54 @@ const MIN_REPEAT: usize = 400;
 /// Share of the context a new cut must free.
 const MIN_SAVING: f64 = 0.1;
 const REPEATED: &str = "[same output as a later tool call]";
+
+/// The shape a chat arrives in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Api {
+    Chat,
+    Anthropic,
+    Responses,
+}
+
+impl Api {
+    /// The shape of what is posted to `path`, if it is a chat.
+    pub fn of(path: &str) -> Option<Api> {
+        match path.split('?').next()? {
+            p if p.ends_with("/chat/completions") => Some(Api::Chat),
+            "/v1/messages" => Some(Api::Anthropic),
+            "/v1/responses" => Some(Api::Responses),
+            _ => None,
+        }
+    }
+
+    /// Where the history is in a request.
+    fn history(self) -> &'static str {
+        match self {
+            Api::Responses => "input",
+            _ => "messages",
+        }
+    }
+
+    /// A person speaking, not a tool's result handed back under the user's name.
+    fn spoken_by_person(self, message: &Json) -> bool {
+        role(message) == "user" && !(self == Api::Anthropic && blocks(message).iter().any(|b| kind(b) == "tool_result"))
+    }
+}
+
+fn kind(value: &Json) -> &str {
+    value.get("type").and_then(Json::as_str).unwrap_or("")
+}
+
+fn blocks(message: &Json) -> &[Json] {
+    match message.get("content") {
+        Some(Json::Array(blocks)) => blocks,
+        _ => &[],
+    }
+}
+
+fn is_thinking(block: &Json) -> bool {
+    matches!(kind(block), "thinking" | "redacted_thinking")
+}
 
 pub struct Options {
     pub context: usize,
@@ -103,17 +154,29 @@ fn role(message: &Json) -> &str {
 /// What tells conversations apart: how they open, up to the first answer.
 /// Chats often start with the same words ("hi"), but not the same reply too.
 /// `None` until there is a reply, when there is nothing to remember yet.
-fn key_of(messages: &[Json]) -> Option<u64> {
-    let answer = messages.iter().position(|m| role(m) == "assistant")?;
+fn key_of(api: Api, messages: &[Json]) -> Option<u64> {
+    let answer = messages
+        .iter()
+        .position(|m| role(m) == "assistant" || kind(m) == "function_call")?;
     let mut hasher = DefaultHasher::new();
+    (api as u8).hash(&mut hasher);
     let mut part = String::new();
-    for message in &messages[..=answer] {
+    // Not the thinking: clients may or may not send it back.
+    for message in messages[..=answer].iter().filter(|m| kind(m) != "reasoning") {
         role(message).hash(&mut hasher);
-        // Not the thinking: clients may or may not send it back.
-        for field in ["content", "tool_calls"] {
+        for field in ["content", "tool_calls", "name", "arguments"] {
             part.clear();
-            if let Some(value) = message.get(field) {
-                value.write(&mut part);
+            match message.get(field) {
+                // Claude Code moves its cache marks from one request to the next.
+                Some(Json::Array(items)) if api == Api::Anthropic => {
+                    for block in items.iter().filter(|b| !is_thinking(b)) {
+                        let mut block = block.clone();
+                        block.remove("cache_control");
+                        block.write(&mut part);
+                    }
+                }
+                Some(value) => value.write(&mut part),
+                None => {}
             }
             part.hash(&mut hasher);
         }
@@ -121,51 +184,113 @@ fn key_of(messages: &[Json]) -> Option<u64> {
     Some(hasher.finish())
 }
 
-fn prune(messages: &mut [Json], cut: usize, report: &mut Report) {
+/// Replace a tool's output that a later call gave again.
+fn drop_repeat(holder: &mut Json, field: &str, seen: &mut HashSet<String>, report: &mut Report) {
+    let Some(content) = holder.get(field) else { return };
+    if text_of(Some(content)).len() < MIN_REPEAT {
+        return;
+    }
+    // The whole content: equal text can come with different images.
+    let mut whole = String::new();
+    content.write(&mut whole);
+    if !seen.insert(whole) {
+        holder.set(field, Json::String(REPEATED.into()));
+        report.repeats_dropped += 1;
+    }
+}
+
+fn prune(api: Api, messages: &mut [Json], cut: usize, report: &mut Report) {
     let mut seen: HashSet<String> = HashSet::new();
     // Backwards, so the latest copy of an output is the one kept.
     for message in messages[..cut].iter_mut().rev() {
-        for field in ["reasoning_content", "reasoning"] {
-            report.thoughts_dropped += usize::from(message.remove(field));
-        }
-        if role(message) == "tool" {
-            let Some(content) = message.get("content") else {
-                continue;
-            };
-            if text_of(Some(content)).len() < MIN_REPEAT {
-                continue;
+        match api {
+            Api::Chat => {
+                for field in ["reasoning_content", "reasoning"] {
+                    report.thoughts_dropped += usize::from(message.remove(field));
+                }
+                if role(message) == "tool" {
+                    drop_repeat(message, "content", &mut seen, report);
+                }
             }
-            // The whole content: equal text can come with different images.
-            let mut whole = String::new();
-            content.write(&mut whole);
-            if !seen.insert(whole) {
-                message.set("content", Json::String(REPEATED.into()));
-                report.repeats_dropped += 1;
+            Api::Anthropic => {
+                let Some(Json::Array(content)) = message.get("content") else {
+                    continue;
+                };
+                let mut content = content.clone();
+                if role(message) == "assistant" {
+                    let before = content.len();
+                    // A message is never left empty.
+                    if !content.iter().all(is_thinking) {
+                        content.retain(|b| !is_thinking(b));
+                    }
+                    report.thoughts_dropped += before - content.len();
+                }
+                for block in content.iter_mut().rev().filter(|b| kind(b) == "tool_result") {
+                    drop_repeat(block, "content", &mut seen, report);
+                }
+                message.set("content", Json::Array(content));
+            }
+            Api::Responses => {
+                if kind(message) == "function_call_output" {
+                    drop_repeat(message, "output", &mut seen, report);
+                }
             }
         }
     }
 }
 
 /// The history pruned up to `cut`, what was removed, and its estimated size.
-fn pruned(messages: &[Json], cut: usize) -> (Vec<Json>, Report) {
+fn pruned(api: Api, messages: &[Json], cut: usize) -> (Vec<Json>, Report) {
     let mut out = messages.to_vec();
     let mut report = Report {
         messages: messages.len(),
         cut,
         ..Report::default()
     };
-    prune(&mut out, cut, &mut report);
+    prune(api, &mut out, cut, &mut report);
+    // A thought is an item of its own in a response's history; it goes last, so that the
+    // places counted above stay where they were.
+    if api == Api::Responses {
+        let mut at = 0;
+        out.retain(|item| {
+            at += 1;
+            let old = at <= cut && kind(item) == "reasoning";
+            report.thoughts_dropped += usize::from(old);
+            !old
+        });
+    }
     report.estimate = out.iter().map(estimate).sum();
     (out, report)
 }
 
+/// Where a request says how hard to think, and the word it gives.
+fn effort_of(api: Api, request: &Json) -> Option<&Json> {
+    match api {
+        Api::Chat => request.get("reasoning_effort"),
+        Api::Anthropic => request.get("output_config")?.get("effort"),
+        Api::Responses => request.get("reasoning")?.get("effort"),
+    }
+}
+
+fn set_effort(api: Api, request: &mut Json, effort: Json) {
+    let outer = match api {
+        Api::Chat => return request.set("reasoning_effort", effort),
+        Api::Anthropic => "output_config",
+        Api::Responses => "reasoning",
+    };
+    if let Some(mut inner) = request.get(outer).cloned() {
+        inner.set("effort", effort);
+        request.set(outer, inner);
+    }
+}
+
 impl Rewriter {
-    /// Edit a chat completion request in place.
-    pub fn apply(&mut self, request: &mut Json, options: &Options) -> Option<Report> {
-        let Some(Json::Array(messages)) = request.get("messages") else {
+    /// Edit a chat request in place.
+    pub fn apply(&mut self, api: Api, request: &mut Json, options: &Options) -> Option<Report> {
+        let Some(Json::Array(messages)) = request.get(api.history()) else {
             return None;
         };
-        let key = key_of(messages);
+        let key = key_of(api, messages);
         let mut fresh = Conversation::default();
         let conversation = match key {
             Some(key) => {
@@ -185,16 +310,16 @@ impl Rewriter {
         };
         // A cut is never past the last user message; if it is, the history is not
         // the one it was made for.
-        let last_user = messages.iter().rposition(|m| role(m) == "user").unwrap_or(0);
+        let last_user = messages.iter().rposition(|m| api.spoken_by_person(m)).unwrap_or(0);
         if conversation.cut > last_user {
             conversation.cut = 0;
         }
 
-        let (mut out, mut report) = pruned(messages, conversation.cut);
+        let (mut out, mut report) = pruned(api, messages, conversation.cut);
         let limit = (options.context as f64 * options.threshold) as usize;
         let mut moved = false;
         if report.estimate > limit && last_user > conversation.cut {
-            let (next, next_report) = pruned(messages, last_user);
+            let (next, next_report) = pruned(api, messages, last_user);
             // Moving the cut costs a re-read, so it has to free enough room.
             let saved = report.estimate.saturating_sub(next_report.estimate);
             if saved >= (options.context as f64 * MIN_SAVING) as usize {
@@ -206,21 +331,19 @@ impl Rewriter {
 
         if options.pin_effort {
             // Kept between requests, so only a short word is remembered.
-            let effort = request
-                .get("reasoning_effort")
-                .filter(|e| e.as_str().is_some_and(|e| e.len() <= 16));
+            let effort = effort_of(api, request).filter(|e| e.as_str().is_some_and(|e| e.len() <= 16));
             if let Some(now) = effort.cloned() {
                 match &conversation.effort {
                     // A re-read is being paid anyway, so take the new choice.
                     Some(first) if *first != now && !moved => {
-                        request.set("reasoning_effort", first.clone());
+                        set_effort(api, request, first.clone());
                         report.effort_pinned = true;
                     }
                     _ => conversation.effort = Some(now),
                 }
             }
         }
-        request.set("messages", Json::Array(out));
+        request.set(api.history(), Json::Array(out));
         Some(report)
     }
 }
@@ -256,7 +379,9 @@ mod tests {
     fn small_conversations_are_untouched() {
         let mut body = request("high", 2);
         let before = body.clone();
-        let report = Rewriter::default().apply(&mut body, &options(1_000_000)).unwrap();
+        let report = Rewriter::default()
+            .apply(Api::Chat, &mut body, &options(1_000_000))
+            .unwrap();
         assert_eq!((report.cut, body), (0, before));
     }
 
@@ -264,11 +389,11 @@ mod tests {
     fn prunes_once_and_then_stays_put() {
         let mut rewriter = Rewriter::default();
         let mut body = request("high", 3);
-        let first = rewriter.apply(&mut body, &options(1500)).unwrap();
+        let first = rewriter.apply(Api::Chat, &mut body, &options(1500)).unwrap();
         // Cut at the third user message: two thoughts, one repeated output.
         assert_eq!((first.cut, first.thoughts_dropped, first.repeats_dropped), (7, 2, 1));
         let mut later = request("high", 4);
-        let second = rewriter.apply(&mut later, &options(1_000_000)).unwrap();
+        let second = rewriter.apply(Api::Chat, &mut later, &options(1_000_000)).unwrap();
         assert_eq!(second.cut, 7);
         let (Some(Json::Array(a)), Some(Json::Array(b))) = (body.get("messages"), later.get("messages")) else {
             panic!("no messages");
@@ -279,33 +404,37 @@ mod tests {
     #[test]
     fn little_to_save_leaves_the_prefix_alone() {
         let mut rewriter = Rewriter::default();
-        let first = rewriter.apply(&mut request("high", 3), &options(1500)).unwrap();
+        let first = rewriter
+            .apply(Api::Chat, &mut request("high", 3), &options(1500))
+            .unwrap();
         // Still over the limit, but one more turn frees under a tenth of it.
         let next = rewriter
-            .apply(&mut request("high", 4), &options(5000))
+            .apply(Api::Chat, &mut request("high", 4), &options(5000))
             .map(|r| (r.cut, r.estimate > 2500));
         assert_eq!(next, Some((first.cut, false)));
         let mut tight = options(5000);
         tight.threshold = 0.1;
-        let held = rewriter.apply(&mut request("high", 4), &tight).unwrap();
+        let held = rewriter.apply(Api::Chat, &mut request("high", 4), &tight).unwrap();
         assert_eq!(held.cut, first.cut);
     }
 
     #[test]
     fn a_cut_from_a_longer_history_is_forgotten() {
         let mut rewriter = Rewriter::default();
-        rewriter.apply(&mut request("high", 3), &options(1500));
-        let report = rewriter.apply(&mut request("high", 2), &options(1_000_000)).unwrap();
+        rewriter.apply(Api::Chat, &mut request("high", 3), &options(1500));
+        let report = rewriter
+            .apply(Api::Chat, &mut request("high", 2), &options(1_000_000))
+            .unwrap();
         assert_eq!(report.cut, 0);
     }
 
     #[test]
     fn a_new_conversation_starts_fresh() {
         let mut rewriter = Rewriter::default();
-        rewriter.apply(&mut request("xhigh", 2), &options(1_000_000));
+        rewriter.apply(Api::Chat, &mut request("xhigh", 2), &options(1_000_000));
         let text = r#"{"reasoning_effort":"low","messages":[{"role":"system","content":"s"},{"role":"user","content":"question 0"}]}"#;
         let mut body = Json::parse(text).unwrap();
-        let report = rewriter.apply(&mut body, &options(1_000_000)).unwrap();
+        let report = rewriter.apply(Api::Chat, &mut body, &options(1_000_000)).unwrap();
         assert!(!report.effort_pinned);
         assert_eq!(body.get("reasoning_effort").unwrap().as_str(), Some("low"));
     }
@@ -314,15 +443,15 @@ mod tests {
     fn other_chats_leave_a_long_one_alone() {
         let mut rewriter = Rewriter::default();
         let mut long = request("high", 3);
-        rewriter.apply(&mut long, &options(1500));
+        rewriter.apply(Api::Chat, &mut long, &options(1500));
         for first in ["another question", "Write a title for this chat"] {
             let text = format!(
                 r#"{{"reasoning_effort":"low","messages":[{{"role":"system","content":"t"}},{{"role":"user","content":"{first}"}}]}}"#
             );
-            rewriter.apply(&mut Json::parse(&text).unwrap(), &options(1500));
+            rewriter.apply(Api::Chat, &mut Json::parse(&text).unwrap(), &options(1500));
         }
         let mut again = request("high", 3);
-        rewriter.apply(&mut again, &options(1500));
+        rewriter.apply(Api::Chat, &mut again, &options(1500));
         assert_eq!(long, again);
     }
 
@@ -341,10 +470,10 @@ mod tests {
     fn chats_that_open_alike_are_kept_apart() {
         let mut rewriter = Rewriter::default();
         let mut long = chat("one", 3);
-        rewriter.apply(&mut long, &options(1500));
-        rewriter.apply(&mut chat("two", 1), &options(1500));
+        rewriter.apply(Api::Chat, &mut long, &options(1500));
+        rewriter.apply(Api::Chat, &mut chat("two", 1), &options(1500));
         let mut again = chat("one", 3);
-        let report = rewriter.apply(&mut again, &options(1500)).unwrap();
+        let report = rewriter.apply(Api::Chat, &mut again, &options(1500)).unwrap();
         assert_eq!((report.cut, again), (7, long));
     }
 
@@ -352,7 +481,7 @@ mod tests {
     fn old_conversations_are_dropped() {
         let mut rewriter = Rewriter::default();
         for i in 0..MAX_CONVERSATIONS * 2 {
-            rewriter.apply(&mut chat(&i.to_string(), 1), &options(1_000_000));
+            rewriter.apply(Api::Chat, &mut chat(&i.to_string(), 1), &options(1_000_000));
         }
         assert_eq!(rewriter.conversations.len(), MAX_CONVERSATIONS);
     }
@@ -360,20 +489,90 @@ mod tests {
     #[test]
     fn effort_is_never_added() {
         let mut rewriter = Rewriter::default();
-        rewriter.apply(&mut request("xhigh", 1), &options(1_000_000));
+        rewriter.apply(Api::Chat, &mut request("xhigh", 1), &options(1_000_000));
         let mut body = request("high", 2);
         body.remove("reasoning_effort");
-        rewriter.apply(&mut body, &options(1_000_000));
+        rewriter.apply(Api::Chat, &mut body, &options(1_000_000));
         assert_eq!(body.get("reasoning_effort"), None);
     }
 
     #[test]
     fn effort_stays_what_it_first_was() {
         let mut rewriter = Rewriter::default();
-        rewriter.apply(&mut request("xhigh", 1), &options(1_000_000));
+        rewriter.apply(Api::Chat, &mut request("xhigh", 1), &options(1_000_000));
         let mut body = request("high", 2);
-        let report = rewriter.apply(&mut body, &options(1_000_000)).unwrap();
+        let report = rewriter.apply(Api::Chat, &mut body, &options(1_000_000)).unwrap();
         assert!(report.effort_pinned);
         assert_eq!(body.get("reasoning_effort").unwrap().as_str(), Some("xhigh"));
+    }
+
+    fn parsed(text: &str) -> Json {
+        Json::parse(text).unwrap()
+    }
+
+    /// Two turns of Claude Code, the second with the same file read twice.
+    fn anthropic(effort: &str, mark: bool) -> Json {
+        let big = "x".repeat(1000);
+        let mark = if mark {
+            r#","cache_control":{"type":"ephemeral"}"#
+        } else {
+            ""
+        };
+        let result =
+            format!(r#"{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"t","content":"{big}"}}]}}"#);
+        let call = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"tool_use","id":"t","name":"Read","input":{}}]}"#;
+        parsed(&format!(
+            r#"{{"output_config":{{"effort":"{effort}"}},"messages":[{{"role":"user","content":[{{"type":"text","text":"go"{mark}}}]}},{call},{result},{call},{result},{{"role":"user","content":"again"}},{call},{result}]}}"#
+        ))
+    }
+
+    #[test]
+    fn claude_code_is_pruned_and_pinned_too() {
+        let mut rewriter = Rewriter::default();
+        rewriter.apply(Api::Anthropic, &mut anthropic("high", true), &options(1_000_000));
+        // The mark has moved and the effort changed; it is still the same chat.
+        let mut body = anthropic("low", false);
+        let report = rewriter.apply(Api::Anthropic, &mut body, &options(1_000_000)).unwrap();
+        assert!(report.effort_pinned);
+        assert_eq!(effort_of(Api::Anthropic, &body).and_then(Json::as_str), Some("high"));
+        let report = rewriter.apply(Api::Anthropic, &mut body, &options(1000)).unwrap();
+        // A tool's result is not the person speaking, so the cut is at "again".
+        assert_eq!((report.cut, report.thoughts_dropped, report.repeats_dropped), (5, 2, 1));
+        let mut out = String::new();
+        body.write(&mut out);
+        assert_eq!(out.matches("hmm").count(), 1);
+        assert_eq!(out.matches(REPEATED).count(), 1);
+    }
+
+    #[test]
+    fn codex_is_pruned_and_pinned_too() {
+        let big = "x".repeat(1000);
+        let turn = format!(
+            r#"{{"type":"reasoning","content":[{{"type":"reasoning_text","text":"hmm"}}]}},{{"type":"function_call","call_id":"c","name":"sh","arguments":"{{}}"}},{{"type":"function_call_output","call_id":"c","output":"{big}"}}"#
+        );
+        let body = |effort: &str| {
+            parsed(&format!(
+                r#"{{"reasoning":{{"effort":"{effort}"}},"input":[{{"role":"user","content":"go"}},{turn},{turn},{{"role":"user","content":"again"}},{turn}]}}"#
+            ))
+        };
+        let mut rewriter = Rewriter::default();
+        rewriter.apply(Api::Responses, &mut body("high"), &options(1_000_000));
+        let mut next = body("low");
+        let report = rewriter.apply(Api::Responses, &mut next, &options(1000)).unwrap();
+        assert_eq!((report.cut, report.thoughts_dropped, report.repeats_dropped), (7, 2, 1));
+        // The pruning moved the cut, so the new effort is taken.
+        assert!(!report.effort_pinned);
+        let again = rewriter
+            .apply(Api::Responses, &mut body("high"), &options(1000))
+            .unwrap();
+        assert!(again.effort_pinned);
+    }
+
+    #[test]
+    fn only_chats_have_a_shape() {
+        assert_eq!(Api::of("/v1/messages?beta=true"), Some(Api::Anthropic));
+        assert_eq!(Api::of("/v1/messages/count_tokens"), None);
+        assert_eq!(Api::of("/v1/chat/completions"), Some(Api::Chat));
+        assert_eq!(Api::of("/v1/chat/completions/input_tokens"), None);
     }
 }

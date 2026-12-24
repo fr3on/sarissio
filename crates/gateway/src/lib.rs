@@ -214,8 +214,8 @@ impl Gateway {
         };
         // Read before the request is rewritten.
         let context = watch::Context::of(&request.body);
-        let chat = request.method == "POST" && request.path.ends_with("/chat/completions");
-        let report = if chat { self.rewrite(&mut request.body) } else { None };
+        let api = rewrite::Api::of(&request.path).filter(|_| request.method == "POST");
+        let report = api.and_then(|api| self.rewrite(api, &mut request.body));
         // The answer may take minutes to start, and the same socket is watched
         // for the client leaving, so the read timeout has to go.
         if client.set_read_timeout(None).is_err() {
@@ -226,10 +226,10 @@ impl Gateway {
         if decision {
             lock(&self.stats).deciding();
         }
-        // The other ways of asking for an answer are only listed while they run.
+        // A history that could not be read is still listed while it runs.
         let other = (request.method == "POST")
             .then(|| request.path.split('?').next().unwrap_or_default())
-            .filter(|path| matches!(*path, "/v1/messages" | "/v1/responses"))
+            .filter(|path| report.is_none() && matches!(*path, "/v1/messages" | "/v1/responses"))
             .and_then(|_| std::str::from_utf8(&request.body).ok().and_then(Json::parse))
             .map(|json| rewrite::measure(&json));
         let id = report
@@ -380,9 +380,9 @@ impl Gateway {
     }
 
     /// A body that cannot be understood is passed on as it is.
-    fn rewrite(&self, body: &mut Vec<u8>) -> Option<Report> {
+    fn rewrite(&self, api: rewrite::Api, body: &mut Vec<u8>) -> Option<Report> {
         let mut json = std::str::from_utf8(body).ok().and_then(Json::parse)?;
-        let r = lock(&self.rewriter).apply(&mut json, &self.config.options)?;
+        let r = lock(&self.rewriter).apply(api, &mut json, &self.config.options)?;
         // Counts only: message text is never logged.
         eprintln!(
             "chat: {} messages, ~{}k tokens, pruned before {}: {} thoughts, {} repeats{}",
