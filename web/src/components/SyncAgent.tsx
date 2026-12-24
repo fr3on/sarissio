@@ -13,16 +13,17 @@ export function SyncAgent() {
 
   // The program talks to the app on the server, also when this page is the one on your computer.
   const host = session.server ? location.host : `${session.ssh.split("@").pop() || "<server>"}:25600`
-  const name = os === "macos" ? "sarissio-macos-arm64" : "sarissio-linux-x86_64"
+  const name = os === "macos" ? "SarissioSync.dmg" : "sarissio-linux-x86_64"
   const there = session.downloads.includes(name)
-  // The shell reads all of it as one line, so pasting it cannot feed the next line to the key prompt. The key is typed once, is not
-  // shown, and stays out of the shell's history and the process list.
+  const run = `~/.local/bin/sarissio-sync sync --server http://${host}`
+  // The shell reads all of it as one line, so pasting it cannot feed the next line to the key prompt.
+  // The key is typed once, is not shown, and stays out of the shell's history and the process list.
   const command = [
-    `cd "$(mktemp -d)"`,
+    `mkdir -p ~/.local/bin`,
     `printf 'Sync key: ' && read -rs K && echo`,
-    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS -H @- -o sarissio http://${host}/download/${name}`,
-    `chmod +x sarissio`,
-    `printf '%s\\n' "$K" | ./sarissio sync --server http://${host} --new-key --install`,
+    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS -H @- -o ~/.local/bin/sarissio-sync http://${host}/download/sarissio-linux-x86_64`,
+    `chmod +x ~/.local/bin/sarissio-sync`,
+    `printf '%s\\n' "$K" | ${run} --new-key`,
   ].join(" && \\\n") + "; unset K"
 
   async function make() {
@@ -47,16 +48,26 @@ export function SyncAgent() {
 
   return (
     <div className="flex flex-col divide-y text-[12.5px]">
+      <div className="flex gap-2 pb-3">
+        {(["macos", "linux"] as const).map((o) => <button key={o} className={`btn btn-sm ${o === os ? "btn-primary" : ""}`} aria-pressed={o === os} onClick={() => setOs(o)}>{o === "macos" ? "Mac" : "Linux"}</button>)}
+      </div>
       {step(1, "Make a sync key",
         !key && <button className="btn btn-sm" onClick={make}>Make sync key</button>,
         key && <><Code text={key} />{note("Shown once. A new key stops the old one.", true)}</>)}
-      {step(2, "Paste this in a terminal",
-        (["macos", "linux"] as const).map((o) => <button key={o} className={`btn btn-sm ${o === os ? "btn-primary" : ""}`} aria-pressed={o === os} onClick={() => setOs(o)}>{o === "macos" ? "Mac" : "Linux"}</button>),
-        there ? <>
+      {!there ? <div className="pt-3">{note(`This server has no ${os === "macos" ? "Mac app" : "Linux (x86_64) program"} to give out.`, true)}</div>
+        : os === "macos" ? <>
+          {step(2, "Get the app", <a className="btn btn-sm btn-primary" href={`/download/${name}`} download>Download Sarissio Sync</a>,
+            note("For Apple silicon. Open the download and drag Sarissio Sync onto Applications."))}
+          {step(3, "Open it and connect", undefined, <>
+            <Code text={`http://${host}`} />
+            {note("Click the Sarissio mark in the menu bar, enter this address and your key, and press Connect.")}
+          </>)}
+        </> : step(2, "Paste this in a terminal", undefined, <>
           <Code text={command} />
-          {note("It asks for the key, gets the program and runs it in the background from login on. To remove it: ~/.local/share/sarissio/sarissio-sync sync --uninstall")}
-          <a className="text-[11.5px] underline self-start" style={{ color: "var(--ink-mut)" }} href={`/download/${name}`} download>Or download the program by itself</a>
-        </> : note(`This server has no ${os === "macos" ? "Mac (Apple silicon)" : "Linux (x86_64)"} program to give out.`, true))}
+          {note("It asks for the key, then shows sync running. Ctrl+C stops it.")}
+          <Code text={`${run} --install`} />
+          {note("Run this to keep it running in the background from login.")}
+        </>)}
       {error && <div role="alert" className="pt-3" style={{ color: "var(--err)" }}>{error}</div>}
     </div>
   )

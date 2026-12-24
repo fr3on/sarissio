@@ -156,7 +156,7 @@ for p in $programs; do
   chmod 755 "$bin/$p.new"
   mv "$bin/$p.new" "$bin/$p"
 done
-if [ -f dist/sarissio-macos-arm64 ]; then cp dist/sarissio-macos-arm64 "$data/downloads/"; fi
+if [ -f dist/SarissioSync.dmg ]; then cp dist/SarissioSync.dmg "$data/downloads/"; fi
 cp deploy/update-release.sh "$data/update-release.sh.new"
 mv "$data/update-release.sh.new" "$data/update-release.sh"
 cp deploy/radiance-update.sh "$data/radiance-update.sh.new"

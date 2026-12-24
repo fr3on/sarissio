@@ -101,11 +101,11 @@ RELEASE=$T/out_release "$data/update-release.sh" v9.9.9 >"$T/out" 2>&1
 cp "$data/update.log" "$T/out"
 check "update-release.sh succeeds" grep -qx ok "$data/update.state"
 check "the release is installed" grep -qx v9.9.9 "$data/version"
-check "without a Mac program yet" test ! -e "$data/downloads/sarissio-macos-arm64"
-echo mac >"$T/out_release/sarissio-macos-arm64"
-(cd "$T/out_release" && sha256sum sarissio-macos-arm64 >sarissio-macos-arm64.sha256)
+check "without a Mac app yet" test ! -e "$data/downloads/SarissioSync.dmg"
+echo mac >"$T/out_release/SarissioSync.dmg"
+(cd "$T/out_release" && sha256sum SarissioSync.dmg >SarissioSync.dmg.sha256)
 RELEASE=$T/out_release "$data/update-release.sh" v9.9.9 >"$T/out" 2>&1
-check "takes the Mac program once it is there" grep -qx mac "$data/downloads/sarissio-macos-arm64"
+check "takes the Mac app once it is there" grep -qx mac "$data/downloads/SarissioSync.dmg"
 echo damaged >>"$T/out_release/sarissio-linux-x86_64.tar.gz"
 echo v0.0.1 >"$data/version"
 RELEASE=$T/out_release "$data/update-release.sh" v9.9.9 >"$T/out" 2>&1
