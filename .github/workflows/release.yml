@@ -33,6 +33,9 @@ jobs:
         working-directory: web
         run: npm ci --ignore-scripts && npm run build
       - run: cargo test
+      # Slow, so it runs for a release and not for every change.
+      - name: Installer and updater
+        run: tests/install.sh
       - run: cargo build --release
       - name: Package
         run: deploy/package.sh "$GITHUB_REF_NAME" target/release out
