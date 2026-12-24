@@ -195,7 +195,7 @@ fn put_in_place(
             ]));
         }
         // On a card of its own the second model takes nothing from the first.
-        if !value.second.is_empty() && value.split != "each" {
+        if value.spare && !value.second.is_empty() && value.split != "each" {
             make_room(paths, value.context)?;
         }
     }

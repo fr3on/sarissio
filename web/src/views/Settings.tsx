@@ -27,7 +27,7 @@ const APIS = [
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
+const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats",  context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 
@@ -41,29 +41,52 @@ const SPLITS = [
   { id: "one", name: "One card only", help: "The other card is left for something else.", parts: ["model", "off"] },
 ]
 
-/** How two cards work together, as a choice of pictures. With one card they only say what a second would allow. */
+/** The card memory a loaded model holds. */
+function share(status: Status, id: "qwen4" | "d1") {
+  const bytes = status.engine?.vram?.[id]
+  return bytes ? `${gb(bytes)} GB on the card` : "Not loaded"
+}
+
+/** One card: a writer alone, or with a decision model beside it. */
+function OneCard({ status, second, set }: { status: Status; second: string; set: (second: string) => void }) {
+  const decider = status.models.find((m) => m.task === "decision")
+  const choices = [
+    { on: !second, name: "One model", help: "The writer gets the whole card.", parts: [["writer", 1]] as const, why: "", pick: "" },
+    { on: !!second, name: "Two models, one card", help: "A decision model answers yes/no and choice questions beside the writer.", parts: [["writer", 3], ["decider", 1]] as const, why: decider ? "" : "Download a decision model first.", pick: second || (decider?.file ?? "") },
+  ]
+  return (
+    <div className="p-5">
+      <div className="text-[13px] font-medium">How the card is used</div>
+      <div className="text-[11.5px] mt-0.5" style={{ color: "var(--ink-mut)" }}>A second card would let models be split between them.</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+        {choices.map((c) => <Choice key={c.name} on={c.on} name={c.name} why={c.why} help={c.help} parts={c.parts} pick={() => set(c.pick)} />)}
+      </div>
+    </div>
+  )
+}
+
+function Choice({ on, name, help, why, parts, pick }: { on: boolean; name: string; help: string; why: string; parts: readonly (readonly [string, number])[]; pick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} disabled={!!why} onClick={pick} className="text-left p-3 rounded-[9px] b-all cursor-pointer disabled:cursor-default"
+      style={{ background: "var(--bg-canvas)", color: "var(--ink)", opacity: why ? 0.45 : 1, boxShadow: on ? "inset 0 0 0 1.5px var(--ink)" : undefined }}>
+      <span className="flex gap-1 mb-2" aria-hidden="true">
+        {parts.map(([part, size], i) => <span key={i} className="h-[30px] rounded-[5px] grid place-items-center mono text-[10.5px]" style={{ flex: size, background: part === "off" ? "var(--bg-subtle)" : "var(--bg-hover)" }}>{part}</span>)}
+      </span>
+      <span className="block text-[12.5px] font-medium">{name}</span>
+      <span className="block text-[11.5px] leading-snug mt-0.5" style={{ color: "var(--ink-mut)" }}>{why || help}</span>
+    </button>
+  )
+}
+
+/** How two or more cards work together, as a choice of pictures. */
 function SplitMode({ cards, second, value, set }: { cards: number; second: boolean; value: string; set: (split: string) => void }) {
-  const single = cards < 2
   return (
     <div className="p-5">
       <div className="text-[13px] font-medium">Split mode</div>
-      <div className="text-[11.5px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{single ? "Add a second card to choose how they work together." : `How your ${cards} cards share the work.`}</div>
+      <div className="text-[11.5px] mt-0.5" style={{ color: "var(--ink-mut)" }}>How your {cards} cards share the work.</div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
-        {SPLITS.map((m) => {
-          const why = single ? (m.id === "one" ? "" : "Needs 2 cards.") : m.id === "each" && !second ? "Add a second model to the mix first." : ""
-          const on = single ? m.id === "one" : value === m.id
-          return (
-            <button key={m.id} type="button" aria-pressed={on} disabled={single || !!why} onClick={() => set(m.id)}
-              className="text-left p-3 rounded-[9px] b-all cursor-pointer disabled:cursor-default"
-              style={{ background: "var(--bg-canvas)", color: "var(--ink)", opacity: why ? 0.45 : 1, boxShadow: on ? "inset 0 0 0 1.5px var(--ink)" : undefined }}>
-              <span className="flex gap-1 mb-2" aria-hidden="true">
-                {(single && m.id === "one" ? ["model"] : m.parts).map((part, i) => <span key={i} className="flex-1 h-[30px] rounded-[5px] grid place-items-center mono text-[10.5px]" style={{ background: part === "off" ? "var(--bg-subtle)" : "var(--bg-hover)" }}>{part}</span>)}
-              </span>
-              <span className="block text-[12.5px] font-medium">{single && m.id === "one" ? "One card" : m.name}</span>
-              <span className="block text-[11.5px] leading-snug mt-0.5" style={{ color: "var(--ink-mut)" }}>{why || (single ? "In use." : m.help)}</span>
-            </button>
-          )
-        })}
+        {SPLITS.map((m) => <Choice key={m.id} on={value === m.id} name={m.name} help={m.help} why={m.id === "each" && !second ? "Add a second model to the mix first." : ""}
+          parts={m.parts.map((part) => [part, 1] as const)} pick={() => set(m.id)} />)}
       </div>
     </div>
   )
@@ -284,7 +307,21 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               </Row>
             </Group>
             <Group title="Partitioning & headroom" help="How the card is shared.">
-              <SplitMode cards={status.cards ?? 1} second={!!value.second} value={value.split} set={(split) => set({ split })} />
+              {(status.cards ?? 1) < 2
+                ? <OneCard status={status} second={value.second} set={(second) => set({ second })} />
+                : <SplitMode second={!!value.second} cards={status.cards ?? 1} value={value.split} set={(split) => set({ split })} />}
+              {value.second && value.split !== "each" && <>
+                <Row title={`Writer · ${value.model.replace(/\.rad$/, "")}`} help="Agents chat with this one."><Mono>{share(status, "qwen4")}</Mono></Row>
+                <Row title="Room for chats" help="Automatic gives the writer the memory the card has spare.">
+                  <Seg value={value.spare ? "auto" : "one"} onChange={(v) => set({ spare: v === "auto" })} options={[["auto", "Automatic"], ["one", "Only one full chat"]]} />
+                </Row>
+                <Row title="Decision model" help={`Answers on /v1/systemone. ${share(status, "d1")}`}>
+                  <select className="mono" aria-label="Decision model" value={value.second} onChange={(e) => set({ second: e.target.value })}>
+                    {status.models.filter((m) => m.task === "decision").map((m) => <option key={m.file} value={m.file}>{m.file.replace(/\.rad$/, "")}</option>)}
+                  </select>
+                  <button type="button" className="btn btn-sm" onClick={() => set({ second: "" })}>Remove</button>
+                </Row>
+              </>}
               <Row title="GPU memory left free" help="96 to 4096 MiB. Too little can make the engine fail; a failed change is undone.">
                 <input type="number" className="mono w-[90px]" min={96} max={4096} value={value.headroom} onChange={(e) => set({ headroom: Number(e.target.value) })} aria-label="Memory left free" />
                 <span className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>MiB</span>

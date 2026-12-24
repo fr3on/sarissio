@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { call } from "./api"
 
 export type Service = { state: string; boot: boolean; since: string; restarts: string }
-export type Settings = { seqs: number; context: number; cache: string; guess: number; split: string; headroom: number; model: string; second: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
+export type Settings = { seqs: number; context: number; cache: string; guess: number; split: string; spare: boolean; headroom: number; model: string; second: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
 export type Request = {
   ago: number
   messages: number

@@ -48,6 +48,8 @@ pub struct Settings {
     /// How two or more cards work: "pool" one model over all of them, "each" a model on each,
     /// "one" only the first card; empty leaves it to the engine.
     pub split: String,
+    /// Whether the first model is given the memory a second one would leave unused.
+    pub spare: bool,
     pub headroom: i64,
     pub model: String,
     /// The decision model loaded beside it, by file name; empty for none.
@@ -67,6 +69,7 @@ impl Settings {
             ("cache", s(self.cache.clone())),
             ("guess", n(self.guess)),
             ("split", s(self.split.clone())),
+            ("spare", Json::Bool(self.spare)),
             ("headroom", n(self.headroom)),
             ("model", s(self.model.clone())),
             ("second", s(self.second.clone())),
@@ -111,6 +114,7 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
             .find(|mode| text.lines().any(|l| l.trim_end().ends_with(&format!("{SPLIT} {mode}"))))
             .unwrap_or("")
             .to_owned(),
+        spare: !text.lines().any(|l| l.trim_end() == NO_SPARE),
         headroom: int("gpu-headroom-mib")?,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
         second: second_block(&text)
@@ -214,6 +218,12 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
             "pool" | "each" => {}
             _ => return Err("split mode: pool, each or one".into()),
         }
+    }
+    if let Some(spare) = new.get("spare") {
+        let Json::Bool(spare) = spare else {
+            return Err("room for chats: true or false".into());
+        };
+        value.spare = *spare;
     }
     let timeouts = "stalled client timeout: 30 to 900 seconds";
     value.timeout = int("timeout", old.timeout, timeouts)?;
@@ -381,6 +391,9 @@ fn set_split(text: &mut String, split: &str) -> Result<()> {
     Ok(())
 }
 
+/// The line that keeps the first model to one full chat when it shares its card.
+const NO_SPARE: &str = "# Sarissio: spare memory left unused";
+
 /// Ends the line this app adds itself, so it never touches one written by hand.
 const ROOM: &str = "# set by Sarissio, for the room beside the second model";
 
@@ -442,6 +455,13 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
         .map_or("", |f| f.1.trim());
     if was != value.split || had_second_changed {
         set_split(&mut text, &value.split)?;
+    }
+    text = text
+        .split_inclusive('\n')
+        .filter(|l| l.trim_end() != NO_SPARE)
+        .collect();
+    if !value.spare {
+        text = format!("{NO_SPARE}\n{text}");
     }
     // The engine's own default is left unwritten until it is changed.
     if yaml_value(&text, "keepalive").is_some() {

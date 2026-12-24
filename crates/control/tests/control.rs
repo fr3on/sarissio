@@ -206,6 +206,16 @@ fn settings_are_checked_applied_and_restored() {
         "{now}"
     );
     assert!(run("status", "").contains(r#""second":"d.rad""#));
+    // The spare memory can be left alone, and taken again.
+    run("apply", r#"{"settings":{"spare":false}}"#);
+    let left = fs::read_to_string(&yaml).unwrap();
+    assert!(
+        left.starts_with("# Sarissio: spare memory left unused") && !left.contains("min-tokens"),
+        "{left}"
+    );
+    assert!(run("status", "").contains(r#""spare":false"#));
+    run("apply", r#"{"settings":{"spare":true}}"#);
+    assert!(!fs::read_to_string(&yaml).unwrap().contains("left unused"));
     // Two cards: a model on each, then one model over both.
     run("apply", r#"{"settings":{"split":"each"}}"#);
     let each = fs::read_to_string(&yaml).unwrap();
