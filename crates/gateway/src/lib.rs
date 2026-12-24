@@ -278,6 +278,7 @@ impl Gateway {
         if let (Some(folder), Some(path)) = (&self.config.history, asked) {
             if !path.ends_with("tokens") {
                 let mut entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
+                entry.push(("agent", Json::String(stats::agent(&request.headers))));
                 // A decision has no chat to measure: note what was read and what it answered.
                 let decided = reply.as_deref().filter(|_| decision).and_then(watch::summary);
                 if let Some((tokens, said)) = decided {

@@ -58,7 +58,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
 
   const live = active.filter((r) => filter === "all" || (filter === "writing") === r.writing)
   const all = past?.requests ?? []
-  const done = all.filter((r) => (filter === "all" || (filter === "ok") === r.ok) && `${when(r.t)} ${r.path}`.toLowerCase().includes(q))
+  const done = all.filter((r) => (filter === "all" || (filter === "ok") === r.ok) && `${when(r.t)} ${r.path} ${r.agent ?? ""}`.toLowerCase().includes(q))
   const chosen = picked === null ? null : (done[picked] ?? null)
 
   const used = e?.kv_tokens_used ?? 0
@@ -94,7 +94,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
           ) : (
             <>
               <Seg value={range} onChange={(r) => (setPicked(null), setRange(r))} options={RANGES} />
-              <input type="text" value={query} onChange={(ev) => (setPicked(null), setQuery(ev.target.value))} placeholder="Search time or API..." className="h-[28px] w-[200px]" />
+              <input type="text" value={query} onChange={(ev) => (setPicked(null), setQuery(ev.target.value))} placeholder="Search time, API, agent..." className="h-[28px] w-[200px]" />
               <Pill on={filter === "all"} label="All" count={all.length} onClick={() => setFilter("all")} />
               <Pill on={filter === "ok"} label="OK" count={all.filter((r) => r.ok).length} dot="var(--ok)" onClick={() => setFilter("ok")} />
               <Pill on={filter === "error"} label="Error" count={all.filter((r) => !r.ok).length} dot="var(--err)" onClick={() => setFilter("error")} />
@@ -122,11 +122,12 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
             {!past ? <Empty title="Loading…">Reading the server's history.</Empty> : past.error ? <Empty title="No history" tone="var(--err)">{past.error}</Empty> : !done.length ? (
               <Empty title="Nothing here">No recorded request matches this range and filter.</Empty>
             ) : (
-              <Table head={[["Time"], ["API"], ["Msgs", true], ["Tools", true], ["Context", true], ["Cached", true], ["Output", true], ["tok/s", true], ["TTFT", true], ["Total", true], ["Ended", true]]}>
+              <Table head={[["Time"], ["API"], ["Agent"], ["Msgs", true], ["Tools", true], ["Context", true], ["Cached", true], ["Output", true], ["tok/s", true], ["TTFT", true], ["Total", true], ["Ended", true]]}>
                 {done.map((r, i) => (
                   <tr key={i} className={`row-hover cursor-pointer ${picked === i ? "row-selected" : ""}`} onClick={() => setPicked(picked === i ? null : i)}>
                     <td className={`${td} mono text-[11.5px] whitespace-nowrap`}>{when(r.t)}</td>
                     <td className={`${td} mono text-[11.5px]`} style={{ color: "var(--ink-sec)" }}>{API[r.path] ?? r.path}</td>
+                    <td className={`${td} text-[11.5px] whitespace-nowrap`}>{r.agent ?? "—"}</td>
                     <td className={num}>{or(r.messages)}</td>
                     <td className={num}>{or(r.tools)}</td>
                     <td className={num}>{or(r.context, k)}</td>
@@ -144,7 +145,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
           {chosen && (
             <Inspector place={`${picked! + 1}/${done.length}`} onClose={() => setPicked(null)} onStep={(by) => setPicked(Math.max(0, Math.min(done.length - 1, picked! + by)))}
               head={<span className="mono text-[11px] font-semibold px-2 py-0.5 rounded-full" style={chosen.ok ? { color: "var(--ok)", background: "var(--ok-soft)" } : { color: "var(--err)", background: "var(--err-soft)" }}>{chosen.ok ? "ok" : "error"}</span>}
-              rows={[["Time", when(chosen.t)], ["API", chosen.path], ["Request id", chosen.id ?? "—"], ["Messages", or(chosen.messages)], ["Tools offered", or(chosen.tools)], ["Context", or(chosen.context, (n) => `${n.toLocaleString()} tokens`)], ["From cache", or(chosen.cached, (n) => `${n.toLocaleString()} · ${reused(chosen)}`)], ["Output", or(chosen.output, (n) => `${n.toLocaleString()} tokens`)], ["of which thinking", or(chosen.reasoning, (n) => `${n.toLocaleString()} tokens`)], ["Writing speed", or(chosen.speed, (n) => `${n.toFixed(1)} tok/s`)], ["First token", secs(chosen.first, 2)], ["Total", secs(chosen.total)], ["Ended", chosen.finish ?? (chosen.ok ? "ok" : "error")], ["Old thoughts removed", or(chosen.thoughts)], ["Repeats removed", or(chosen.repeats)]]}>
+              rows={[["Time", when(chosen.t)], ["API", chosen.path], ["Agent", chosen.agent ?? "—"], ["Request id", chosen.id ?? "—"], ["Messages", or(chosen.messages)], ["Tools offered", or(chosen.tools)], ["Context", or(chosen.context, (n) => `${n.toLocaleString()} tokens`)], ["From cache", or(chosen.cached, (n) => `${n.toLocaleString()} · ${reused(chosen)}`)], ["Output", or(chosen.output, (n) => `${n.toLocaleString()} tokens`)], ["of which thinking", or(chosen.reasoning, (n) => `${n.toLocaleString()} tokens`)], ["Writing speed", or(chosen.speed, (n) => `${n.toFixed(1)} tok/s`)], ["First token", secs(chosen.first, 2)], ["Total", secs(chosen.total)], ["Ended", chosen.finish ?? (chosen.ok ? "ok" : "error")], ["Old thoughts removed", or(chosen.thoughts)], ["Repeats removed", or(chosen.repeats)]]}>
               <div className="flex gap-2 flex-wrap">
                 <button className="btn btn-sm" onClick={() => ui.copy(JSON.stringify(chosen), "Copied request")}>Copy</button>
                 <a href="/logs" className="btn btn-sm">View logs</a>

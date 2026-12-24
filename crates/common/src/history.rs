@@ -8,9 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::json::Json;
 use crate::sqlite::{Db, Value};
 
-/// What the engine's log says about a finished request, in column order.
 /// Columns added to `requests` after its first version.
-pub const ENGINE_COLUMNS: [&str; 7] = [
+pub const ADDED_COLUMNS: [&str; 8] = [
     "engine_id TEXT",
     "tools INTEGER",
     "cached INTEGER",
@@ -18,6 +17,7 @@ pub const ENGINE_COLUMNS: [&str; 7] = [
     "reasoning INTEGER",
     "speed REAL",
     "finish TEXT",
+    "agent TEXT", // the program that asked, by its User-Agent
 ];
 
 const FILE: &str = "history.db";
@@ -54,7 +54,7 @@ pub fn open(folder: &Path) -> Result<Db, String> {
         let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
     }
     db.batch(SCHEMA)?;
-    for column in ENGINE_COLUMNS {
+    for column in ADDED_COLUMNS {
         // Fails when the column is already there, which is fine.
         let _ = db.batch(&format!("ALTER TABLE requests ADD COLUMN {column}"));
     }
