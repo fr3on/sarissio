@@ -59,7 +59,7 @@ pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
         &db,
         "SELECT json_object('t', at, 'path', path, 'ok', json(iif(ok, 'true', 'false')), 'first', iif(typeof(first) = 'text', NULL, first), 'total', iif(typeof(total) = 'text', NULL, total),
            'messages', messages, 'context', context, 'thoughts', thoughts, 'repeats', repeats,
-           'id', engine_id, 'tools', tools, 'cached', cached, 'output', output, 'reasoning', reasoning, 'speed', iif(typeof(speed) = 'text', NULL, speed), 'finish', finish, 'agent', agent)
+           'id', engine_id, 'tools', tools, 'cached', cached, 'output', output, 'reasoning', reasoning, 'speed', iif(typeof(speed) = 'text', NULL, speed), 'finish', finish, 'agent', agent, 'who', who)
          FROM requests WHERE at >= ?1 ORDER BY at DESC, rowid DESC LIMIT 500",
         &[from()],
     )?;

@@ -1,7 +1,9 @@
 //! Command-line settings.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use sarissio_common::named;
 
 use crate::rewrite::Options;
 
@@ -22,8 +24,10 @@ The status page is at /status.";
 /// What protects the gateway from clients that misbehave.
 #[derive(Clone, Copy)]
 pub struct Limits {
-    /// Requests served at once; more are turned away.
+    /// Requests served at once; more wait their turn.
     pub connections: usize,
+    /// How long one waits for its turn before being turned away.
+    pub wait: Duration,
     /// How long a client may pause while sending its request.
     pub read: Duration,
     /// How long a client may stop taking the answer.
@@ -34,6 +38,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             connections: 64,
+            wait: Duration::from_secs(60),
             read: Duration::from_secs(30),
             write: Duration::from_secs(120),
         }
@@ -49,6 +54,8 @@ pub struct Config {
     pub limits: Limits,
     /// The password clients must send, if any.
     pub key: Option<String>,
+    /// Where the keys of persons and devices are, beside the password's file.
+    pub named: Option<PathBuf>,
     /// Where the history is kept, if at all.
     pub history: Option<PathBuf>,
     /// Keep risky tool calls from the agent, not only mark them.
@@ -70,6 +77,7 @@ impl Config {
             },
             limits: Limits::default(),
             key: None,
+            named: None,
             history: None,
             hold: false,
             review: false,
@@ -110,7 +118,11 @@ impl Config {
                 }
                 "--control" => config.control = Some(value()?),
                 "--history" => config.history = Some(value()?.into()),
-                "--key-file" => config.key = Some(read_key(&value()?)?),
+                "--key-file" => {
+                    let path = PathBuf::from(value()?);
+                    config.key = Some(read_key(&path)?);
+                    config.named = Some(named::beside(&path));
+                }
                 _ => return Err(format!("unknown argument {arg}")),
             }
         }
@@ -121,11 +133,11 @@ impl Config {
     }
 }
 
-fn read_key(path: &str) -> Result<String, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+fn read_key(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let key = text.trim();
     if key.is_empty() {
-        return Err(format!("{path} is empty"));
+        return Err(format!("{} is empty", path.display()));
     }
     Ok(key.to_owned())
 }

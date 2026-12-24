@@ -9,7 +9,7 @@ use crate::json::Json;
 use crate::sqlite::{Db, Value};
 
 /// Columns added to `requests` after its first version.
-pub const ADDED_COLUMNS: [&str; 8] = [
+pub const ADDED_COLUMNS: [&str; 9] = [
     "engine_id TEXT",
     "tools INTEGER",
     "cached INTEGER",
@@ -18,6 +18,7 @@ pub const ADDED_COLUMNS: [&str; 8] = [
     "speed REAL",
     "finish TEXT",
     "agent TEXT", // the program that asked, by its User-Agent
+    "who TEXT",   // the name of the key it came with, if it is a person's or a device's
 ];
 
 const FILE: &str = "history.db";

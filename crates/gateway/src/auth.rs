@@ -53,6 +53,13 @@ pub fn allowed(headers: &[String], key: &str) -> bool {
         })
 }
 
+/// The name of the key a request came with, if it is one of the named ones. Read from disk
+/// each time, so that a revoked key stops at once.
+pub fn named(headers: &[String], keys: &[(String, String)]) -> Option<String> {
+    let found = keys.iter().find(|(_, key)| allowed(headers, key));
+    found.map(|(name, _)| name.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +73,11 @@ mod tests {
         assert!(!allowed(&header("Bearer open"), "open sesame"));
         assert!(!allowed(&header("Basic !!"), "open sesame"));
         assert!(!allowed(&[], "open sesame"));
+        let keys = vec![
+            ("mac".to_owned(), "one".to_owned()),
+            ("pc".to_owned(), "two".to_owned()),
+        ];
+        assert_eq!(named(&header("Bearer two"), &keys).as_deref(), Some("pc"));
+        assert_eq!(named(&header("Bearer three"), &keys), None);
     }
 }

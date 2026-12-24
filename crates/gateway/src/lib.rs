@@ -20,12 +20,12 @@ mod watch;
 
 use std::io;
 use std::net::TcpStream;
-use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use sarissio_common::history;
 use sarissio_common::json::Json;
+use sarissio_common::named;
 use sarissio_common::redact::redact;
 
 use config::Config;
@@ -38,7 +38,6 @@ pub struct Gateway {
     config: Config,
     rewriter: Mutex<Rewriter>,
     stats: Mutex<Stats>,
-    active: AtomicUsize,
     models: Option<Models>,
 }
 
@@ -54,7 +53,6 @@ impl Gateway {
             config,
             rewriter: Mutex::default(),
             stats: Mutex::default(),
-            active: AtomicUsize::new(0),
         })
     }
 
@@ -69,9 +67,15 @@ impl Gateway {
             Err(e) => return refuse(client, &e),
         };
         // The password is checked before the body is read.
+        let mut who = None;
         if let Some(key) = &self.config.key {
             let reading = matches!(head.method.as_str(), "GET" | "HEAD") && Route::open(&head.path);
-            if !reading && !auth::allowed(&head.headers, key) {
+            let main = auth::allowed(&head.headers, key);
+            if !main {
+                let keys = self.config.named.as_deref().map(named::read).unwrap_or_default();
+                who = auth::named(&head.headers, &keys);
+            }
+            if !reading && !main && who.is_none() {
                 http::respond(
                     client,
                     "401 Unauthorized",
@@ -119,7 +123,7 @@ impl Gateway {
             {
                 self.list_models(client);
             }
-            Route::Engine => self.pass_on(client, request),
+            Route::Engine => self.pass_on(client, request, who),
             Route::WrongMethod => {
                 let body = wrong_method(&request.path);
                 http::respond(
@@ -205,7 +209,7 @@ impl Gateway {
         Ok(Some(hold))
     }
 
-    fn pass_on(&self, client: &TcpStream, mut request: http::Request) {
+    fn pass_on(&self, client: &TcpStream, mut request: http::Request, who: Option<String>) {
         // Not a status that agents retry: a retry would hide why, then swap models under
         // another agent as soon as it paused.
         let _model = match self.choose(&mut request) {
@@ -214,8 +218,8 @@ impl Gateway {
         };
         // Read before the request is rewritten.
         let context = watch::Context::of(&request.body);
-        let chat = request.method == "POST" && request.path.ends_with("/chat/completions");
-        let report = if chat { self.rewrite(&mut request.body) } else { None };
+        let api = rewrite::Api::of(&request.path).filter(|_| request.method == "POST");
+        let report = api.and_then(|api| self.rewrite(api, &mut request.body));
         // The answer may take minutes to start, and the same socket is watched
         // for the client leaving, so the read timeout has to go.
         if client.set_read_timeout(None).is_err() {
@@ -226,10 +230,10 @@ impl Gateway {
         if decision {
             lock(&self.stats).deciding();
         }
-        // The other ways of asking for an answer are only listed while they run.
+        // A history that could not be read is still listed while it runs.
         let other = (request.method == "POST")
             .then(|| request.path.split('?').next().unwrap_or_default())
-            .filter(|path| matches!(*path, "/v1/messages" | "/v1/responses"))
+            .filter(|path| report.is_none() && matches!(*path, "/v1/messages" | "/v1/responses"))
             .and_then(|_| std::str::from_utf8(&request.body).ok().and_then(Json::parse))
             .map(|json| rewrite::measure(&json));
         let id = report
@@ -279,6 +283,9 @@ impl Gateway {
             if !path.ends_with("tokens") {
                 let mut entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
                 entry.push(("agent", Json::String(stats::agent(&request.headers))));
+                if let Some(who) = who {
+                    entry.push(("who", Json::String(who)));
+                }
                 // A decision has no chat to measure: note what was read and what it answered.
                 let decided = reply.as_deref().filter(|_| decision).and_then(watch::summary);
                 if let Some((tokens, said)) = decided {
@@ -380,12 +387,12 @@ impl Gateway {
     }
 
     /// A body that cannot be understood is passed on as it is.
-    fn rewrite(&self, body: &mut Vec<u8>) -> Option<Report> {
+    fn rewrite(&self, api: rewrite::Api, body: &mut Vec<u8>) -> Option<Report> {
         let mut json = std::str::from_utf8(body).ok().and_then(Json::parse)?;
-        let r = lock(&self.rewriter).apply(&mut json, &self.config.options)?;
+        let r = lock(&self.rewriter).apply(api, &mut json, &self.config.options)?;
         // Counts only: message text is never logged.
         eprintln!(
-            "chat: {} messages, ~{}k tokens, pruned before {}: {} thoughts, {} repeats{}",
+            "chat: {} messages, ~{}k tokens, pruned before {}: {} thoughts, {} repeats{}{}",
             r.messages,
             r.estimate / 1000,
             r.cut,
@@ -395,6 +402,11 @@ impl Gateway {
                 ", effort kept as first set"
             } else {
                 ""
+            },
+            if r.loops > 0 {
+                format!(", {} repeated calls noted", r.loops)
+            } else {
+                String::new()
             }
         );
         let mut out = String::with_capacity(body.len());

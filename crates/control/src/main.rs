@@ -46,6 +46,7 @@ fn command(action: &str) -> Option<Command> {
         "logs" => |_, args| services::logs(args),
         "config" => |paths, _| status::config(paths),
         "key" => |paths, _| keys::key(paths),
+        "keys" => keys::keys,
         "hardware" => |_, _| hardware::hardware(),
         "token" => token::token,
         "history" => past::past,

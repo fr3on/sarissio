@@ -21,6 +21,8 @@ pub fn note(paths: &Paths, action: &str, args: &Json, result: &Json) {
         ),
         "update" if text("do") == "run" => "update".to_owned(),
         "hub" if text("do") == "download" => format!("download {}", text("file")),
+        "keys" if text("do") == "add" => format!("key added for {}", text("name")),
+        "keys" if text("do") == "remove" => format!("key revoked for {}", text("name")),
         "apply" => {
             if args.get("rehearse") == Some(&Json::Bool(true)) {
                 let outcome = if result.get("ok") == Some(&Json::Bool(true)) {

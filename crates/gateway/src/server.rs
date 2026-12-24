@@ -1,27 +1,108 @@
-//! Accepting connections: one thread each, up to the limit.
+//! Accepting connections: one thread each. Those over the limit wait their turn.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, TcpListener};
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::net::{IpAddr, TcpListener, TcpStream};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use sarissio_common::history;
 use sarissio_common::json::Json;
 
-use crate::{http, sampler, Gateway};
+use crate::config::Limits;
+use crate::{http, lock, sampler, Gateway};
 
-/// Counts a connection for as long as it lives.
-struct Slot(Arc<Gateway>, Arc<Mutex<HashMap<IpAddr, usize>>>, IpAddr);
+/// Places in the line for each place being served.
+const LINE: usize = 3;
+
+/// How many are served and how many wait, in all and from each address.
+#[derive(Default)]
+struct Counts {
+    running: usize,
+    waiting: usize,
+    by: HashMap<IpAddr, (usize, usize)>,
+}
+
+struct Door {
+    limits: Limits,
+    counts: Mutex<Counts>,
+    left: Condvar,
+}
+
+impl Door {
+    /// One address cannot take more than half of what is served or of the line. This machine
+    /// is exempt: a proxy in front of the gateway and the helper's own checks come from here.
+    fn share(&self, from: IpAddr, of: usize) -> usize {
+        if from.is_loopback() {
+            of
+        } else {
+            of.div_ceil(2)
+        }
+    }
+
+    /// Take a place in the line, if there is one.
+    fn join(&self, from: IpAddr) -> bool {
+        let mut counts = lock(&self.counts);
+        // Those who can be served at once need no room in the line.
+        let room = self.limits.connections * (LINE + 1);
+        let (running, waiting) = counts.by.get(&from).copied().unwrap_or_default();
+        let own = self.share(from, room);
+        if counts.running + counts.waiting >= room || running + waiting >= own {
+            return false;
+        }
+        counts.waiting += 1;
+        counts.by.entry(from).or_default().1 += 1;
+        true
+    }
+
+    /// Wait for a place to be served in. `false`, and out of the line, if none came in time.
+    fn enter(&self, from: IpAddr) -> bool {
+        let most = self.limits.connections;
+        let full = |counts: &mut Counts| {
+            counts.running >= most || counts.by.get(&from).is_some_and(|c| c.0 >= self.share(from, most))
+        };
+        let (mut counts, wait) = self
+            .left
+            .wait_timeout_while(lock(&self.counts), self.limits.wait, full)
+            .unwrap_or_else(|e| e.into_inner());
+        let late = wait.timed_out() && full(&mut counts);
+        counts.waiting -= 1;
+        let own = counts.by.entry(from).or_default();
+        own.1 -= 1;
+        if !late {
+            own.0 += 1;
+            counts.running += 1;
+        }
+        !late
+    }
+}
+
+/// A place being served in, for as long as it lives.
+struct Slot(Arc<Door>, IpAddr);
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.active.fetch_sub(1, Ordering::SeqCst);
-        if let Some(n) = self.1.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.2) {
-            *n -= 1;
+        let mut counts = lock(&self.0.counts);
+        counts.running -= 1;
+        if let Some(own) = counts.by.get_mut(&self.1) {
+            own.0 -= 1;
+            if *own == (0, 0) {
+                counts.by.remove(&self.1);
+            }
         }
+        // Not just one: the next in line may be held back by its own address's share.
+        self.0.left.notify_all();
     }
+}
+
+fn turn_away(client: &TcpStream) {
+    http::respond(
+        client,
+        "503 Service Unavailable",
+        "Content-Type: application/json\r\nRetry-After: 5\r\n",
+        r#"{"error":{"message":"sarissio: too many requests"}}"#,
+    );
+    http::linger(client);
 }
 
 impl Gateway {
@@ -36,7 +117,11 @@ impl Gateway {
             let upstream = self.config.upstream.clone();
             thread::spawn(move || sampler::sample(&folder, &upstream));
         }
-        let open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
+        let door = Arc::new(Door {
+            limits: self.config.limits,
+            counts: Mutex::default(),
+            left: Condvar::new(),
+        });
         for client in listener.incoming() {
             let client = match client {
                 Ok(client) => client,
@@ -50,23 +135,19 @@ impl Gateway {
             let Ok(from) = client.peer_addr().map(|a| a.ip()) else {
                 continue;
             };
-            // One address cannot take more than half. This machine is exempt: a proxy in
-            // front of the gateway and the helper's own checks come from here.
-            let limit = self.config.limits.connections;
-            let taken = {
-                let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
-                let count = open.entry(from).or_default();
-                *count += 1;
-                !from.is_loopback() && *count > limit.div_ceil(2)
-            };
-            let full = self.active.fetch_add(1, Ordering::SeqCst) >= limit || taken;
-            let slot = Slot(Arc::clone(&self), Arc::clone(&open), from);
-            if full {
-                http::respond_error(&client, "503 Service Unavailable", "too many requests");
-                http::linger(&client);
+            if !door.join(from) {
+                turn_away(&client);
                 continue;
             }
-            if let Err(e) = thread::Builder::new().spawn(move || slot.0.handle(&client)) {
+            let (door, gateway) = (Arc::clone(&door), Arc::clone(&self));
+            let started = thread::Builder::new().spawn(move || {
+                if !door.enter(from) {
+                    return turn_away(&client);
+                }
+                let _slot = Slot(door, from);
+                gateway.handle(&client);
+            });
+            if let Err(e) = started {
                 eprintln!("cannot start a thread: {e}");
             }
         }
