@@ -19,6 +19,11 @@ pub struct Local {
 }
 
 impl Local {
+    /// The name of the model now in memory.
+    pub fn loaded_name(&self) -> Option<&str> {
+        self.loaded.strip_suffix(".rad")
+    }
+
     /// A model's name is its file's name without the ending.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.files.iter().filter_map(|f| f.strip_suffix(".rad"))
