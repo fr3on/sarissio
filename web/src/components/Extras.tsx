@@ -19,11 +19,38 @@ type Item = { t: number; text: string; title: string; tone: string; flagged: boo
 
 const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
 
-/** A recorded event in plain words. */
-function told(what: string) {
-  const second = what.match(/^settings \{"second":"([^"]*)"\}$/)
-  if (second) return second[1] ? `${second[1]} added to the mix` : "Decision model removed from the mix"
-  return what.replace(/\bproxy\b/, "gateway")
+const gb = (bytes: number) => `${bytes} MiB`
+const SETTING: Record<string, (v: unknown) => string> = {
+  seqs: (v) => `Agents at once set to ${v}`,
+  context: (v) => `Largest request set to ${Math.round(Number(v) / 1024)}k`,
+  cache: (v) => `Cache precision set to ${v}`,
+  guess: (v) => (v === 0 ? "Guess-ahead turned off" : `Guess-ahead set to ${v}`),
+  threshold: (v) => `Cleanup set to ${Math.round(Number(v) * 100)}%`,
+  headroom: (v) => `Memory left free set to ${gb(Number(v))}`,
+  model: (v) => `Model changed to ${String(v).replace(/\.rad$/, "")}`,
+  second: (v) => (v ? `${v} added to the mix` : "Decision model removed from the mix"),
+  listen: (v) => `Listen address set to ${v}`,
+  timeout: (v) => `Request timeout set to ${v}s`,
+  keepalive: (v) => `Heartbeat set to ${v}s`,
+  auth: (v) => `API key turned ${v ? "on" : "off"}`,
+}
+const DONE: Record<string, string> = {
+  "gateway started": "Gateway restarted", update: "Sarissio update started", "engine update": "Engine update started",
+  "control restart engine": "Engine restarted", "control stop engine": "Engine stopped", "control start engine": "Engine started",
+  "rollback rehearsal": "Rollback rehearsal",
+}
+
+/** A recorded event in plain words, with how it went when that was not well. */
+function told(what: string, outcome: string | null) {
+  let text = DONE[what] ?? what.replace(/\bproxy\b/, "gateway").replace(/^./, (c) => c.toUpperCase())
+  if (what.startsWith("settings ")) {
+    try {
+      const parts = Object.entries(JSON.parse(what.slice(9)) as Record<string, unknown>).map(([key, v]) => SETTING[key]?.(v) ?? `${key} set to ${v}`)
+      text = parts.join(", ") || "Engine restarted with the same settings"
+    } catch { /* an older record: shown as it was kept */ }
+  }
+  const fine = !outcome || ["done", "started", "old settings are back"].includes(outcome)
+  return fine ? text : `${text}: ${outcome}`
 }
 
 /** What happened lately, and how quickly the model answered. */
@@ -34,7 +61,7 @@ export function Extras({ status, past }: { status: Status; past: Past | null }) 
   const now = Date.now() / 1000
   const all: Item[] = [
     ...watched.map((w) => ({ t: now - w.ago, text: w.command, title: `${w.command}${w.secrets ? " (reads secrets)" : ""}`, tone: w.flagged ? "var(--warn)" : "var(--ok)", flagged: w.flagged, score: w.score == null ? "—" : w.score.toFixed(2) })),
-    ...(past?.events ?? []).map((e) => ({ t: e.t, text: told(e.what), title: [e.what, e.outcome].filter(Boolean).join(" · "), tone: "var(--line-strong, var(--ink-mut))", flagged: false })),
+    ...(past?.events ?? []).map((e) => ({ t: e.t, text: told(e.what, e.outcome), title: told(e.what, e.outcome), tone: e.outcome?.startsWith("failed") ? "var(--err)" : "var(--line-strong, var(--ink-mut))", flagged: false })),
   ].sort((a, b) => b.t - a.t)
   // Flagged commands stay in view however many harmless ones came after them.
   const kept = new Set([...all.filter((i) => i.flagged).slice(0, 5), ...all.filter((i) => !i.flagged)].slice(0, 10))
@@ -57,7 +84,7 @@ export function Extras({ status, past }: { status: Status; past: Past | null }) 
           <div key={i} className="flex items-center gap-2 py-[3px] mono text-[11px] min-w-0" title={`${when(item.t)} · ${item.title}`}>
             <span className="w-[34px] shrink-0" style={{ color: "var(--ink-mut)" }}>{clock(item.t)}</span>
             <span className="dot shrink-0" style={{ width: 6, height: 6, background: item.tone }} />
-            <span className={`truncate min-w-0 flex-1 ${item.flagged ? "font-semibold" : ""}`} style={{ color: item.flagged ? "var(--warn)" : item.score === undefined ? "var(--ink-sec)" : undefined }}>{item.text}</span>
+            <span className={`truncate min-w-0 flex-1 ${item.score === undefined ? "font-sans text-[12px]" : ""} ${item.flagged ? "font-semibold" : ""}`} style={{ color: item.flagged ? "var(--warn)" : item.score === undefined ? "var(--ink-sec)" : undefined }}>{item.text}</span>
             {item.score !== undefined && <span className="shrink-0" style={{ color: "var(--ink-mut)" }}>{item.score}</span>}
           </div>
         ))}

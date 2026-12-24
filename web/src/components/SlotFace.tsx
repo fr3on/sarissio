@@ -1,7 +1,7 @@
 /** The agent in a slot: asleep while the slot is free, awake and blinking while it runs. */
 export function SlotFace({ awake }: { awake: boolean }) {
   return (
-    <svg width={awake ? 18 : 30} height={awake ? 20 : 28} viewBox={awake ? "4 0 24 31" : "3 0 34 31"} className="shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
+    <svg width={awake ? 16 : 24} height={awake ? 18 : 22} viewBox={awake ? "4 0 24 31" : "3 0 34 31"} className="shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>
       <rect x="5" y="9" width="22" height="20" rx="7" />
       {awake ? (
         <>

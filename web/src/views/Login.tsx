@@ -11,7 +11,7 @@ function Artwork() {
       <rect x="0.5" y="0.5" width="519" height="219" rx="14" fill="var(--bg-canvas)" stroke="var(--line)" />
       <path d="M0 110H520M260 0V220" stroke="var(--line)" strokeDasharray="3 5" />
       <g fill="var(--ink)">
-        {BARS.flatMap(([h, o], i) => (i ? [-1, 1] : [1]).map((side) => <rect key={`${i}${side}`} x={258.5 + side * i * 16} y={110 - h / 2} width="3" height={h} rx="1.5" opacity={o} />))}
+        {BARS.flatMap(([h, o], i) => (i ? [-1, 1] : [1]).map((side) => <rect key={`${i}${side}`} x={258.5 + side * i * 16} y={110 - h / 2} width="3" height={h} rx="1.5" opacity={o} className="art-bar" style={{ animationDelay: `${i * 0.11 - 3}s` }} />))}
       </g>
       {[[20, 20], [500, 20], [20, 200], [500, 200]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="2" fill="var(--ink-mut)" opacity="0.5" />)}
     </svg>

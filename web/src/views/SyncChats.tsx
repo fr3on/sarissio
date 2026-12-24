@@ -90,7 +90,7 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
     </span>
   )
   // The server can hold chats that are no longer on the computer.
-  const arrived = (p: Project) => (p.synced < p.chats ? `${p.synced} of ${p.chats} chats` : p.synced > p.chats ? `${p.synced} chats · ${p.synced - p.chats} only on server` : `all ${p.chats} chats`)
+  const arrived = (p: Project) => (p.synced < p.chats ? `${p.synced} of ${p.chats} chats` : p.synced > p.chats ? `${p.synced} chats · ${p.synced - p.chats} server only` : `all ${p.chats} chats`)
   const on = SOURCES.filter(([key]) => key && !data.paused.includes(key)).length
   const connected = data.computers.filter((c) => c.ago < 90)
 

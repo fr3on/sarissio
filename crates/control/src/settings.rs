@@ -118,9 +118,9 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
         Some(Json::Number(n)) => n.parse::<i64>().map_err(|_| message.to_owned()),
         Some(_) => Err(message.to_owned()),
     };
-    value.seqs = int("seqs", old.seqs, "agents at once: 1 to 16")?;
-    if !(1..=16).contains(&value.seqs) {
-        return Err("agents at once: 1 to 16".into());
+    value.seqs = int("seqs", old.seqs, "agents at once: 1 to 32")?;
+    if !(1..=32).contains(&value.seqs) {
+        return Err("agents at once: 1 to 32".into());
     }
     let contexts = format!("context: {}", CONTEXTS.map(|c| c.to_string()).join(", "));
     value.context = int("context", old.context, &contexts)?;
