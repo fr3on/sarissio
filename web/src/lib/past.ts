@@ -9,7 +9,7 @@ export type Past = {
   total: number
   failed: number
 }
-export type Recorded = { t: number; path: string; ok: boolean; first: number | null; total: number; messages: number | null; context: number | null; thoughts: number | null; repeats: number | null; id: string | null; tools: number | null; cached: number | null; output: number | null; reasoning: number | null; speed: number | null; finish: string | null }
+export type Recorded = { t: number; path: string; ok: boolean; first: number | null; total: number; messages: number | null; context: number | null; thoughts: number | null; repeats: number | null; id: string | null; tools: number | null; cached: number | null; output: number | null; reasoning: number | null; speed: number | null; finish: string | null; agent: string | null }
 
 export const RANGES = [[60, "1h"], [1440, "24h"], [10080, "7d"], [0, "All"]] as [number, string][]
 
