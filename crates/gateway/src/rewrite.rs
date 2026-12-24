@@ -25,6 +25,11 @@ const MIN_REPEAT: usize = 400;
 /// Share of the context a new cut must free.
 const MIN_SAVING: f64 = 0.1;
 const REPEATED: &str = "[same output as a later tool call]";
+/// The same call with the same result this many times in a row is a loop.
+const LOOP: usize = 3;
+const LOOPING: &str = "[sarissio: this exact call has now given this exact result three times or more. Do not repeat it; try something else, or say what is stopping you.]";
+/// A reply shorter than this has no room to divide.
+const MIN_CAPPED: u64 = 1024;
 
 /// The shape a chat arrives in.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -107,6 +112,8 @@ pub struct Report {
     pub thoughts_dropped: usize,
     pub repeats_dropped: usize,
     pub effort_pinned: bool,
+    /// Results that were told the agent is going round in circles.
+    pub loops: usize,
 }
 
 fn text_of(content: Option<&Json>) -> String {
@@ -263,6 +270,158 @@ fn pruned(api: Api, messages: &[Json], cut: usize) -> (Vec<Json>, Report) {
     (out, report)
 }
 
+/// Add the note to a result's text, in whichever shape it is.
+fn add_note(api: Api, holder: &mut Json, field: &str) {
+    let note = match holder.get(field) {
+        Some(Json::String(text)) => Json::String(format!("{text}\n\n{LOOPING}")),
+        Some(Json::Array(parts)) => {
+            let kind = if api == Api::Responses { "input_text" } else { "text" };
+            let mut parts = parts.clone();
+            parts.push(Json::Object(vec![
+                ("type".into(), Json::String(kind.into())),
+                ("text".into(), Json::String(LOOPING.into())),
+            ]));
+            Json::Array(parts)
+        }
+        _ => return,
+    };
+    holder.set(field, note);
+}
+
+/// Tell the model when it has made the same call for the same result again and again. What is
+/// added depends only on the history up to there, so it is the same on every later request.
+fn note_loops(api: Api, messages: &mut [Json]) -> usize {
+    fn written(value: Option<&Json>) -> String {
+        let mut out = String::new();
+        if let Some(value) = value {
+            value.write(&mut out);
+        }
+        out
+    }
+    let mut calls: HashMap<String, String> = HashMap::new();
+    let (mut last, mut times, mut noted) = (String::new(), 0, 0);
+    // One result: whether it closes a run of the same call and result.
+    let mut looping = |calls: &HashMap<String, String>, id: Option<&Json>, result: Option<&Json>| {
+        let Some(call) = id.and_then(Json::as_str).and_then(|id| calls.get(id)) else {
+            return false;
+        };
+        let now = format!("{call}\n{}", written(result));
+        times = if now == last { times + 1 } else { 1 };
+        last = now;
+        times >= LOOP
+    };
+    let call = |calls: &mut HashMap<String, String>,
+                id: Option<&Json>,
+                name: Option<&Json>,
+                args: Option<&Json>,
+                turn: usize| {
+        if let Some(id) = id.and_then(Json::as_str) {
+            calls.insert(id.to_owned(), format!("{turn}\n{}\n{}", written(name), written(args)));
+        }
+    };
+    // Which of the person's turns this is; runs do not carry over from one to the next.
+    let mut turn = 0;
+    for message in messages.iter_mut() {
+        // A person speaking ends a run: asking for the same thing again is their choice.
+        if api.spoken_by_person(message) {
+            turn += 1;
+            calls.clear();
+        }
+        match api {
+            Api::Chat => {
+                if let Some(Json::Array(made)) = message.get("tool_calls") {
+                    for one in made {
+                        let f = one.get("function");
+                        call(
+                            &mut calls,
+                            one.get("id"),
+                            f.and_then(|f| f.get("name")),
+                            f.and_then(|f| f.get("arguments")),
+                            turn,
+                        );
+                    }
+                }
+                if role(message) == "tool" && looping(&calls, message.get("tool_call_id"), message.get("content")) {
+                    add_note(api, message, "content");
+                    noted += 1;
+                }
+            }
+            Api::Anthropic => {
+                let Some(Json::Array(content)) = message.get("content") else {
+                    continue;
+                };
+                let mut content = content.clone();
+                for block in &mut content {
+                    if kind(block) == "tool_use" {
+                        call(&mut calls, block.get("id"), block.get("name"), block.get("input"), turn);
+                    } else if kind(block) == "tool_result"
+                        && looping(&calls, block.get("tool_use_id"), block.get("content"))
+                    {
+                        add_note(api, block, "content");
+                        noted += 1;
+                    }
+                }
+                message.set("content", Json::Array(content));
+            }
+            Api::Responses => {
+                if kind(message) == "function_call" {
+                    call(
+                        &mut calls,
+                        message.get("call_id"),
+                        message.get("name"),
+                        message.get("arguments"),
+                        turn,
+                    );
+                } else if kind(message) == "function_call_output"
+                    && looping(&calls, message.get("call_id"), message.get("output"))
+                {
+                    add_note(api, message, "output");
+                    noted += 1;
+                }
+            }
+        }
+    }
+    noted
+}
+
+/// Stop thinking from using up the whole reply: leave a quarter of it for the answer. A budget
+/// the client set stands. The responses API has no field for one.
+fn cap_thinking(api: Api, request: &mut Json) {
+    let number = |value: Option<&Json>| match value {
+        Some(Json::Number(n)) => n.parse::<u64>().ok(),
+        _ => None,
+    };
+    let most = number(request.get("max_tokens")).or_else(|| number(request.get("max_completion_tokens")));
+    let Some(most) = most.filter(|&m| m >= MIN_CAPPED) else {
+        return;
+    };
+    let budget = Json::Number((most / 4 * 3).to_string());
+    match api {
+        Api::Chat => {
+            let given = [
+                "thinking_token_budget",
+                "thinking_budget",
+                "thinking_budget_tokens",
+                "reasoning_budget_tokens",
+                "reasoning",
+                "thinking",
+            ];
+            if given.iter().all(|k| request.get(k).is_none()) {
+                request.set("thinking_token_budget", budget);
+            }
+        }
+        Api::Anthropic => {
+            if let Some(mut thinking) = request.get("thinking").cloned() {
+                if kind(&thinking) != "disabled" && thinking.get("budget_tokens").is_none() {
+                    thinking.set("budget_tokens", budget);
+                    request.set("thinking", thinking);
+                }
+            }
+        }
+        Api::Responses => {}
+    }
+}
+
 /// Where a request says how hard to think, and the word it gives.
 fn effort_of(api: Api, request: &Json) -> Option<&Json> {
     match api {
@@ -315,6 +474,9 @@ impl Rewriter {
             conversation.cut = 0;
         }
 
+        let mut noted = messages.to_vec();
+        let loops = note_loops(api, &mut noted);
+        let messages = &noted;
         let (mut out, mut report) = pruned(api, messages, conversation.cut);
         let limit = (options.context as f64 * options.threshold) as usize;
         let mut moved = false;
@@ -343,7 +505,9 @@ impl Rewriter {
                 }
             }
         }
+        report.loops = loops;
         request.set(api.history(), Json::Array(out));
+        cap_thinking(api, request);
         Some(report)
     }
 }
@@ -574,5 +738,70 @@ mod tests {
         assert_eq!(Api::of("/v1/messages/count_tokens"), None);
         assert_eq!(Api::of("/v1/chat/completions"), Some(Api::Chat));
         assert_eq!(Api::of("/v1/chat/completions/input_tokens"), None);
+    }
+
+    #[test]
+    fn a_loop_is_told_from_the_third_time() {
+        let turn = |i: usize, out: &str| {
+            format!(
+                r#"{{"role":"assistant","content":"","tool_calls":[{{"id":"c{i}","function":{{"name":"sh","arguments":"ls"}}}}]}},{{"role":"tool","tool_call_id":"c{i}","content":"{out}"}}"#
+            )
+        };
+        let chat = |outs: &[&str]| {
+            let turns: Vec<String> = outs.iter().enumerate().map(|(i, o)| turn(i, o)).collect();
+            parsed(&format!(
+                r#"{{"messages":[{{"role":"user","content":"go"}},{}]}}"#,
+                turns.join(",")
+            ))
+        };
+        let run = |mut body: Json| {
+            let report = Rewriter::default()
+                .apply(Api::Chat, &mut body, &options(1_000_000))
+                .unwrap();
+            let mut out = String::new();
+            body.write(&mut out);
+            (report.loops, out.matches("[sarissio:").count())
+        };
+        assert_eq!(run(chat(&["a", "a"])), (0, 0));
+        assert_eq!(run(chat(&["a", "a", "a", "a"])), (2, 2));
+        // A result that changes is progress.
+        assert_eq!(run(chat(&["a", "a", "b", "a"])), (0, 0));
+        // The other two shapes.
+        let mut body = anthropic("low", false);
+        assert_eq!(
+            Rewriter::default()
+                .apply(Api::Anthropic, &mut body, &options(1_000_000))
+                .unwrap()
+                .loops,
+            0
+        );
+        let pair = r#"{"type":"function_call","call_id":"c","name":"sh","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":"x"}"#;
+        let mut body = parsed(&format!(
+            r#"{{"input":[{{"role":"user","content":"go"}},{pair},{pair},{pair}]}}"#
+        ));
+        assert_eq!(
+            Rewriter::default()
+                .apply(Api::Responses, &mut body, &options(1_000_000))
+                .unwrap()
+                .loops,
+            1
+        );
+    }
+
+    #[test]
+    fn thinking_leaves_room_for_the_answer() {
+        let budget = |api, text: &str| {
+            let mut body = parsed(text);
+            cap_thinking(api, &mut body);
+            let mut out = String::new();
+            body.write(&mut out);
+            out
+        };
+        assert!(budget(Api::Chat, r#"{"max_tokens":8000}"#).contains(r#""thinking_token_budget":6000"#));
+        assert!(!budget(Api::Chat, r#"{"max_tokens":16}"#).contains("budget"));
+        assert!(!budget(Api::Chat, r#"{"max_tokens":8000,"thinking_budget":10}"#).contains("token_budget"));
+        let adaptive = r#"{"max_tokens":8000,"thinking":{"type":"adaptive"}}"#;
+        assert!(budget(Api::Anthropic, adaptive).contains(r#""budget_tokens":6000"#));
+        assert!(!budget(Api::Anthropic, r#"{"max_tokens":8000}"#).contains("budget"));
     }
 }

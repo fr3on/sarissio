@@ -395,7 +395,7 @@ impl Gateway {
         let r = lock(&self.rewriter).apply(api, &mut json, &self.config.options)?;
         // Counts only: message text is never logged.
         eprintln!(
-            "chat: {} messages, ~{}k tokens, pruned before {}: {} thoughts, {} repeats{}",
+            "chat: {} messages, ~{}k tokens, pruned before {}: {} thoughts, {} repeats{}{}",
             r.messages,
             r.estimate / 1000,
             r.cut,
@@ -405,6 +405,11 @@ impl Gateway {
                 ", effort kept as first set"
             } else {
                 ""
+            },
+            if r.loops > 0 {
+                format!(", {} repeated calls noted", r.loops)
+            } else {
+                String::new()
             }
         );
         let mut out = String::with_capacity(body.len());
