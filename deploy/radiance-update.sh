@@ -13,7 +13,7 @@ engine=http://127.0.0.1:25603
 say() { echo "==> $*"; }
 
 running() {
-  curl -s -m 3 "$engine/metrics" | awk '/^vllm:num_requests_running/ {print int($2)}'
+  curl -s -m 3 "$engine/metrics" | awk '/^vllm:num_requests_running/ {n += $2} END {print int(n)}'
 }
 
 # The cards a build has kernels for, as its own settings record them.
