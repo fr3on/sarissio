@@ -14,6 +14,7 @@ use crate::Result;
 /// Gateway and engine values used when the settings file does not say.
 const TIMEOUT: i64 = 120;
 const KEEPALIVE: i64 = 10;
+const CACHE: &str = "bf16";
 const CONTEXTS: [i64; 4] = [65536, 131072, 262144, 524288]; // a model trained on less uses its own limit
 
 pub fn environment(paths: &Paths) -> Result<Vec<(String, String)>> {
@@ -37,6 +38,10 @@ pub fn yaml_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 pub struct Settings {
     pub seqs: i64,
     pub context: i64,
+    /// How finely the engine keeps its cache of tokens: `bf16` (its default) or `i8`.
+    pub cache: String,
+    /// Tokens guessed ahead a step; -1 when the file leaves it to the engine.
+    pub guess: i64,
     pub headroom: i64,
     pub model: String,
     /// The decision model loaded beside it, by file name; empty for none.
@@ -53,6 +58,8 @@ impl Settings {
         obj([
             ("seqs", n(self.seqs)),
             ("context", n(self.context)),
+            ("cache", s(self.cache.clone())),
+            ("guess", n(self.guess)),
             ("headroom", n(self.headroom)),
             ("model", s(self.model.clone())),
             ("second", s(self.second.clone())),
@@ -86,6 +93,12 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
         auth: extra.contains(&"--key-file"),
         seqs: int("max-num-seqs")?,
         context: int("max-model-len")?,
+        cache: yaml_value(&text[first_model(&text)], "kv-cache-dtype")
+            .unwrap_or(CACHE)
+            .to_owned(),
+        guess: yaml_value(&text[first_model(&text)], "num-speculative-tokens")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(-1),
         headroom: int("gpu-headroom-mib")?,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
         second: second_block(&text)
@@ -113,6 +126,17 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     value.context = int("context", old.context, &contexts)?;
     if !CONTEXTS.contains(&value.context) {
         return Err(contexts);
+    }
+    if let Some(cache) = new.get("cache") {
+        value.cache = cache.as_str().unwrap_or("").to_owned();
+        if value.cache != old.cache && !["i8", "bf16"].contains(&value.cache.as_str()) {
+            return Err("cache precision: i8 or bf16".into());
+        }
+    }
+    let guesses = "guess-ahead tokens: 0 to 8";
+    value.guess = int("guess", old.guess, guesses)?;
+    if value.guess != old.guess && !(0..=8).contains(&value.guess) {
+        return Err(guesses.into());
     }
     value.headroom = int("headroom", old.headroom, "memory headroom: 96 to 4096 MiB")?;
     if !(96..=4096).contains(&value.headroom) {
@@ -193,6 +217,23 @@ pub fn replace_value(text: &str, key: &str, new: &str) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// Set `key` in one model's lines, adding it under `model:` when it is not there yet.
+fn set_or_add(own: &str, key: &str, new: &str) -> Result<String> {
+    if yaml_value(own, key).is_some() {
+        return replace_value(own, key, new);
+    }
+    let mut at = 0;
+    for line in own.split_inclusive('\n') {
+        at += line.len();
+        if line.trim_start().starts_with("model:") {
+            let indent = &line[..line.len() - line.trim_start().len()];
+            let gap = if line.ends_with('\n') { "" } else { "\n" };
+            return Ok(format!("{}{gap}{indent}{key}: {new}\n{}", &own[..at], &own[at..]));
+        }
+    }
+    Err("cannot find model in the settings file".into())
+}
+
 /// Where the first model's own settings are, when the file lists models by name. The app
 /// sets that one; any listed after it (a decision model) keep their values. A file without
 /// the list is one model's from top to bottom.
@@ -266,6 +307,13 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
     ] {
         own = replace_value(&own, key, &new)?;
     }
+    // Both are left out of the file until they differ from what the engine would do anyway.
+    if value.cache != yaml_value(&own, "kv-cache-dtype").unwrap_or(CACHE) {
+        own = set_or_add(&own, "kv-cache-dtype", &value.cache)?;
+    }
+    if value.guess >= 0 {
+        own = set_or_add(&own, "num-speculative-tokens", &value.guess.to_string())?;
+    }
     text.replace_range(block, &own);
     text = replace_value(&text, "gpu-headroom-mib", &value.headroom.to_string())?;
     let had = second_block(&text)
@@ -323,4 +371,22 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
         &paths.env,
         &values.iter().map(|(k, v)| format!("{k}={v}\n")).collect::<String>(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_key_is_added_under_the_model() {
+        let own = "  qwen4:\n    model: /m.rad\n    max-num-seqs: 16\n";
+        let added = set_or_add(own, "kv-cache-dtype", "i8").unwrap();
+        assert_eq!(
+            added,
+            "  qwen4:\n    model: /m.rad\n    kv-cache-dtype: i8\n    max-num-seqs: 16\n"
+        );
+        assert!(set_or_add(&added, "kv-cache-dtype", "bf16")
+            .unwrap()
+            .contains("kv-cache-dtype: bf16\n"));
+    }
 }

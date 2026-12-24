@@ -127,14 +127,6 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const m = status.models.find((x) => x.file === file)
   const decides = m?.task === "decision"
   const loaded = m?.file === (decides ? status.settings.second : status.settings.model)
-  const [limits, setLimits] = useState<{ context?: number; seqs?: number }>({})
-  useEffect(() => setLimits({}), [file])
-  const context = limits.context ?? status.settings.context
-  const seqs = limits.seqs ?? status.settings.seqs
-  const changes = {
-    ...(context !== status.settings.context && { context }),
-    ...(seqs !== status.settings.seqs && { seqs }),
-  }
   const catalog = useCatalog()
   const published = catalog.models?.find((x) => x.file === file)
   const repo = published?.repo
@@ -217,32 +209,12 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
                 <button className="btn btn-danger" onClick={remove}>Remove</button>
                 {decides
                   ? <button className="btn btn-primary" onClick={() => ui.apply({ second: m.file }, `Add ${m.file} to the mix?`)}>Add to mix</button>
-                  : <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file, ...changes }, `Load ${m.file}?`)}>Load on server</button>}
+                  : <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load on server</button>}
               </>
             )}
           </div>
         </div>
       </div>
-
-      {/* One engine serves one model, so these are the server's limits, set where a model is loaded. */}
-      {!decides && (
-      <div className="px-6 md:px-8 py-4 b-b flex items-center gap-x-8 gap-y-3 flex-wrap text-[12px]">
-        <div className="flex items-center gap-3" title="Largest window one agent can use.">
-          <span style={{ color: "var(--ink-mut)" }}>Context size</span>
-          <Seg value={context} onChange={(context) => setLimits({ ...limits, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
-        </div>
-        <label className="flex items-center gap-3" title="Parallel slots (1 to 16); more wait in line.">
-          <span style={{ color: "var(--ink-mut)" }}>Agents at once</span>
-          <input type="range" min={1} max={16} value={seqs} onChange={(e) => setLimits({ ...limits, seqs: Number(e.target.value) })} className="w-[160px]" />
-          <span className="mono font-medium w-[22px] text-right">{seqs}</span>
-        </label>
-        {Object.keys(changes).length > 0 && (
-          loaded
-            ? <button className="btn btn-primary btn-sm" onClick={() => ui.apply(changes, "Apply and restart the engine?", () => setLimits({}))}>Apply & Restart</button>
-            : <span style={{ color: "var(--ink-mut)" }}>Applied when you load this model.</span>
-        )}
-      </div>
-      )}
 
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
         {/* Wide: what the model's card says. A file with no published card has its usage here instead. */}

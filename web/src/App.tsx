@@ -151,7 +151,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
           {status && page === "models" && (route.arg ? <ModelDetail file={route.arg} status={status} ui={ui} /> : <Models status={status} ui={ui} />)}
-          {status && page === "settings" && <Settings session={session} status={status} ui={ui} theme={theme} setTheme={setTheme} section={route.page === "settings" && route.arg ? (route.arg as Section) : "engine"} onImported={chats.reload} />}
+          {status && page === "settings" && <Settings samples={samples} session={session} status={status} ui={ui} theme={theme} setTheme={setTheme} section={route.page === "settings" && route.arg ? (route.arg as Section) : "engine"} onImported={chats.reload} />}
         </main>
       </div>
 
