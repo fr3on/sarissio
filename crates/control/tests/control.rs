@@ -17,11 +17,23 @@ fn engine(yaml: std::path::PathBuf) -> String {
             let mut request = [0; 4096];
             let len = stream.read(&mut request).unwrap();
             let chat = request[..len].starts_with(b"POST");
-            let broken = fs::read_to_string(&yaml).unwrap().contains("max-num-seqs: 16");
-            let unnamed = !chat && !request[..len].starts_with(b"GET /stats?model=qwen4 ");
+            let file = fs::read_to_string(&yaml).unwrap();
+            let broken = file.contains("max-num-seqs: 16");
+            let health = request[..len].starts_with(b"GET /health ");
+            let unnamed = !chat && !health && !request[..len].starts_with(b"GET /stats?model=qwen4 ");
             let status = if unnamed { "400 Bad Request" } else { "200 OK" };
+            // One and a half chats of room pushes the second model off the card; less fits.
+            let second = if file.contains("min-tokens: 393216") {
+                "unloaded"
+            } else {
+                "resident"
+            };
+            let health_body = format!(r#"{{"models":{{"d1":"{second}"}}}}"#);
+            let total = if file.contains("min-tokens") { 2000 } else { 1000 };
+            let stats = format!(r#"{{"running":0,"version":"t","kv_tokens_total":{total}}}"#);
             let body = match (chat, broken) {
-                (false, _) => r#"{"running":0,"version":"t"}"#,
+                (false, _) if health => &health_body,
+                (false, _) => &stats,
                 (true, false) => r#"{"choices":[{"message":{"content":"Ready."}}]}"#,
                 (true, true) => r#"{"choices":[{"message":{"content":""}}]}"#,
             };
@@ -186,8 +198,10 @@ fn settings_are_checked_applied_and_restored() {
     let done = run("apply", r#"{"settings":{"second":"d.rad"}}"#);
     assert!(done.contains(r#""restarted_engine":true"#), "{done}");
     let now = fs::read_to_string(&yaml).unwrap();
+    assert!(now.contains("  d1:\n") && now.contains("engine/d.rad\n"), "{now}");
+    // The first model asks for more room: the bigger try lost the second, so the smaller holds.
     assert!(
-        now.starts_with(&before) && now.contains("  d1:\n") && now.contains("engine/d.rad\n"),
+        now.contains("    flex: {kv: {min-tokens: 327680}}  # set by Sarissio"),
         "{now}"
     );
     assert!(run("status", "").contains(r#""second":"d.rad""#));

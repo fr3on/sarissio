@@ -321,6 +321,31 @@ fn set_second(paths: &Paths, text: &mut String, file: &str) -> Result<()> {
     Ok(())
 }
 
+/// Ends the line this app adds itself, so it never touches one written by hand.
+const ROOM: &str = "# set by Sarissio, for the room beside the second model";
+
+/// The file with the first model asking for room for `tokens` of chat, or unchanged when
+/// its `flex` was written by hand.
+///
+/// The engine gives a model that shares a card only what one full chat needs, and leaves the
+/// rest unused; a minimum of its own cache raises that.
+pub fn with_room(text: &str, tokens: i64) -> Result<String> {
+    let mut text = without_room(text);
+    let block = first_model(&text);
+    if !text[block.clone()].lines().any(|l| l.trim_start().starts_with("flex:")) {
+        let line = format!("{{kv: {{min-tokens: {tokens}}}}}  {ROOM}");
+        let own = set_or_add(&text[block.clone()], "flex", &line)?;
+        text.replace_range(block, &own);
+    }
+    Ok(text)
+}
+
+pub fn without_room(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|line| !line.trim_end().ends_with(ROOM))
+        .collect()
+}
+
 pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
     let mut text = read(&paths.yaml)?;
     let model = paths.engine_dir.join(&value.model).display().to_string();

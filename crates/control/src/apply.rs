@@ -12,8 +12,8 @@ use sarissio_common::jv::{n, obj};
 use crate::client::fetch;
 use crate::engine::{busy, engine_stats, gateway_status};
 use crate::paths::Paths;
-use crate::settings::{checked, settings, write, Settings};
-use crate::system::{run_checked, service, systemctl};
+use crate::settings::{checked, settings, with_room, without_room, write, Settings};
+use crate::system::{put, read, run_checked, service, systemctl};
 use crate::Result;
 
 /// The engine is up and answers a real question.
@@ -42,6 +42,47 @@ pub fn wait_for_engine(paths: &Paths) -> Result<bool> {
         std::thread::sleep(Duration::from_secs(3));
     }
     Ok(false)
+}
+
+/// Chat context the first model has room for.
+fn room(paths: &Paths) -> i64 {
+    let stats = engine_stats(paths);
+    match stats.as_ref().and_then(|s| s.get("kv_tokens_total")) {
+        Some(Json::Number(n)) => n.parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+fn second_loaded(paths: &Paths) -> bool {
+    let health = fetch(&paths.engine, "/health", None, Duration::from_secs(5));
+    health.as_ref().and_then(|h| h.get("models")?.get("d1")?.as_str()) == Some("resident")
+}
+
+/// Two models share the card: hand the first one more of it, trying one and a half full chats
+/// and then one and a quarter. A try is kept only with both loaded and more room than before.
+fn make_room(paths: &Paths, context: i64) -> Result<()> {
+    let plain = read(&paths.yaml)?;
+    let before = room(paths);
+    if before == 0 || !second_loaded(paths) {
+        return Ok(());
+    }
+    for quarters in [6, 5] {
+        let text = with_room(&plain, context * quarters / 4)?;
+        if text == plain {
+            return Ok(());
+        }
+        put(&paths.yaml, &text)?;
+        restart_engine()?;
+        if wait_for_engine(paths)? && second_loaded(paths) && room(paths) > before {
+            return Ok(());
+        }
+    }
+    put(&paths.yaml, &plain)?;
+    restart_engine()?;
+    if !wait_for_engine(paths)? {
+        return Err("the model server did not come back".into());
+    }
+    Ok(())
 }
 
 fn restart_gateway() -> Result<()> {
@@ -140,6 +181,8 @@ fn put_in_place(
 ) -> Result<Json> {
     write(paths, value)?;
     if engine_changed {
+        // Worked out again below, for the models as they are now.
+        put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
         restart_engine()?;
         if rehearse || !wait_for_engine(paths)? {
             restore()?;
@@ -150,6 +193,9 @@ fn put_in_place(
                 ("rehearsed", Json::Bool(rehearse)),
                 ("ok", ok),
             ]));
+        }
+        if !value.second.is_empty() {
+            make_room(paths, value.context)?;
         }
     }
     if gateway_changed {
