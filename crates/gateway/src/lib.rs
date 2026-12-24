@@ -155,6 +155,7 @@ impl Gateway {
             });
             for entry in &mut data {
                 entry.remove("root");
+                entry.set("owned_by", Json::String("sarissio".into()));
             }
             // Agents such as opencode read the context size under this name. A model file
             // that is loaded by name takes the place of the first model, so gets its size.
