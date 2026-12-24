@@ -21,6 +21,21 @@ const MODELS: [(&str, &str, &str); 2] = [
     ("qwen4-gguf.rad", "no images", "Q4_K_M GGUF"),
 ];
 
+/// Whether a model reads images and reasons: from the card a download brought, or what is
+/// known of the two converted by hand.
+fn abilities(paths: &Paths, file: &str) -> (Json, Json) {
+    let note = MODELS.iter().find(|m| m.0 == file).map_or("", |m| m.1);
+    let by_hand = MODELS.iter().any(|m| m.0 == file);
+    let card = fs::read_to_string(paths.engine_dir.join(file).with_extension("json"))
+        .ok()
+        .and_then(|text| Json::parse(&text));
+    let about = |key: &str, fallback: bool| {
+        let said = card.as_ref().and_then(|c| c.get(key)).cloned();
+        said.unwrap_or(Json::Bool(fallback))
+    };
+    (about("vision", note == "reads images"), about("reasoning", by_hand))
+}
+
 pub fn status(paths: &Paths) -> Result<Json> {
     let value = settings(paths)?;
     let gateway = gateway_status(paths, &value);
@@ -37,7 +52,7 @@ pub fn status(paths: &Paths) -> Result<Json> {
             .and_then(|text| Json::parse(&text));
         let by_hand = MODELS.iter().any(|m| m.0 == file);
         let about = |key: &str, fallback: Json| card.as_ref().and_then(|c| c.get(key)).cloned().unwrap_or(fallback);
-        let vision = about("vision", Json::Bool(note == "reads images"));
+        let (vision, reasoning) = abilities(paths, &file);
         let task = if vision == Json::Bool(true) {
             "image-text-to-text"
         } else if by_hand {
@@ -48,7 +63,7 @@ pub fn status(paths: &Paths) -> Result<Json> {
         let base = if by_hand { "Qwen/Qwen4-35B-A3B" } else { "" };
         obj([
             ("vision", vision),
-            ("reasoning", about("reasoning", Json::Bool(by_hand))),
+            ("reasoning", reasoning),
             ("task", about("task", s(task))),
             ("base", about("base", s(base))),
             ("file", s(file)),
@@ -164,13 +179,23 @@ pub fn config(paths: &Paths) -> Result<Json> {
 /// The model files, and which of them the engine is set to load.
 pub fn model_files(paths: &Paths) -> Result<Json> {
     // Only what a request can be switched to by name.
-    let names = crate::engine::models(paths)
+    let files: Vec<String> = crate::engine::models(paths)
         .into_iter()
         .filter(|m| !crate::engine::decides(paths, &m.0))
-        .map(|m| Json::String(m.0));
+        .map(|m| m.0)
+        .collect();
+    let abilities = files.iter().map(|file| {
+        let (vision, reasoning) = abilities(paths, file);
+        (file.clone(), obj([("vision", vision), ("reasoning", reasoning)]))
+    });
+    let abilities = Json::Object(abilities.collect());
     Ok(Json::Object(vec![
         ("loaded".into(), Json::String(crate::settings::settings(paths)?.model)),
-        ("models".into(), Json::Array(names.collect())),
+        (
+            "models".into(),
+            Json::Array(files.into_iter().map(Json::String).collect()),
+        ),
+        ("abilities".into(), abilities),
     ]))
 }
 

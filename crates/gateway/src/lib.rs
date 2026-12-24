@@ -155,6 +155,7 @@ impl Gateway {
             });
             for entry in &mut data {
                 entry.remove("root");
+                entry.set("owned_by", Json::String("sarissio".into()));
             }
             // Agents such as opencode read the context size under this name. A model file
             // that is loaded by name takes the place of the first model, so gets its size.
@@ -165,6 +166,17 @@ impl Gateway {
                 }
             }
             let local = self.models.as_ref().and_then(|m| m.local().ok());
+            // The first model's details, which are those of the file it was loaded from.
+            let first = data.first().and_then(|entry| entry.get("capabilities").cloned());
+            let loaded = local.as_ref().and_then(|l| l.loaded_name());
+            // The engine's name for the first model says nothing about what is loaded. Only a
+            // gateway that knows the local models turns other names into it.
+            if local.is_some() {
+                let served = |e: &&mut Json| e.get("id").and_then(Json::as_str) == Some(switch::SERVED);
+                if let Some(entry) = data.iter_mut().find(served) {
+                    entry.set("id", Json::String(switch::LISTED.into()));
+                }
+            }
             for name in local.iter().flat_map(|l| l.names()) {
                 let mut entry = Json::Object(vec![
                     ("id".into(), Json::String(name.into())),
@@ -174,7 +186,18 @@ impl Gateway {
                 if let Some(context) = &context {
                     entry.set("context_length", context.clone());
                 }
+                // The engine knows the loaded one; a card says enough about the others.
+                let can = match (&first, Some(name) == loaded) {
+                    (Some(first), true) => Some(first.clone()),
+                    _ => local.as_ref().and_then(|l| l.capabilities(name)),
+                };
+                if let Some(can) = can {
+                    entry.set("capabilities", can);
+                }
                 data.push(entry);
+            }
+            for entry in &mut data {
+                describe(entry);
             }
             list.set("data", Json::Array(data));
         }
@@ -450,4 +473,43 @@ fn wrong_method(path: &str) -> String {
     format!(
         r#"{{"app":"Sarissio","error":{{"message":"sarissio: this address is for agents, send a {method} request"}},"method":"{method}","path":"{path}"{example}}}"#
     )
+}
+
+/// Say what a model takes and can do under the names OpenRouter's list uses, which agents such
+/// as opencode read; they do not know the engine's `capabilities`.
+fn describe(entry: &mut Json) {
+    let Some(can) = entry.get("capabilities") else {
+        return;
+    };
+    let has = |key: &str| matches!(can.get(key), Some(Json::Bool(true)));
+    let words = |list: &[(&str, bool)]| {
+        let named = list.iter().filter(|w| w.1);
+        Json::Array(named.map(|w| Json::String(w.0.into())).collect())
+    };
+    let input = words(&[("text", true), ("image", has("image")), ("file", has("documents"))]);
+    let parameters = words(&[("tools", has("tools")), ("reasoning", has("reasoning"))]);
+    entry.set(
+        "architecture",
+        Json::Object(vec![
+            ("input_modalities".into(), input),
+            ("output_modalities".into(), words(&[("text", true)])),
+        ]),
+    );
+    entry.set("supported_parameters", parameters);
+}
+
+#[cfg(test)]
+mod list_tests {
+    use super::*;
+
+    #[test]
+    fn says_what_a_model_takes() {
+        let text = r#"{"id":"qwen4","capabilities":{"tools":true,"reasoning":true,"image":true,"documents":false}}"#;
+        let mut entry = Json::parse(text).unwrap();
+        describe(&mut entry);
+        let mut out = String::new();
+        entry.write(&mut out);
+        assert!(out.contains(r#""input_modalities":["text","image"]"#), "{out}");
+        assert!(out.contains(r#""supported_parameters":["tools","reasoning"]"#), "{out}");
+    }
 }

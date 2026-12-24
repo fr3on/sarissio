@@ -503,7 +503,7 @@ fn the_model_list_does_not_tell_where_the_files_are() {
     let mut config = Config::new(address);
     config.control = Some(control);
     let reply = ask(start(config), "GET /v1/models?x=1 HTTP/1.1");
-    assert!(reply.contains(r#""id":"qwen4""#), "{reply}");
+    assert!(reply.contains(r#""id":"sarissio""#), "{reply}");
     assert!(!reply.contains("root") && !reply.contains("someone"), "{reply}");
     // The engine's entry and the one for each file on disk all tell the context size.
     assert_eq!(reply.matches(r#""context_length":524288"#).count(), 3, "{reply}");
