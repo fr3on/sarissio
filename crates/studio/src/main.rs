@@ -5,6 +5,8 @@ const USAGE: &str = "usage: sarissio app [--ssh user@server] [--ssh-key file] [-
        sarissio show [model]    on the server: what is known about a model
        sarissio serve --listen address:port [--name host:port]    the web app, on the server
        sarissio sync --server http://address:port [--new-key] [--once]  send chats to it
+                              with --install: in the background, from login on
+       sarissio sync --status | --uninstall    the background sync
        sarissio reset-account   forgotten password: run on the machine with the app
        sarissio mcp [--web]   history search for agents over stdin and stdout; with --web also
                               error search on Stack Overflow and GitHub";

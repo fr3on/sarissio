@@ -1,5 +1,7 @@
 //! The settings: reading them, checking a change, writing it.
 
+use std::fs::File;
+use std::io::Read as _;
 use std::net::{SocketAddr, TcpListener};
 
 use sarissio_common::json::Json;
@@ -110,6 +112,29 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
     })
 }
 
+/// Inkling-2's drafter reads the guesses and one more as a block, which has to be a power of two,
+/// and the engine does not start otherwise. It was trained on a block of 8.
+fn blocks(paths: &Paths, model: &str) -> bool {
+    let mut head = Vec::new();
+    let Ok(file) = File::open(paths.engine_dir.join(model)) else {
+        return false;
+    };
+    // The architecture is named near the start of the file.
+    file.take(65536).read_to_end(&mut head).is_ok() && head.windows(8).any(|w| w == b"Inkling2")
+}
+
+/// The guess-ahead to load `model` with: what it needs, and back to 8 when leaving one that needed 7.
+fn guess_for(paths: &Paths, old: &str, model: &str, guess: i64) -> i64 {
+    if blocks(paths, model) {
+        if guess > 0 && !(guess as u64 + 1).is_power_of_two() {
+            return 7;
+        }
+    } else if guess == 7 && old != model && blocks(paths, old) {
+        return 8;
+    }
+    guess
+}
+
 /// The settings asked for, if every one is allowed.
 pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     let mut value = old.clone();
@@ -156,6 +181,7 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     if !models(paths).iter().any(|m| m.0 == value.model) || decides(paths, &value.model) {
         return Err("no such model file".into());
     }
+    value.guess = guess_for(paths, &old.model, &value.model, value.guess);
     if let Some(second) = new.get("second") {
         value.second = second.as_str().ok_or("no such decision model")?.to_owned();
         let here = models(paths).iter().any(|m| m.0 == value.second);
@@ -388,5 +414,32 @@ mod tests {
         assert!(set_or_add(&added, "kv-cache-dtype", "bf16")
             .unwrap()
             .contains("kv-cache-dtype: bf16\n"));
+    }
+}
+
+#[cfg(test)]
+mod guess_tests {
+    use super::*;
+
+    #[test]
+    fn loading_a_model_sets_the_guess_ahead_it_needs() {
+        let folder = std::env::temp_dir().join(format!("guess-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("ink.rad"),
+            "RAD1 architectures Inkling2LoopForConditionalGeneration",
+        )
+        .unwrap();
+        std::fs::write(folder.join("other.rad"), "RAD1 architectures Qwen").unwrap();
+        let mut paths = Paths::new();
+        paths.engine_dir = folder.clone();
+        assert_eq!(guess_for(&paths, "other.rad", "ink.rad", 8), 7);
+        assert_eq!(guess_for(&paths, "ink.rad", "ink.rad", 8), 7);
+        for kept in [0, 3, 7] {
+            assert_eq!(guess_for(&paths, "other.rad", "ink.rad", kept), kept);
+        }
+        assert_eq!(guess_for(&paths, "ink.rad", "other.rad", 7), 8);
+        assert_eq!(guess_for(&paths, "other.rad", "other.rad", 7), 7);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

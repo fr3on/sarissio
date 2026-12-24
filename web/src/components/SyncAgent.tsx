@@ -1,22 +1,32 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Code } from "@/components/Code"
 import { call, type Session } from "@/lib/api"
-
-const LABEL: Record<string, string> = { "sarissio-macos-arm64": "Download for Mac (Apple silicon)", "sarissio-linux-x86_64": "Download for Linux (x86_64)" }
 
 /** Get the sync program and run it on the computer that has the chats. */
 export function SyncAgent() {
   const [session, setSession] = useState<Session | null>(null)
   const [key, setKey] = useState("")
   const [error, setError] = useState("")
+  const [os, setOs] = useState<"macos" | "linux">(/Mac/.test(navigator.userAgent) ? "macos" : "linux")
   useEffect(() => void call<Session>("session").then((s) => !s.error && setSession(s)), [])
   if (!session) return null
 
   // The program talks to the app on the server, also when this page is the one on your computer.
   const host = session.server ? location.host : `${session.ssh.split("@").pop() || "<server>"}:25600`
-  const mac = /Mac/.test(navigator.userAgent)
-  const name = session.downloads.find((d) => d.includes(mac ? "macos" : "linux")) ?? session.downloads[0] ?? "sarissio-macos-arm64"
-  const prepare = name.includes("macos") ? `cd ~/Downloads\nchmod +x ${name}\nxattr -d com.apple.quarantine ${name}` : `cd ~/Downloads\nchmod +x ${name}`
+  const name = os === "macos" ? "SarissioSync.dmg" : "sarissio-linux-x86_64"
+  const there = session.downloads.includes(name)
+  const run = `~/.local/bin/sarissio-sync sync --server http://${host}`
+  // The shell reads all of it as one line, so pasting it cannot feed the next line to the key prompt.
+  // The key is typed once, is not shown, and stays out of the shell's history and the process list.
+  const command = [
+    // Pasted on a Mac by mistake, it should say so and not fetch a program that cannot run there.
+    `{ [ "$(uname -sm)" = "Linux x86_64" ] || { echo 'This command is for Linux (x86_64). On a Mac, download Sarissio Sync.'; false; }; }`,
+    `mkdir -p ~/.local/bin`,
+    `printf 'Sync key: ' && read -rs K && echo`,
+    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS -H @- -o ~/.local/bin/sarissio-sync http://${host}/download/sarissio-linux-x86_64`,
+    `chmod +x ~/.local/bin/sarissio-sync`,
+    `printf '%s\\n' "$K" | ${run} --new-key`,
+  ].join(" && \\\n") + "; unset K"
 
   async function make() {
     const r = await call<{ key: string }>("sync-key")
@@ -24,27 +34,43 @@ export function SyncAgent() {
     setKey(r.key)
   }
 
-  return (
-    <div className="flex flex-col gap-3 text-[12.5px]">
-      <div className="flex items-center gap-2 flex-wrap">
-        {session.downloads.map((d) => <a key={d} className={`btn btn-sm ${d === name ? "btn-primary" : ""}`} href={`/download/${d}`} download>{LABEL[d] ?? d}</a>)}
-        {!session.downloads.length && <span style={{ color: "var(--warn)" }}>No download is available from here yet.</span>}
+  const step = (n: number, title: string, side?: ReactNode, body?: ReactNode) => (
+    <div className="py-3 first:pt-0">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 text-[13px] font-medium">
+          <span className="w-[20px] h-[20px] rounded-full grid place-items-center mono text-[10.5px] font-semibold" style={{ background: "var(--ink)", color: "var(--bg-canvas)" }}>{n}</span>
+          {title}
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">{side}</div>
       </div>
-      <div>1. Make it runnable</div>
-      <Code text={prepare} />
-      <div>2. Make a sync key</div>
-      {key ? (
-        <>
-          <Code text={key} />
-          <div className="text-[11.5px]" style={{ color: "var(--warn)" }}>Shown once. A new key stops the old one.</div>
-        </>
-      ) : (
-        <button className="btn btn-sm self-start" onClick={make}>Make sync key</button>
-      )}
-      <div>3. Run it, paste the key when it asks, and leave it running</div>
-      <Code text={`./${name} sync --server http://${host}`} />
-      {error && <div role="alert" style={{ color: "var(--err)" }}>{error}</div>}
-      <div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>The key is saved on that computer. Chats travel over your network without encryption, with keys removed by pattern. Then switch on the projects you want here: all are off at first.</div>
+      {body && <div className="mt-2 flex flex-col gap-1.5">{body}</div>}
+    </div>
+  )
+  const note = (text: string, warn?: boolean) => <div className="text-[11.5px]" style={{ color: warn ? "var(--warn)" : "var(--ink-mut)" }}>{text}</div>
+
+  return (
+    <div className="flex flex-col divide-y text-[12.5px]">
+      <div className="flex gap-2 pb-3">
+        {(["macos", "linux"] as const).map((o) => <button key={o} className={`btn btn-sm ${o === os ? "btn-primary" : ""}`} aria-pressed={o === os} onClick={() => setOs(o)}>{o === "macos" ? "Mac" : "Linux"}</button>)}
+      </div>
+      {step(1, "Make a sync key",
+        !key && <button className="btn btn-sm" onClick={make}>Make sync key</button>,
+        key && <><Code text={key} />{note("Shown once. A new key stops the old one.", true)}</>)}
+      {!there ? <div className="pt-3">{note(`This server has no ${os === "macos" ? "Mac app" : "Linux (x86_64) program"} to give out.`, true)}</div>
+        : os === "macos" ? <>
+          {step(2, "Get the app", <a className="btn btn-sm btn-primary" href={`/download/${name}`} download>Download Sarissio Sync</a>,
+            note("For Apple silicon. Open the download and drag Sarissio Sync onto Applications."))}
+          {step(3, "Open it and connect", undefined, <>
+            <Code text={`http://${host}`} />
+            {note("Click the Sarissio mark in the menu bar, enter this address and your key, and press Connect.")}
+          </>)}
+        </> : step(2, "Paste this in a terminal", undefined, <>
+          <Code text={command} />
+          {note("It asks for the key, then shows sync running. Ctrl+C stops it.")}
+          <Code text={`${run} --install`} />
+          {note("Run this to keep it running in the background from login.")}
+        </>)}
+      {error && <div role="alert" className="pt-3" style={{ color: "var(--err)" }}>{error}</div>}
     </div>
   )
 }

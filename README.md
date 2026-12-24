@@ -119,7 +119,11 @@ Make a sync key in the web app, then:
 
 ```
 ./target/release/sarissio sync --server http://<server>:25600
+# or in the background from login on: add --install (then --status, --uninstall)
 ```
+
+On a Mac there is also a menu bar app with the same program inside: `apps/macos/build.sh`
+builds `Sarissio Sync.app` and a disk image of it into `dist/`.
 
 No chat text is sent until you switch a project on in the web app. Before that, the program
 sends the computer's name and the list of projects with their chat counts and sizes, so that

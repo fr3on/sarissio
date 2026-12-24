@@ -13,14 +13,14 @@ install_release() { # tag, work folder
     curl -fsSL -m 600 -o "$file" "$base/$file" || return 1
   done
   sha256sum -c SHA256SUMS && tar -xzf "$name.tar.gz" || return 1
-  # The Mac sync program, for the web app to hand out. It is built later than the rest,
-  # so a release may not have it yet; the server's update does not wait for it.
-  local mac=sarissio-macos-arm64
+  # The Mac sync app, for the web app to hand out. It is signed and added by hand,
+  # so a release may not have it; the server's update does not wait for it.
+  local mac=SarissioSync.dmg
   if curl -fsSL -m 600 -o "$mac" "$base/$mac" && curl -fsSL -m 60 -o "$mac.sha256" "$base/$mac.sha256" &&
     sha256sum -c "$mac.sha256"; then
     mkdir -p "$name/dist" && cp "$mac" "$name/dist/$mac"
   else
-    echo "==> No Mac sync program in $1 yet; keeping what is here"
+    echo "==> No Mac sync app in $1; keeping what is here"
   fi
   "./$name/install.sh"
 }

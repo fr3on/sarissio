@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Sarissio Sync</string>
+  <key>CFBundleDisplayName</key><string>Sarissio Sync</string>
+  <key>CFBundleIdentifier</key><string>com.sarissio.syncapp</string>
+  <key>CFBundleExecutable</key><string>SarissioSync</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <!-- The server is on the local network and speaks plain HTTP, as the studio does. -->
+  <key>NSLocalNetworkUsageDescription</key><string>Sarissio Sync sends your chats to your own server on this network.</string>
+</dict></plist>

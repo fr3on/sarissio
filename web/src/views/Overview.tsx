@@ -18,7 +18,7 @@ const ago = (seconds: number) => {
 const friendly = (file: string) =>
   file
     .replace(/\.rad$/, "")
-    .replace(/-(q\d+|w\d+a\d+)$/, "")
+    .replace(/-(i?q\d+r?|w\d+a\d+)(-.*)?$/, "") // q4, iq4r-v4, w4a8 and what follows
     .split("-")
     .map((word) => (/^[a-z]?\d+[a-z]$/.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
     .join(" ")
@@ -64,18 +64,15 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
     <div className="grid grid-cols-1 xl:grid-cols-12 min-h-full">
       <div className="xl:col-span-8 flex flex-col b-b xl:border-b-0 xl:border-r min-w-0">
         <section className="px-7 pt-6 b-b">
-          {engine && mixed && (
+          {engine && (
             <div className="flex flex-wrap -mx-7 -mt-6 mb-5 b-b">
               <Half base={status.models.find((m) => m.file === settings.model)?.base ?? ""} name={friendly(settings.model)} job={`Writes${held("qwen4")}`} busy={!!active.length} state={active.length ? "Working" : "Ready"} detail={`${active.length} of ${settings.seqs} slots busy`} />
-              <Half base={mixed.base} name={mixed.base.split("/").pop() || friendly(mixed.file)} job={`Decides${held("d1")}`} busy={!!decisions?.running} state={decisions?.running ? "Deciding" : "Ready"} detail={decided} />
+              {mixed && <Half base={mixed.base} name={mixed.base.split("/").pop() || friendly(mixed.file)} job={`Decides${held("d1")}`} busy={!!decisions?.running} state={decisions?.running ? "Deciding" : "Ready"} detail={decided} />}
             </div>
           )}
           <div className="flex items-end justify-between gap-4 flex-wrap">
             <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <Label>Context memory in use</Label>
-                {engine && !mixed && <span className="text-[11px] font-medium px-2 py-[2px] rounded-full b-all" style={{ color: "var(--ink-sec)" }} title={settings.model}>{friendly(settings.model)}</span>}
-              </div>
+              <Label>Context memory in use</Label>
               <div className="mono text-[28px] font-semibold tracking-[-0.03em] leading-tight mt-1">
                 {engine ? k(used) : "—"} <span className="text-[15px] font-normal" style={{ color: "var(--ink-mut)" }} title={engine ? `Room for ${(total / settings.context).toFixed(1)} chats of ${k(settings.context)}. A heavier model leaves less.` : undefined}>of {engine ? k(total) : "—"} tokens</span>
               </div>
