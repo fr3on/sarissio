@@ -6,7 +6,8 @@ import { AgentGrid } from "@/components/AgentGrid"
 import type { Session } from "@/lib/api"
 import { k } from "@/lib/format"
 import type { Settings, Status } from "@/lib/studio"
-import { gigabytes, vision } from "./Models"
+import { useCatalog } from "./Catalog"
+import { DownloadLine, ModelList } from "./ModelStep"
 import { SyncChats } from "./SyncChats"
 import type { Ui } from "@/App"
 
@@ -46,6 +47,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
   const changes = status ? Object.fromEntries(Object.entries(draft).filter(([key, v]) => v !== status.settings[key as keyof Settings])) : {}
   const locked = !session.signed_in
   const [custom, setCustom] = useState(false)
+  const catalog = useCatalog()
   const chosen = value && MODES.find((m) => m.seqs === value.seqs && m.context === value.context && m.guess === value.guess)
   const pick = (m: (typeof MODES)[number]) => setDraft({ ...draft, seqs: m.seqs, context: m.context, guess: m.guess })
   // A new server starts on the recommended mode; one already set up keeps what it has until a card is picked.
@@ -103,6 +105,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
       </aside>
 
       <div className="flex flex-col min-h-0">
+        {step > 1 && status && ui && <DownloadLine status={status} apply={(changes, title) => ui.apply(changes, title)} />}
         {onClose && !first && (
           <div className="flex justify-end px-6 lg:px-10 pt-6">
             <button className="btn btn-sm" onClick={onClose}>Close setup</button>
@@ -119,18 +122,8 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
           )}
           {step === 1 && status && value && (
             <>
-              {head("Choose your model", "It is loaded into GPU memory when the server starts.")}
-              <div className="divide-y b-t b-b">
-                {status.models.filter((m) => m.task !== "decision").map((m) => (
-                  <label key={m.file} className="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
-                    <span className="flex items-center gap-3">
-                      <input type="radio" name="onboard-model" checked={value.model === m.file} onChange={() => setDraft({ ...draft, model: m.file })} />
-                      <span><span className="mono text-[12.5px] block">{m.file}</span><span className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{vision(m) ? "Reads images" : "Text only"}</span></span>
-                    </span>
-                    <span className="mono text-[11.5px]">{gigabytes(m.bytes)}</span>
-                  </label>
-                ))}
-              </div>
+              {head("Choose your model", status.gpu ? `Your card has ${(status.gpu.total / 2 ** 30).toFixed(1)} GB.` : "It is loaded into GPU memory when the server starts.")}
+              <ModelList status={status} chosen={value.model} choose={(model) => setDraft({ ...draft, model })} catalog={catalog} />
             </>
           )}
           {step === 2 && status && value && (

@@ -26,6 +26,7 @@ import { Requests } from "@/views/Requests"
 import { Search } from "@/views/Search"
 import { Settings, type Section } from "@/views/Settings"
 import { Onboarding } from "@/views/Onboarding"
+import { DownloadLine } from "@/views/ModelStep"
 
 export type { Theme }
 
@@ -143,6 +144,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         <Rail page={page} project={project} chats={chats.chats} status={status} now={now} search={() => setPalette("")} go={setPage} setProject={setProject} />
 
         <main id="canvas" className="min-w-0 min-h-0 overflow-auto" style={{ background: "var(--bg-canvas)" }}>
+          {status && !wizard && page !== "models" && <DownloadLine status={status} apply={(changes, title) => ui.apply(changes, title)} />}
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
           {page === "pool" && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
