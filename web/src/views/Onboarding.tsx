@@ -22,7 +22,7 @@ const STEPS = [
 const MODES = [
   { name: "Solo", help: "One or a few agents, fast", seqs: 4, context: 524288, guess: 8, speed: 96 },
   { name: "Team", help: "Everyday coding with agents", seqs: 16, context: 524288, guess: 8, speed: 52 },
-  { name: "Swarm", help: "Many short tasks in parallel", seqs: 32, context: 262144, guess: 8, speed: 35 },
+  { name: "Swarm", help: "Many short tasks in parallel", seqs: 32, context: 524288, guess: 8, speed: 35 },
 ] as const
 const MEASURED_ON = "qwen4-35b-a3b-q4.rad"
 
@@ -154,6 +154,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
                   )
                 })}
               </div>
+              {!fresh && !chosen && <div className="mt-3 text-[12px]" style={{ color: "var(--ink-mut)" }}>You are on your own settings: {value.seqs} agents, {value.context / 1024}k, guess-ahead {value.guess}. Pick a card to replace them.</div>}
               <button className="self-start mt-3 p-0 border-0 bg-transparent cursor-pointer text-[12px]" style={{ color: "var(--accent)" }} aria-expanded={custom} onClick={() => setCustom(!custom)}>Set each value myself</button>
               {(custom || (!fresh && !chosen)) && (
                 <>
