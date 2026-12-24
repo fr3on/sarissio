@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { call } from "./api"
 
 export type Service = { state: string; boot: boolean; since: string; restarts: string }
-export type Settings = { seqs: number; context: number; cache: string; guess: number; headroom: number; model: string; second: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
+export type Settings = { seqs: number; context: number; cache: string; guess: number; split: string; spare: boolean; headroom: number; model: string; second: string; threshold: number; listen: string; timeout: number; keepalive: number; auth: boolean }
 export type Request = {
   ago: number
   messages: number
@@ -17,6 +17,7 @@ export type Active = { agent?: string; seconds: number; messages: number; contex
 export type Model = { file: string; bytes: number; note: string; from: string; vision: boolean; reasoning: boolean; task: string; base: string; path: string; modified: number }
 export type Status = {
   gpu: { used: number; total: number; busy: number; temp: number; watts: number } | null
+  cards?: number
   host?: { cpu: number | null; used: number; total: number } | null
   engine: {
     running: number

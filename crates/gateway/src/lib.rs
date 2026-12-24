@@ -146,6 +146,13 @@ impl Gateway {
         };
         if let Some(Json::Array(data)) = list.get("data") {
             let mut data = data.clone();
+            // The decision model answers only /v1/systemone: an agent could not chat with it.
+            data.retain(|entry| {
+                entry
+                    .get("capabilities")
+                    .and_then(|c| c.get("decision")?.as_str())
+                    .is_none()
+            });
             for entry in &mut data {
                 entry.remove("root");
             }

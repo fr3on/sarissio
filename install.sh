@@ -93,7 +93,7 @@ grep -q '^THRESHOLD=' "$gateway_env" || echo THRESHOLD=0.6 >>"$gateway_env"
 gateway_at=$(sed -n 's/^LISTEN=//p' "$gateway_env")
 web_at=$(sed -n 's/^SARISSIO_LISTEN=//p' "$web_env")
 
-running=$(curl -s -m 3 http://127.0.0.1:25603/metrics | awk '/^vllm:num_requests_running/ {print int($2)}' || true)
+running=$(curl -s -m 3 http://127.0.0.1:25603/metrics | awk '/^vllm:num_requests_running/ {n += $2} END {print int(n)}' || true)
 [ "${running:-0}" = 0 ] || die "the model is answering $running request(s); try again after"
 
 # The services had these names before.

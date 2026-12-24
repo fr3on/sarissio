@@ -27,6 +27,24 @@ pub fn card() -> Option<(u64, PathBuf)> {
     best.filter(|c| c.0 > 0)
 }
 
+/// How many cards there are to split a model over: those with 8 GB or more, so a processor's
+/// own graphics is not counted.
+pub fn count() -> usize {
+    let Ok(cards) = fs::read_dir("/sys/class/drm") else {
+        return 0;
+    };
+    cards
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.strip_prefix("card")
+                .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .filter_map(|e| fs::read_to_string(e.path().join("device/mem_info_vram_total")).ok())
+        .filter(|total| total.trim().parse::<u64>().is_ok_and(|t| t >= 8 << 30))
+        .count()
+}
+
 /// What the card is doing now, or null.
 pub fn read() -> Json {
     let Some((total, device)) = card() else {
