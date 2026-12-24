@@ -72,9 +72,12 @@ update() {
     rm -rf "${new:?}"
     fetch "$current" "$origin" "$tag" "$new" || return 1
     say "Building $tag; the engine keeps running meanwhile"
+    local began=$SECONDS
     (cd "$new" && ./build.sh) || return 1
     [ -x "$new/build/bin/radiance" ] || { echo "the build left no radiance program"; return 1; }
     touch "$new/.built"
+    # For the Updates page: how long a build takes on this machine.
+    echo $((SECONDS - began)) >"$data/radiance-build.seconds"
   fi
 
   say "Waiting for requests to finish"
