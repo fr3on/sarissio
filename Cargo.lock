@@ -4,25 +4,25 @@ version = 4
 
 [[package]]
 name = "sarissio-common"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "sarissio-control"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sarissio-common",
 ]
 
 [[package]]
 name = "sarissio-gateway"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sarissio-common",
 ]
 
 [[package]]
 name = "sarissio-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sarissio-common",
 ]
