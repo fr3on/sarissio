@@ -78,7 +78,7 @@ fn settings_are_checked_applied_and_restored() {
     let calls = || fs::read_to_string(home.join("calls")).unwrap_or_default();
 
     for bad in [
-        r#"{"seqs":17}"#,
+        r#"{"seqs":33}"#,
         r#"{"context":1000}"#,
         r#"{"headroom":95}"#,
         r#"{"threshold":0.1}"#,

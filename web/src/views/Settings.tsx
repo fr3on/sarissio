@@ -172,8 +172,8 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
           {/* Every section stays mounted, so edits survive moving between them. */}
           <div hidden={section !== "engine"} className="space-y-5">
             <Group title="Serving" help="How the engine shares the card. A change restarts it.">
-              <Row title="Agents at once" help="More agents, less context and speed for each.">
-                <input type="range" min={1} max={16} value={value.seqs} onChange={(e) => set({ seqs: Number(e.target.value) })} aria-label="Agents at once" className="w-[160px]" />
+              <Row title="Agents at once" help="More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone.">
+                <input type="range" min={1} max={32} value={value.seqs} onChange={(e) => set({ seqs: Number(e.target.value) })} aria-label="Agents at once" className="w-[160px]" />
                 <span className="mono w-[38px] text-right">{value.seqs}</span>
               </Row>
               <Row title="Largest request" help="The longest one chat can grow. A model trained on less keeps its own limit.">
