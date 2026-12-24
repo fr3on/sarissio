@@ -6,6 +6,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use super::screen::{chats as counted, Screen};
+use super::service;
 use super::sources::{ClaudeCode, Opencode, Source};
 use super::store::number;
 use crate::history::History;
@@ -36,8 +38,8 @@ impl Agent {
         }
     }
 
-    /// One round; returns how many chats were sent.
-    fn round(&self) -> Result<usize, String> {
+    /// One round; returns how many chats were sent, from how many switched-on projects.
+    fn round(&self, progress: impl Fn(usize, usize)) -> Result<(usize, usize), String> {
         let opencode = Opencode::read(&self.history)?;
         let mut tools: [Box<dyn Source + '_>; 2] = [Box::new(ClaudeCode(&self.history.claude)), Box::new(opencode)];
         let mut sources = Vec::new();
@@ -63,13 +65,17 @@ impl Agent {
                 .collect();
             chats.extend(tool.changed(&enabled, &stamps, skip)?);
         }
+        let projects = list(&answer, "enabled").len();
         let total = chats.len();
+        let mut sent = 0;
         let (mut batch, mut size) = (Vec::new(), 0);
         for chat in chats {
+            progress(sent, total);
             let chat = chat.json();
             size += jv::out(&chat).len();
             batch.push(chat);
             if size >= BATCH {
+                sent += batch.len();
                 self.send(vec![("chats", Json::Array(std::mem::take(&mut batch)))])?;
                 size = 0;
             }
@@ -77,7 +83,7 @@ impl Agent {
         if !batch.is_empty() {
             self.send(vec![("chats", Json::Array(batch))])?;
         }
-        Ok(total)
+        Ok((total, projects))
     }
 }
 
@@ -149,6 +155,13 @@ fn sync_key(folder: &std::path::Path, fresh: bool) -> Result<String, String> {
     if key.is_empty() || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("That is not a sync key.".into());
     }
+    save_key(folder, &key)?;
+    Ok(key)
+}
+
+/// Kept in a file only its owner can read.
+fn save_key(folder: &std::path::Path, key: &str) -> Result<(), String> {
+    let file = folder.join("sync-key");
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&file);
     std::fs::OpenOptions::new()
@@ -157,19 +170,25 @@ fn sync_key(folder: &std::path::Path, fresh: bool) -> Result<String, String> {
         .mode(0o600)
         .open(&file)
         .and_then(|mut f| writeln!(f, "{key}"))
-        .map_err(|e| e.to_string())?;
-    Ok(key)
+        .map_err(|e| e.to_string())
 }
 
-/// `sarissio sync --server http://host:port [--new-key] [--once]`; how often is set in the app.
+/// `sarissio sync --server http://host:port [--new-key] [--once | --install]`, or
+/// `sarissio sync --status | --uninstall`; how often is set in the app.
 pub fn run(args: &[String]) -> Result<(), String> {
-    let (mut server, mut fresh, mut once) = (String::new(), false, false);
+    match args.first().map(String::as_str) {
+        Some("--status") if args.len() == 1 => return service::status(),
+        Some("--uninstall") if args.len() == 1 => return service::uninstall(),
+        _ => {}
+    }
+    let (mut server, mut fresh, mut once, mut install) = (String::new(), false, false, false);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--server" => server = args.next().cloned().ok_or("--server needs a value")?,
             "--new-key" => fresh = true,
             "--once" => once = true,
+            "--install" => install = true,
             _ => return Err(format!("unknown option {arg}")),
         }
     }
@@ -178,46 +197,64 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .unwrap_or(&server)
         .trim_end_matches('/')
         .to_owned();
-    if server.is_empty() || server.contains(['/', ' ']) {
+    // Only what an address is made of: it is written into service files.
+    let plain = server.chars().all(|c| c.is_alphanumeric() || ".-_:[]".contains(c));
+    if server.is_empty() || !plain {
         return Err("--server http://address:port is required".into());
     }
     let home = std::env::var("HOME").unwrap_or_default();
     let mut history = History::from_env();
     // Its own copy to send from, apart from the index the search tool uses.
     history.claude.db = PathBuf::from(&home).join(".local/share/sarissio/outbox.db");
-    let key = sync_key(&std::path::Path::new(&home).join(".local/share/sarissio"), fresh)?;
+    let folder = std::path::Path::new(&home).join(".local/share/sarissio");
+    let key = sync_key(&folder, fresh)?;
     let agent = Agent {
         server,
         key,
         computer: computer_name(),
         history,
     };
+    if install {
+        // The background program reads the key from its file, and has nobody to tell of a wrong one.
+        agent.send(Vec::new())?;
+        save_key(&folder, &agent.key)?;
+        return service::install(&agent.server);
+    }
+    let mut screen = Screen::new();
+    let (mut greeted, mut projects) = (false, 0);
     // The last full sync: when, and at which "sync now".
     let mut done: Option<(std::time::Instant, i64)> = None;
     loop {
         let outcome = agent.send(Vec::new()).and_then(|plan| {
             let (interval, run) = (number(&plan, "interval"), number(&plan, "run"));
+            if !once && !greeted {
+                screen.header(&agent.server, interval);
+                greeted = true;
+            }
             let due =
                 done.is_none_or(|(at, ran)| ran != run || (interval > 0 && at.elapsed().as_secs() >= interval as u64));
             if !due {
                 return Ok(None);
             }
-            let sent = agent.round()?;
+            screen.worked(projects);
+            let since = std::time::Instant::now();
+            let round = agent.round(|sent, total| screen.progress(sent, total, since))?;
             done = Some((std::time::Instant::now(), run));
-            Ok(Some(sent))
+            Ok(Some(round))
         });
         match outcome {
-            Ok(Some(sent)) if sent > 0 || once => println!("sent {sent} chat(s)"),
-            Ok(_) => {}
+            Ok(Some((sent, _))) if once => println!("Sent {}.", counted(sent)),
+            Ok(Some((sent, enabled))) => {
+                projects = enabled;
+                screen.sent(sent, projects);
+            }
+            Ok(None) => screen.worked(projects),
             Err(e) => {
-                if !once {
-                    // The server's words: nothing in them may steer the terminal.
-                    eprintln!("sync: {}", e.replace(char::is_control, " "));
-                }
                 let _ = agent.send(vec![("error", jv::s(e.clone()))]);
                 if once {
                     return Err(e);
                 }
+                screen.failed(&e);
             }
         }
         if once {

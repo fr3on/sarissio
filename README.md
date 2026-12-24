@@ -119,6 +119,7 @@ Make a sync key in the web app, then:
 
 ```
 ./target/release/sarissio sync --server http://<server>:25600
+# or in the background from login on: add --install (then --status, --uninstall)
 ```
 
 No chat text is sent until you switch a project on in the web app. Before that, the program

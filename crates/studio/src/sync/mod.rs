@@ -5,6 +5,8 @@
 //! web app's API with a sync key made in the app. `store` is the server's side.
 
 mod agent;
+mod screen;
+mod service;
 mod sources;
 mod store;
 

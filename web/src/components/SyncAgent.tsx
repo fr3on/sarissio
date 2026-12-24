@@ -43,6 +43,8 @@ export function SyncAgent() {
       )}
       <div>3. Run it, paste the key when it asks, and leave it running</div>
       <Code text={`./${name} sync --server http://${host}`} />
+      <div>Or run it in the background from login on, with no terminal left open</div>
+      <Code text={`./${name} sync --server http://${host} --install`} />
       {error && <div role="alert" style={{ color: "var(--err)" }}>{error}</div>}
       <div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>The key is saved on that computer. Chats travel over your network without encryption, with keys removed by pattern. Then switch on the projects you want here: all are off at first.</div>
     </div>
