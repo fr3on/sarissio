@@ -27,7 +27,7 @@ const APIS = [
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
+const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 
@@ -171,6 +171,21 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
         <div className="xl:col-span-8 px-7 py-6 min-w-0 b-b xl:border-b-0 xl:border-r">
           {/* Every section stays mounted, so edits survive moving between them. */}
           <div hidden={section !== "engine"} className="space-y-5">
+            <Group title="Serving" help="How the engine shares the card. A change restarts it.">
+              <Row title="Agents at once" help="More agents, less context and speed for each.">
+                <input type="range" min={1} max={16} value={value.seqs} onChange={(e) => set({ seqs: Number(e.target.value) })} aria-label="Agents at once" className="w-[160px]" />
+                <span className="mono w-[38px] text-right">{value.seqs}</span>
+              </Row>
+              <Row title="Largest request" help="The longest one chat can grow. A model trained on less keeps its own limit.">
+                <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
+              </Row>
+              <Row title="Cache precision" help="bf16 is more exact and takes about twice the cache memory.">
+                <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["i8", "i8"], ["bf16", "bf16"]]} />
+              </Row>
+              <Row title="Guess-ahead tokens" help={value.guess < 0 ? "The engine chooses. Guessing can speed up repeated text, such as code edits." : "Can speed up repeated text, such as code edits. 0 turns it off."}>
+                <Seg value={value.guess} onChange={(guess) => set({ guess })} options={[[0, "Off"], [2, "2"], [4, "4"], [8, "8"]]} />
+              </Row>
+            </Group>
             <Group title="Lifecycle & appearance" help="Cleanup, startup and the look of this app.">
               <Row title="Clean old chat content" help="Past this much of the context, old thinking and repeated tool output are removed.">
                 <input type="range" min={20} max={100} step={5} value={Math.round(value.threshold * 100)} onChange={(e) => set({ threshold: Number(e.target.value) / 100 })} aria-label="Cleanup threshold" className="w-[160px]" />
