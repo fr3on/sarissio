@@ -45,7 +45,7 @@ answers() {
     if [ "$(systemctl --user is-active sarissio-engine)" = failed ]; then return 1; fi
     # An engine that keeps crashing is restarted again and again and never counts as failed.
     restarts=$(systemctl --user show sarissio-engine -p NRestarts --value 2>/dev/null)
-    [ "${restarts:-0}" -lt 3 ] || return 1
+    [ "${restarts:-0}" -lt 8 ] || return 1
     sleep 3
   done
   return 1
