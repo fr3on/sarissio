@@ -157,6 +157,17 @@ impl App {
         now
     }
 
+    /// Forget a finished change, so that it stays closed after a reload.
+    pub(crate) fn close_job(&self, body: &Json) -> Json {
+        let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(id) = body.get("id") {
+            queue
+                .jobs
+                .retain(|j| matches!(j.state, "queued" | "running") || jv::n(j.id) != *id);
+        }
+        queue_json(&queue)
+    }
+
     /// Add a change to the queue; it is applied in turn while the app stays usable.
     pub(crate) fn apply(&self, body: &Json) -> Json {
         let Some(remote) = self.remote.clone() else {
@@ -166,6 +177,8 @@ impl App {
         if queue.jobs.iter().filter(|j| j.state == "queued").count() >= 5 {
             return jv::error("Five changes are already waiting.");
         }
+        // A newer change answers the question an older one was waiting on.
+        queue.jobs.retain(|j| j.state != "busy");
         queue.last += 1;
         let job = Apply {
             id: queue.last,

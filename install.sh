@@ -159,6 +159,8 @@ done
 if [ -f dist/sarissio-macos-arm64 ]; then cp dist/sarissio-macos-arm64 "$data/downloads/"; fi
 cp deploy/update-release.sh "$data/update-release.sh.new"
 mv "$data/update-release.sh.new" "$data/update-release.sh"
+cp deploy/radiance-update.sh "$data/radiance-update.sh.new"
+mv "$data/radiance-update.sh.new" "$data/radiance-update.sh"
 ln -sfn "$engine_dir" "$link"
 
 say "Installing services"

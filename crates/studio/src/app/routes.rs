@@ -53,6 +53,7 @@ impl App {
         }
         Some(match path {
             "/api/apply" => Ok(self.apply(body)),
+            "/api/jobs-close" => Ok(self.close_job(body)),
             "/api/sync-key" => self.auth.new_sync_key().map(|key| jv::obj([("key", jv::s(key))])),
             "/api/history-key" => history_key(&self.auth, body),
             "/api/setup-done" => self.auth.finish_setup().map(|()| jv::obj([])),

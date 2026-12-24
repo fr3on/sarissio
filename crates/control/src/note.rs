@@ -20,6 +20,7 @@ pub fn note(paths: &Paths, action: &str, args: &Json, result: &Json) {
             }
         ),
         "update" if text("do") == "run" => "update".to_owned(),
+        "update" if text("do") == "engine-run" => "engine update".to_owned(),
         "hub" if text("do") == "download" => format!("download {}", text("file")),
         "apply" => {
             if args.get("rehearse") == Some(&Json::Bool(true)) {
