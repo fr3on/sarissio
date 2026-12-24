@@ -46,6 +46,20 @@ use_home() {
   done
 }
 
+# Start from a copy of the checkout in use, so only what the release adds is downloaded.
+# The server it comes from can be briefly unwell, so it is asked a few times.
+fetch() { # current, origin, tag, new
+  local try
+  git clone --quiet --no-checkout "$1" "$4" && git -C "$4" remote set-url origin "$2" || return 1
+  for try in 1 2 3 4 5; do
+    if git -C "$4" fetch --quiet origin tag "$3" --no-tags &&
+      git -C "$4" -c advice.detachedHead=false checkout --quiet "$3"; then return 0; fi
+    echo "The download failed (try $try of 5)"
+    [ "$try" = 5 ] || sleep $((try * 20))
+  done
+  return 1
+}
+
 update() {
   local tag=$1 current new origin keep
   current=$(cat "$data/radiance-active" 2>/dev/null || readlink -f "$data/engine/radiance")
@@ -56,7 +70,7 @@ update() {
   if [ ! -f "$new/.built" ]; then
     say "Downloading $tag from $origin"
     rm -rf "${new:?}"
-    git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" "$origin" "$new" || return 1
+    fetch "$current" "$origin" "$tag" "$new" || return 1
     say "Building $tag; the engine keeps running meanwhile"
     (cd "$new" && ./build.sh) || return 1
     [ -x "$new/build/bin/radiance" ] || { echo "the build left no radiance program"; return 1; }
