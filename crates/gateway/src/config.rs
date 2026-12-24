@@ -24,8 +24,10 @@ The status page is at /status.";
 /// What protects the gateway from clients that misbehave.
 #[derive(Clone, Copy)]
 pub struct Limits {
-    /// Requests served at once; more are turned away.
+    /// Requests served at once; more wait their turn.
     pub connections: usize,
+    /// How long one waits for its turn before being turned away.
+    pub wait: Duration,
     /// How long a client may pause while sending its request.
     pub read: Duration,
     /// How long a client may stop taking the answer.
@@ -36,6 +38,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             connections: 64,
+            wait: Duration::from_secs(60),
             read: Duration::from_secs(30),
             write: Duration::from_secs(120),
         }

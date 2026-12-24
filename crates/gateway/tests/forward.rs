@@ -160,6 +160,7 @@ fn a_silent_client_is_dropped_and_the_limit_holds() {
     let mut config = Config::new("127.0.0.1:9");
     config.limits.connections = 1;
     config.limits.read = Duration::from_millis(500);
+    config.limits.wait = Duration::from_millis(100);
     let gateway = start(config);
     let mut idle = TcpStream::connect(gateway).unwrap();
     thread::sleep(Duration::from_millis(100));
@@ -168,6 +169,19 @@ fn a_silent_client_is_dropped_and_the_limit_holds() {
     let mut reply = String::new();
     idle.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+}
+
+#[test]
+fn one_over_the_limit_waits_its_turn() {
+    let mut config = Config::new("127.0.0.1:9");
+    config.limits.connections = 1;
+    config.limits.read = Duration::from_millis(300);
+    let gateway = start(config);
+    let _idle = TcpStream::connect(gateway).unwrap();
+    thread::sleep(Duration::from_millis(50));
+    // Served when the silent client is dropped: the model server here is not there.
+    let reply = ask(gateway, HELLO);
+    assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
 }
 
 #[test]

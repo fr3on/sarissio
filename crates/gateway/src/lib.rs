@@ -20,7 +20,6 @@ mod watch;
 
 use std::io;
 use std::net::TcpStream;
-use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -39,7 +38,6 @@ pub struct Gateway {
     config: Config,
     rewriter: Mutex<Rewriter>,
     stats: Mutex<Stats>,
-    active: AtomicUsize,
     models: Option<Models>,
 }
 
@@ -55,7 +53,6 @@ impl Gateway {
             config,
             rewriter: Mutex::default(),
             stats: Mutex::default(),
-            active: AtomicUsize::new(0),
         })
     }
 
