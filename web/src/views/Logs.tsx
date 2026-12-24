@@ -172,15 +172,16 @@ export function Logs({ ui, view }: { ui: Ui; view: LogView }) {
   const shown = items.filter((i) => inSlice(i)
     && (lvl === "all" || (lvl === "problems" ? flagged(i) : i.lvl === lvl))
     && (!q || i.lines.some((l) => `${l.ts} ${l.msg}`.toLowerCase().includes(q))))
+    .reverse() // newest on top
   const count = (test: (i: Item) => boolean) => items.filter((i) => inSlice(i) && test(i)).length
   const warnings = count((i) => i.lvl === "WARN")
   const at = shown.findIndex((i) => i.key === picked)
   const chosen = at < 0 ? null : shown[at]
   const about = chosen ? (whole(chosen) ?? chosen) : null
-  const text = () => shown.flatMap((i) => i.lines).map((l) => `${l.ts} [${l.src}] ${l.lvl} ${l.msg}`).join("\n")
+  const text = () => [...shown].reverse().flatMap((i) => i.lines).map((l) => `${l.ts} [${l.src}] ${l.lvl} ${l.msg}`).join("\n")
 
   useEffect(() => {
-    if (follow && !chosen && slice === null && box.current) box.current.scrollTop = box.current.scrollHeight
+    if (follow && !chosen && slice === null && box.current) box.current.scrollTop = 0
   }, [shown.length, latest, follow, view])
 
   const save = () => {
