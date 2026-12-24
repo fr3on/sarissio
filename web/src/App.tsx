@@ -146,7 +146,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
           {page === "pool" && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
-          {page === "logs" && <Logs ui={ui} src={(["engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "all"} />}
+          {page === "logs" && <Logs ui={ui} view={(["raw", "engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "requests"} />}
           {!status && !["search", "pool", "map", "logs"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
