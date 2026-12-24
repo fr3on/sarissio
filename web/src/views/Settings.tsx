@@ -100,6 +100,42 @@ function DeviceKeys({ ui }: { ui: Ui }) {
   )
 }
 
+/** What these counts gave on one R9700 with this model, in short requests: speed per agent and context shared. */
+const MEASURED: Record<string, Record<number, [number, string]>> = {
+  "qwen4-35b-a3b-q4.rad": { 16: [52, "794k"], 20: [46, "746k"], 24: [42, "698k"], 32: [35, "602k"] },
+}
+
+function AgentsAtOnce({ value, model, pool, set }: { value: number; model: string; pool: number; set: (seqs: number) => void }) {
+  const measured = MEASURED[model]
+  const to = (n: number) => set(Math.min(32, Math.max(1, n)))
+  return (
+    <div className="px-5 py-4">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <div className="min-w-[180px] flex-1">
+          <div className="text-[13px] font-medium">Agents at once</div>
+          <div className="text-[12px] mt-0.5" style={{ color: "var(--ink-mut)" }}>More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone.</div>
+        </div>
+        <div className="flex items-center rounded-[8px] b-all">
+          <button className="px-3 py-1.5 cursor-pointer" aria-label="One agent fewer" disabled={value <= 1} onClick={() => to(value - 1)}>−</button>
+          <span className="mono text-[14px] font-semibold w-[36px] text-center b-l b-r" aria-live="polite">{value}</span>
+          <button className="px-3 py-1.5 cursor-pointer" aria-label="One agent more" disabled={value >= 32} onClick={() => to(value + 1)}>+</button>
+        </div>
+      </div>
+      <div className="grid grid-cols-4 gap-2 mt-3">
+        {[16, 20, 24, 32].map((n) => (
+          <button key={n} aria-pressed={value === n} onClick={() => set(n)} className="rounded-[10px] b-all px-3 py-2.5 text-left cursor-pointer" style={value === n ? { borderColor: "var(--ink)", boxShadow: "0 0 0 1px var(--ink)" } : undefined}>
+            <span className="block mono text-[22px] font-semibold leading-tight">{n}</span>
+            <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>
+              {measured ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
+            </span>
+          </button>
+        ))}
+      </div>
+      {measured && <div className="text-[11px] mt-2" style={{ color: "var(--ink-mut)" }}>Measured on one Radeon AI PRO R9700 with this model, in short requests.</div>}
+    </div>
+  )
+}
+
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void; samples: Sample[] }) {
   const { session, status, ui, theme, setTheme, section, onImported } = props
   const current = status.settings
@@ -172,10 +208,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
           {/* Every section stays mounted, so edits survive moving between them. */}
           <div hidden={section !== "engine"} className="space-y-5">
             <Group title="Serving" help="How the engine shares the card. A change restarts it.">
-              <Row title="Agents at once" help="More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone.">
-                <input type="range" min={1} max={32} value={value.seqs} onChange={(e) => set({ seqs: Number(e.target.value) })} aria-label="Agents at once" className="w-[160px]" />
-                <span className="mono w-[38px] text-right">{value.seqs}</span>
-              </Row>
+              <AgentsAtOnce value={value.seqs} model={String(value.model)} pool={pool} set={(seqs) => set({ seqs })} />
               <Row title="Largest request" help="The longest one chat can grow. A model trained on less keeps its own limit.">
                 <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
               </Row>
