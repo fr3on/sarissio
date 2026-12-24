@@ -2,6 +2,7 @@ import { Moon, Play, RotateCw, Square, Sun } from "lucide-react"
 import { AccountMenu } from "@/components/AccountMenu"
 import { Mark } from "@/components/Mark"
 import { call, type Session } from "@/lib/api"
+import { UpdatesBell } from "@/shell/UpdatesBell"
 import { PAGES, type Page } from "@/shell/pages"
 import type { State } from "@/shell/state"
 
@@ -53,6 +54,7 @@ export function Header({ name, page, arg, now, canStart, dark, toggleTheme, home
             </>
           )}
           <button className="btn desk-only w-[32px] p-0" aria-label="Toggle theme" onClick={toggleTheme}>{dark ? <Sun size={14} /> : <Moon size={14} />}</button>
+          <UpdatesBell />
           <span className="h-4 w-px hidden sm:inline-block" style={{ background: "var(--line)" }} />
           <AccountMenu session={session} dark={dark} toggleTheme={toggleTheme} onSignOut={async () => (await call('logout'), reloadSession())} />
         </div>
