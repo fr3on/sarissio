@@ -72,6 +72,7 @@ pub fn status(paths: &Paths) -> Result<Json> {
     }
     Ok(obj([
         ("gpu", gpu::read()),
+        ("cards", Json::Number(crate::settings::cards().to_string())),
         ("host", host()),
         ("engine", engine_stats(paths).unwrap_or(Json::Null)),
         ("gateway", gateway.unwrap_or(Json::Null)),

@@ -52,6 +52,7 @@ fn call(home: &Path, engine: &str, action: &str, input: &str) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_sarissio-control"))
         .arg(action)
         .envs([
+            ("STUDIO_CARDS", "2"),
             ("HOME", home.to_str().unwrap()),
             ("PATH", &path),
             ("STUDIO_ENGINE", engine),
@@ -205,6 +206,22 @@ fn settings_are_checked_applied_and_restored() {
         "{now}"
     );
     assert!(run("status", "").contains(r#""second":"d.rad""#));
+    // Two cards: a model on each, then one model over both.
+    run("apply", r#"{"settings":{"split":"each"}}"#);
+    let each = fs::read_to_string(&yaml).unwrap();
+    assert!(
+        each.contains("cards: [0]  # Sarissio split: each") && each.contains("cards: [1]  # Sarissio split: each"),
+        "{each}"
+    );
+    assert!(!each.contains("min-tokens"), "{each}");
+    assert!(run("status", "").contains(r#""split":"each""#));
+    run("apply", r#"{"settings":{"split":"pool"}}"#);
+    let pool = fs::read_to_string(&yaml).unwrap();
+    assert!(
+        pool.contains("tp: 2  # Sarissio split: pool") && !pool.contains("cards:"),
+        "{pool}"
+    );
+    run("apply", r#"{"settings":{"split":""}}"#);
     run("apply", r#"{"settings":{"second":""}}"#);
     assert_eq!(fs::read_to_string(&yaml).unwrap(), before);
     fs::write(&yaml, alone).unwrap();

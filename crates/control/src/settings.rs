@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::net::{SocketAddr, TcpListener};
 
+use sarissio_common::gpu;
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, s};
 
@@ -44,6 +45,9 @@ pub struct Settings {
     pub cache: String,
     /// Tokens guessed ahead a step; -1 when the file leaves it to the engine.
     pub guess: i64,
+    /// How two or more cards work: "pool" one model over all of them, "each" a model on each,
+    /// "one" only the first card; empty leaves it to the engine.
+    pub split: String,
     pub headroom: i64,
     pub model: String,
     /// The decision model loaded beside it, by file name; empty for none.
@@ -62,6 +66,7 @@ impl Settings {
             ("context", n(self.context)),
             ("cache", s(self.cache.clone())),
             ("guess", n(self.guess)),
+            ("split", s(self.split.clone())),
             ("headroom", n(self.headroom)),
             ("model", s(self.model.clone())),
             ("second", s(self.second.clone())),
@@ -101,6 +106,11 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
         guess: yaml_value(&text[first_model(&text)], "num-speculative-tokens")
             .and_then(|v| v.parse().ok())
             .unwrap_or(-1),
+        split: ["pool", "each", "one"]
+            .into_iter()
+            .find(|mode| text.lines().any(|l| l.trim_end().ends_with(&format!("{SPLIT} {mode}"))))
+            .unwrap_or("")
+            .to_owned(),
         headroom: int("gpu-headroom-mib")?,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
         second: second_block(&text)
@@ -187,6 +197,22 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
         let here = models(paths).iter().any(|m| m.0 == value.second);
         if value.second != old.second && !value.second.is_empty() && !(here && decides(paths, &value.second)) {
             return Err("no such decision model".into());
+        }
+    }
+    if let Some(split) = new.get("split") {
+        value.split = split.as_str().unwrap_or("?").to_owned();
+    }
+    // A model on each card ends with the second model.
+    if value.split == "each" && value.second.is_empty() && !old.second.is_empty() {
+        value.split = String::new();
+    }
+    if value.split != old.split {
+        match value.split.as_str() {
+            "" | "one" => {}
+            "pool" | "each" if cards() < 2 => return Err("split mode: needs two or more cards".into()),
+            "each" if value.second.is_empty() => return Err("split mode: add a second model first".into()),
+            "pool" | "each" => {}
+            _ => return Err("split mode: pool, each or one".into()),
         }
     }
     let timeouts = "stalled client timeout: 30 to 900 seconds";
@@ -321,6 +347,40 @@ fn set_second(paths: &Paths, text: &mut String, file: &str) -> Result<()> {
     Ok(())
 }
 
+/// Ends the lines that say how the cards are used, followed by the mode.
+const SPLIT: &str = "# Sarissio split:";
+
+/// The cards to split over. A test says how many it pretends to have.
+pub fn cards() -> usize {
+    let said = std::env::var("STUDIO_CARDS").ok().and_then(|n| n.parse().ok());
+    said.unwrap_or_else(gpu::count)
+}
+
+/// Write the lines for `split` into both models' settings, in place of those written before.
+fn set_split(text: &mut String, split: &str) -> Result<()> {
+    *text = text.split_inclusive('\n').filter(|l| !l.contains(SPLIT)).collect();
+    // The engine splits a model over 2, 3, 4 or 8 cards.
+    let over = match cards() {
+        n @ 0..=3 => n,
+        n @ 4..=7 => n.min(4),
+        _ => 8,
+    };
+    let (key, value) = match split {
+        "pool" => ("tp", over.to_string()),
+        "each" | "one" => ("cards", "[0]".to_owned()),
+        _ => return Ok(()),
+    };
+    let block = first_model(text);
+    let own = set_or_add(&text[block.clone()], key, &format!("{value}  {SPLIT} {split}"))?;
+    text.replace_range(block, &own);
+    if let (Some(block), "each" | "one") = (second_block(text), split) {
+        let card = if split == "each" { "[1]" } else { "[0]" };
+        let own = set_or_add(&text[block.clone()], "cards", &format!("{card}  {SPLIT} {split}"))?;
+        text.replace_range(block, &own);
+    }
+    Ok(())
+}
+
 /// Ends the line this app adds itself, so it never touches one written by hand.
 const ROOM: &str = "# set by Sarissio, for the room beside the second model";
 
@@ -371,8 +431,17 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
         .and_then(|block| yaml_value(&text[block], "model"))
         .map_or("", |path| path.rsplit('/').next().unwrap_or(path));
     // Left as it is unless changed, so a file kept somewhere else stays where it is.
-    if had != value.second {
+    let had_second_changed = had != value.second;
+    if had_second_changed {
         set_second(paths, &mut text, &value.second)?;
+    }
+    // Only when it changed, or the second model's lines were just written anew.
+    let was = text
+        .lines()
+        .find_map(|l| l.split_once(SPLIT))
+        .map_or("", |f| f.1.trim());
+    if was != value.split || had_second_changed {
+        set_split(&mut text, &value.split)?;
     }
     // The engine's own default is left unwritten until it is changed.
     if yaml_value(&text, "keepalive").is_some() {

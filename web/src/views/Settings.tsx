@@ -27,13 +27,47 @@ const APIS = [
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
+const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 
 type Config = { engine: string; gateway: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
 
 type Hardware = { machine: string; card: string; link: string; processor: string; memory: string; system: string; kernel: string; rocm: string; bios: string; error?: string }
+
+const SPLITS = [
+  { id: "pool", name: "One big model", help: "The cards hold one model together. More room for chats and bigger models.", parts: ["model ½", "model ½"] },
+  { id: "each", name: "One model each", help: "The second model gets its own card, and the first keeps a full one.", parts: ["writer", "decider"] },
+  { id: "one", name: "One card only", help: "The other card is left for something else.", parts: ["model", "off"] },
+]
+
+/** How two cards work together, as a choice of pictures. With one card they only say what a second would allow. */
+function SplitMode({ cards, second, value, set }: { cards: number; second: boolean; value: string; set: (split: string) => void }) {
+  const single = cards < 2
+  return (
+    <div className="p-5">
+      <div className="text-[13px] font-medium">Split mode</div>
+      <div className="text-[11.5px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{single ? "Add a second card to choose how they work together." : `How your ${cards} cards share the work.`}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+        {SPLITS.map((m) => {
+          const why = single ? (m.id === "one" ? "" : "Needs 2 cards.") : m.id === "each" && !second ? "Add a second model to the mix first." : ""
+          const on = single ? m.id === "one" : value === m.id
+          return (
+            <button key={m.id} type="button" aria-pressed={on} disabled={single || !!why} onClick={() => set(m.id)}
+              className="text-left p-3 rounded-[9px] b-all cursor-pointer disabled:cursor-default"
+              style={{ background: "var(--bg-canvas)", color: "var(--ink)", opacity: why ? 0.45 : 1, boxShadow: on ? "inset 0 0 0 1.5px var(--ink)" : undefined }}>
+              <span className="flex gap-1 mb-2" aria-hidden="true">
+                {(single && m.id === "one" ? ["model"] : m.parts).map((part, i) => <span key={i} className="flex-1 h-[30px] rounded-[5px] grid place-items-center mono text-[10.5px]" style={{ background: part === "off" ? "var(--bg-subtle)" : "var(--bg-hover)" }}>{part}</span>)}
+              </span>
+              <span className="block text-[12.5px] font-medium">{single && m.id === "one" ? "One card" : m.name}</span>
+              <span className="block text-[11.5px] leading-snug mt-0.5" style={{ color: "var(--ink-mut)" }}>{why || (single ? "In use." : m.help)}</span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
 
 /** The token model downloads use. The server never sends it back. */
 function HubToken({ ui }: { ui: Ui }) {
@@ -250,7 +284,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               </Row>
             </Group>
             <Group title="Partitioning & headroom" help="How the card is shared.">
-              <Row title="Split mode & balance" help="Needs two or more GPUs."><Mono>single card</Mono></Row>
+              <SplitMode cards={status.cards ?? 1} second={!!value.second} value={value.split} set={(split) => set({ split })} />
               <Row title="GPU memory left free" help="96 to 4096 MiB. Too little can make the engine fail; a failed change is undone.">
                 <input type="number" className="mono w-[90px]" min={96} max={4096} value={value.headroom} onChange={(e) => set({ headroom: Number(e.target.value) })} aria-label="Memory left free" />
                 <span className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>MiB</span>
@@ -333,7 +367,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             pending={changed.length}
             tiles={[["context", k(value.context), "context" in changes], ["agents at once", String(value.seqs), "seqs" in changes], ["tokens each", pool ? k(pool / current.seqs) : "—"]]}
             memory={{ total: card || 0, parts: rest === null ? null : [["Model", weights!, "var(--accent)"], ["Token cache", cache!, "var(--ok)"], ["Buffers & free", rest, "var(--warn)"]] }}
-            server={[["Token pool", pool ? k(pool) : "—"], ["Active GPUs", "1× R9700"], ["Split mode", "single card"], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
+            server={[["Token pool", pool ? k(pool) : "—"], ["Active GPUs", "1× R9700"], ["Split mode", (status.cards ?? 1) < 2 ? "single card" : SPLITS.find((m) => m.id === value.split)?.name ?? "automatic", "split" in changes], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
             hardware={parts}
           />
           <div className="pt-4 b-t flex flex-col gap-2.5">
