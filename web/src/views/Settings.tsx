@@ -221,8 +221,8 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               <Row title="Cache precision" help="bf16 is more exact and takes about twice the cache memory.">
                 <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["i8", "i8"], ["bf16", "bf16"]]} />
               </Row>
-              <Row title="Guess-ahead tokens" help={value.guess < 0 ? "The engine chooses. Guessing can speed up repeated text, such as code edits." : "Can speed up repeated text, such as code edits. 0 turns it off."}>
-                <Seg value={value.guess} onChange={(guess) => set({ guess })} options={[[0, "Off"], [2, "2"], [4, "4"], [8, "8"]]} />
+              <Row title="Guess-ahead tokens" help={value.guess < 0 ? "The engine chooses. Guessing can speed up repeated text, such as code edits." : "Can speed up repeated text, such as code edits. 0 turns it off. Inkling-2 needs 7."}>
+                <Seg value={value.guess} onChange={(guess) => set({ guess })} options={[[0, "Off"], [2, "2"], [4, "4"], [7, "7"], [8, "8"]]} />
               </Row>
             </Group>
             <Group title="Lifecycle & appearance" help="Cleanup, startup and the look of this app.">
