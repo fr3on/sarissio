@@ -2,8 +2,8 @@ import { ChevronDown, ChevronUp, X } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
 /** The panel beside a table: one row's details, with arrows to move between rows. */
-export function Inspector(props: { head: ReactNode; place: string; rows: [string, ReactNode][]; onStep: (by: number) => void; onClose: () => void; children?: ReactNode }) {
-  const { head, place, rows, onStep, onClose, children } = props
+export function Inspector(props: { head: ReactNode; place: string; rows: [string, ReactNode][]; lead?: ReactNode; onStep: (by: number) => void; onClose: () => void; children?: ReactNode }) {
+  const { head, place, rows, lead, onStep, onClose, children } = props
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose()
@@ -27,6 +27,7 @@ export function Inspector(props: { head: ReactNode; place: string; rows: [string
         </div>
       </div>
       <div className="p-5 flex flex-col gap-4">
+        {lead}
         <div className="divide-y text-[12px] b-t b-b" style={{ borderColor: "var(--line)" }}>
           {rows.map(([name, value]) => (
             <div key={name} className="flex justify-between gap-3 py-2">
