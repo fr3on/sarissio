@@ -53,8 +53,8 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
   )
 
   return (
-    <div className="fixed inset-0 z-40 overflow-auto grid grid-cols-1 content-start lg:content-stretch lg:grid-cols-[340px_minmax(0,1fr)]" style={{ background: "var(--bg-shell)" }}>
-      <aside className="lg:border-r border-b lg:border-b-0 p-7 lg:p-10 flex flex-col justify-between gap-8" style={{ background: "var(--bg-canvas)", borderColor: "var(--line)" }}>
+    <div className="fixed inset-0 z-40 overflow-auto grid grid-cols-1 content-start lg:content-stretch lg:grid-cols-[340px_minmax(0,1fr)] lg:auto-rows-[minmax(100%,max-content)]" style={{ background: "var(--bg-shell)" }}>
+      <aside className="lg:sticky lg:top-0 lg:self-start lg:h-screen lg:overflow-auto lg:border-r border-b lg:border-b-0 p-7 lg:p-10 flex flex-col justify-between gap-8" style={{ background: "var(--bg-canvas)", borderColor: "var(--line)" }}>
         <div className="flex flex-col gap-8">
           <Logo />
           <div className="hidden lg:block">
