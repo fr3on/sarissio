@@ -356,12 +356,12 @@ impl Gateway {
             _ => call.targets().iter().any(|(_, target)| watch::reads_secrets(target)),
         };
         let score = self.ask(call, context);
+        let destroys = matches!(call.kind(), watch::Kind::Shell(command) if watch::destroys(&command));
         let reviewed = if self.config.review {
             self.reviewed(call, context, score)
         } else {
             None
         };
-        let destroys = matches!(call.kind(), watch::Kind::Shell(command) if watch::destroys(&command));
         // The reviewer read what the decision model only guessed at, so its word comes first.
         let doubted = reviewed.unwrap_or_else(|| {
             let line = if matches!(call.kind(), watch::Kind::Shell(_)) {
