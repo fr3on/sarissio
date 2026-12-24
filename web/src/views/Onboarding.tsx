@@ -122,7 +122,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
           )}
           {step === 1 && status && value && (
             <>
-              {head("Choose your model", status.gpu ? `Your card has ${(status.gpu.total / 2 ** 30).toFixed(1)} GB.` : "It is loaded into GPU memory when the server starts.")}
+              {head("Choose your model", "It is loaded when the server starts.")}
               <ModelList status={status} chosen={value.model} choose={(model) => setDraft({ ...draft, model })} catalog={catalog} />
             </>
           )}

@@ -6,8 +6,6 @@ import { gigabytes } from "./Models"
 /** Speed of one agent as measured on one R9700; other models have not been measured. */
 const MEASURED: Record<string, number> = { "qwen4-35b-a3b-q4.rad": 138 }
 
-const gib = (bytes: number) => `${(bytes / 2 ** 30).toFixed(1)} GB`
-
 function Meter({ share }: { share: number }) {
   return (
     <span className="block h-[6px] rounded-full overflow-hidden my-1" style={{ background: "var(--bg-hover)" }}>
@@ -16,13 +14,12 @@ function Meter({ share }: { share: number }) {
   )
 }
 
-/** The model's size set against the card's memory. */
-function Size({ bytes, card }: { bytes: number; card: number }) {
-  const share = card ? Math.round((100 * bytes) / card) : 0
+/** The size of the file. It is not what the card holds: some models keep large tables in system memory. */
+function Size({ bytes }: { bytes: number }) {
   return (
-    <span className="ml-auto w-[130px] shrink-0 text-right block">
-      <span className="mono text-[12px]">{gigabytes(bytes)}</span>
-      {!!card && <><Meter share={share} /><span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{share > 100 ? "larger than the card" : `${share}% of the card`}</span></>}
+    <span className="ml-auto shrink-0 text-right block">
+      <span className="mono text-[12px] block">{gigabytes(bytes)}</span>
+      <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>on disk</span>
     </span>
   )
 }
@@ -33,7 +30,6 @@ function Row({ on, children }: { on?: boolean; children: ReactNode }) {
 
 /** The models on the server to choose from, and the published ones to fetch while setup goes on. */
 export function ModelList({ status, chosen, choose, catalog }: { status: Status; chosen: string; choose: (file: string) => void; catalog: ReturnType<typeof useCatalog> }) {
-  const card = status.gpu?.total ?? 0
   const published = catalog.models ?? []
   const local = status.models.filter((m) => m.task !== "decision")
   const offered = published.filter((m) => m.task !== "decision" && !status.models.some((l) => l.file === m.file))
@@ -55,7 +51,7 @@ export function ModelList({ status, chosen, choose, catalog }: { status: Status;
               </span>
               <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{m.vision ? "Reads images" : "Text only"} · {MEASURED[m.file] ? `${MEASURED[m.file]} tok/s for one agent` : "speed not measured"}</span>
             </span>
-            <Size bytes={m.bytes} card={card} />
+            <Size bytes={m.bytes} />
           </Row>
         </label>
       ))}
@@ -70,7 +66,7 @@ export function ModelList({ status, chosen, choose, catalog }: { status: Status;
               <span className="block text-[14px] font-semibold truncate">{name(m.file)}</span>
               {mine && <Meter share={done} />}
               <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>
-                {mine ? `${gigabytes(download.got ?? 0)} of ${gigabytes(m.bytes)}${minutes ? ` · about ${minutes} min left` : ""} · keeps going if you close this page` : `Not downloaded · ${gigabytes(m.bytes)}${card && m.bytes > card ? ` · larger than your ${gib(card)} card` : ""}`}
+                {mine ? `${gigabytes(download.got ?? 0)} of ${gigabytes(m.bytes)}${minutes ? ` · about ${minutes} min left` : ""} · keeps going if you close this page` : `Not downloaded · ${gigabytes(m.bytes)}`}
               </span>
             </span>
             <span className="shrink-0"><Fetch model={m} catalog={catalog} /></span>
