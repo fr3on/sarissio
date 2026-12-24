@@ -60,6 +60,46 @@ function HubToken({ ui }: { ui: Ui }) {
   )
 }
 
+/** A key for each person or device, so that one can be revoked and the history says who asked. */
+function DeviceKeys({ ui }: { ui: Ui }) {
+  const [names, setNames] = useState<string[]>([])
+  const [name, setName] = useState("")
+  const [made, setMade] = useState("") // shown once, right after it is made
+  const [busy, setBusy] = useState(false)
+
+  const send = async (args: { do: string; name?: string }) => {
+    setBusy(true)
+    const reply = await remote<{ names?: string[]; key?: string }>("keys", args)
+    setBusy(false)
+    if (reply.error) return ui.toast(reply.error)
+    setNames(reply.names ?? [])
+    setMade(reply.key ?? "")
+    if (args.do === "add") setName("")
+  }
+  useEffect(() => {
+    send({ do: "list" })
+  }, [])
+
+  return (
+    <>
+      <Row title="Device keys" help="One for each person or device. Their name is kept with each request.">
+        <input type="text" className="w-[160px]" value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="e.g. laptop" aria-label="Name for a new key" />
+        <button className="btn btn-sm" disabled={busy || !name.trim()} onClick={() => send({ do: "add", name: name.trim() })}>Make key</button>
+      </Row>
+      {made && (
+        <Row title="New key" help="Copy it now: it is not shown again.">
+          <button className="btn btn-sm mono" onClick={() => ui.copy(made, "Copied the key")}>{made}</button>
+        </Row>
+      )}
+      {names.map((n) => (
+        <Row key={n} title={n}>
+          <button className="btn btn-sm" disabled={busy} onClick={() => send({ do: "remove", name: n })}>Revoke</button>
+        </Row>
+      ))}
+    </>
+  )
+}
+
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void }) {
   const { session, status, ui, theme, setTheme, section, onImported } = props
   const current = status.settings
@@ -185,6 +225,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                 {status.password && <button className="btn btn-sm mono" onClick={reveal}>{apiKey || "Show and copy key"}</button>}
                 <label className="switch"><input type="checkbox" aria-label="Require API key" checked={value.auth} onChange={(e) => set({ auth: e.target.checked })} /><span className="switch-track"><span className="switch-knob" /></span></label>
               </Row>
+              {current.auth && <DeviceKeys ui={ui} />}
             </Group>
             <Group title="API compatibility" help="Click a supported path to copy the full address.">
               {APIS.map(([name, path, note, works]) => (

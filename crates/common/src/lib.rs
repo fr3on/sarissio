@@ -5,5 +5,6 @@ pub mod history;
 pub mod install;
 pub mod json;
 pub mod jv;
+pub mod named;
 pub mod redact;
 pub mod sqlite;

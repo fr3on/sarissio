@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use sarissio_common::history;
 use sarissio_common::json::Json;
+use sarissio_common::named;
 use sarissio_common::redact::redact;
 
 use config::Config;
@@ -69,9 +70,15 @@ impl Gateway {
             Err(e) => return refuse(client, &e),
         };
         // The password is checked before the body is read.
+        let mut who = None;
         if let Some(key) = &self.config.key {
             let reading = matches!(head.method.as_str(), "GET" | "HEAD") && Route::open(&head.path);
-            if !reading && !auth::allowed(&head.headers, key) {
+            let main = auth::allowed(&head.headers, key);
+            if !main {
+                let keys = self.config.named.as_deref().map(named::read).unwrap_or_default();
+                who = auth::named(&head.headers, &keys);
+            }
+            if !reading && !main && who.is_none() {
                 http::respond(
                     client,
                     "401 Unauthorized",
@@ -119,7 +126,7 @@ impl Gateway {
             {
                 self.list_models(client);
             }
-            Route::Engine => self.pass_on(client, request),
+            Route::Engine => self.pass_on(client, request, who),
             Route::WrongMethod => {
                 let body = wrong_method(&request.path);
                 http::respond(
@@ -205,7 +212,7 @@ impl Gateway {
         Ok(Some(hold))
     }
 
-    fn pass_on(&self, client: &TcpStream, mut request: http::Request) {
+    fn pass_on(&self, client: &TcpStream, mut request: http::Request, who: Option<String>) {
         // Not a status that agents retry: a retry would hide why, then swap models under
         // another agent as soon as it paused.
         let _model = match self.choose(&mut request) {
@@ -279,6 +286,9 @@ impl Gateway {
             if !path.ends_with("tokens") {
                 let mut entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
                 entry.push(("agent", Json::String(stats::agent(&request.headers))));
+                if let Some(who) = who {
+                    entry.push(("who", Json::String(who)));
+                }
                 // A decision has no chat to measure: note what was read and what it answered.
                 let decided = reply.as_deref().filter(|_| decision).and_then(watch::summary);
                 if let Some((tokens, said)) = decided {
