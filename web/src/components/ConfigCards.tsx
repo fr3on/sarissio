@@ -1,3 +1,5 @@
+import type { Sample } from "@/lib/studio"
+
 export type ConfigRow = [name: string, value: string, edited?: boolean]
 
 function Rows({ rows }: { rows: ConfigRow[] }) {
@@ -13,17 +15,38 @@ function Rows({ rows }: { rows: ConfigRow[] }) {
   )
 }
 
-function Use({ name, value, part }: { name: string; value: string; part: number }) {
+const WINDOW = 300_000
+
+/** One measure over the last five minutes: its name, its line and what it reads now. */
+function Use({ name, value, samples, pick, max }: { name: string; value: string; samples: Sample[]; pick: (s: Sample) => number | null | undefined; max: number }) {
+  const now = samples.at(-1)?.at ?? 0
+  // A tab just opened has little to show: the line starts at the oldest reading it holds.
+  const oldest = samples.find((s) => pick(s) !== null && pick(s) !== undefined)?.at ?? now
+  const span = Math.min(WINDOW, Math.max(20_000, now - oldest))
+  const known = samples.flatMap((s) => {
+    const v = pick(s)
+    return v === null || v === undefined || now - s.at > span ? [] : [[100 - (100 * (now - s.at)) / span, 24 - (22 * Math.min(v, max)) / max]]
+  })
+  const hot = (known.at(-1)?.[1] ?? 24) <= 24 - 22 * 0.9
+  const color = hot ? "var(--warn)" : "var(--accent)"
+  // A single reading is still drawn, as a short stretch.
+  const line = (known.length === 1 ? [[known[0][0] - 1, known[0][1]], known[0]] : known).map((p) => p.join(",")).join(" ")
   return (
-    <div className="mt-2">
-      <div className="flex justify-between gap-3 text-[12px]"><span>{name}</span><span className="mono">{value}</span></div>
-      <div className="h-[6px] rounded-full overflow-hidden mt-1" style={{ background: "var(--bg-hover)" }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, part * 100)}%`, background: "var(--accent)" }} /></div>
+    <div className="grid grid-cols-[72px_1fr_76px] items-center gap-3 py-1.5 text-[12px]">
+      <span>{name}</span>
+      <svg viewBox="0 0 100 26" preserveAspectRatio="none" className="w-full h-[26px] block" role="img" aria-label={`${name}, last five minutes`}>
+        {known.length > 1 && <polygon points={`${known[0][0]},26 ${line} 100,26`} fill={color} fillOpacity="0.08" />}
+        <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span className="mono text-right" style={hot ? { color } : undefined}>{value}</span>
     </div>
   )
 }
 
 /** The right column of Settings: the model and three numbers large, the rest in short cards. */
-export function ConfigCards({ model, edited, pending, tiles, memory, server, hardware, host }: {
+export function ConfigCards({ model, edited, pending, tiles, memory, server, hardware, host, samples, graphics }: {
+  samples: Sample[]
+  graphics: number | null
   host?: { cpu: number | null; used: number; total: number } | null
   model: string
   edited: boolean
@@ -74,8 +97,9 @@ export function ConfigCards({ model, edited, pending, tiles, memory, server, har
       {host && (
         <div className="cfg-card">
           <div className="cfg-label">In use now</div>
-          {host.cpu !== null && <Use name="Processor" value={`${host.cpu}%`} part={host.cpu / 100} />}
-          <Use name="Memory" value={`${(host.used / 2 ** 30).toFixed(1)} of ${(host.total / 2 ** 30).toFixed(0)} GiB`} part={host.used / host.total} />
+          {host.cpu !== null && <Use name="Processor" value={`${host.cpu}%`} samples={samples} pick={(p) => p.cpu} max={100} />}
+          <Use name="Memory" value={`${(host.used / 2 ** 30).toFixed(1)} GiB`} samples={samples} pick={(p) => p.mem} max={host.total} />
+          {graphics !== null && <Use name="Graphics" value={`${graphics}%`} samples={samples} pick={(p) => p.busy} max={100} />}
         </div>
       )}
       {hardware.length > 0 && (

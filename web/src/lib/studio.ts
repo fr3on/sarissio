@@ -40,7 +40,8 @@ export type Status = {
   address: string
   password: boolean
 }
-export type Sample = { at: number; busy: number; speed: number; read: number; context: number }
+/** `cpu` and `mem` are only in what this tab has watched: the server does not record them. */
+export type Sample = { at: number; busy: number; speed: number; read: number; context: number; cpu?: number | null; mem?: number | null }
 
 export const remote = <T,>(action: string, args: unknown = {}) => call<T>("studio", { action, args })
 
@@ -66,6 +67,8 @@ export function useStatus() {
     const sample = {
       at: Date.now(),
       busy: reply.gpu?.busy ?? 0,
+      cpu: reply.host?.cpu ?? null,
+      mem: reply.host?.used ?? null,
       speed: e?.running ? e.decode_tps : 0,
       read: e?.running ? e.prefill_tps : 0,
       context: e?.kv_tokens_total ? (100 * e.kv_tokens_used) / e.kv_tokens_total : 0,

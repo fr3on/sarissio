@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { Markdown } from "@/components/Markdown"
 import { Group, Mono, Row } from "@/components/Panel"
 import { remote, type Status } from "@/lib/studio"
 
@@ -6,6 +7,11 @@ type State = { version: string; engine: string | null; channel: "git" | "release
 type Found = { behind: number; latest?: string; changes: string[]; blocked: string | null; error?: string }
 
 type Changes = { sarissio: { tag: string; date: string; lines: string[] }[] | null; radiance: { installed: string; newer: string[]; link: string | null } | null; error?: string }
+
+/** Release notes name pull requests and comparisons by bare address: give each a short link. */
+const linked = (lines: string[]) => lines.join("\n")
+  .replace(/(?<!\()https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)/g, "[#$1]($&)")
+  .replace(/(?<!\()https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:commits|compare)\/[^\s)]+/g, "[see the commits]($&)")
 
 const WATCHED = "update-watched"
 const KIND = "update-kind"
@@ -189,7 +195,7 @@ export function Updates({ status }: { status: Status }) {
           {changes.sarissio ? changes.sarissio.map((r) => (
             <details key={r.tag} className="px-5 py-3">
               <summary className="cursor-pointer text-[12.5px]">Sarissio <span className="mono">{r.tag}</span> <span style={muted}>{r.date}</span></summary>
-              <ul className="m-0 mt-2 p-0 list-none mono text-[11.5px] leading-[1.8] break-words">{r.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+              <div className="mt-2 text-[12px] break-words"><Markdown text={linked(r.lines)} /></div>
             </details>
           )) : <Row title="Sarissio"><span style={warn}>Could not be read.</span></Row>}
         </>}

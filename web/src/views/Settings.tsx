@@ -4,7 +4,7 @@ import { AgentGrid } from "@/components/AgentGrid"
 import { ConfigCards } from "@/components/ConfigCards"
 import { Group, Mono, Row } from "@/components/Panel"
 import { gb, k } from "@/lib/format"
-import { remote, type Settings as Values, type Status } from "@/lib/studio"
+import { remote, type Settings as Values, type Status, type Sample } from "@/lib/studio"
 import { Import } from "./Import"
 import { SyncChats } from "./SyncChats"
 import { Updates } from "./Updates"
@@ -100,7 +100,7 @@ function DeviceKeys({ ui }: { ui: Ui }) {
   )
 }
 
-export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void }) {
+export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void; samples: Sample[] }) {
   const { session, status, ui, theme, setTheme, section, onImported } = props
   const current = status.settings
   const [draft, setDraft] = useState<Partial<Values>>({})
@@ -273,6 +273,8 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
         <aside className="xl:col-span-4 px-5 py-6 min-w-0 flex flex-col gap-2.5" style={{ background: "var(--bg-subtle)" }}>
           <ConfigCards
             host={status.host}
+            samples={props.samples}
+            graphics={status.gpu?.busy ?? null}
             model={String(value.model)}
             edited={"model" in changes}
             pending={changed.length}
