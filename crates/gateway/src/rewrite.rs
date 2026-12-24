@@ -8,9 +8,10 @@
 //!
 //! - Effort is pinned: it is written in the first line of the prompt, so
 //!   changing it re-reads the whole conversation.
-//! - Past a size threshold, thinking and repeated tool output from before the
-//!   last user message are dropped. The cut point then stays where it is until
-//!   moving it again would free a tenth of the context.
+//! - Past a size threshold, older thinking and repeated tool output are dropped:
+//!   what came before the last user message, or before the latest steps of a long
+//!   task. The cut point then stays where it is until moving it again would free
+//!   a tenth of the context.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,8 @@ const MIN_REPEAT: usize = 400;
 const MIN_SAVING: f64 = 0.1;
 const REPEATED: &str = "[same output as a later tool call]";
 /// The same call with the same result this many times in a row is a loop.
+/// The latest messages of a task keep their thinking.
+const RECENT: usize = 20;
 const LOOP: usize = 3;
 const LOOPING: &str = "[sarissio: this exact call has now given this exact result three times or more. Do not repeat it; try something else, or say what is stopping you.]";
 /// A reply shorter than this has no room to divide.
@@ -467,10 +470,11 @@ impl Rewriter {
             // The first request of a chat: nothing has been sent before it.
             None => &mut fresh,
         };
-        // A cut is never past the last user message; if it is, the history is not
-        // the one it was made for.
+        // Everything before this may be pruned. It only ever grows with a history, so a
+        // cut past it means the history is not the one it was made for.
         let last_user = messages.iter().rposition(|m| api.spoken_by_person(m)).unwrap_or(0);
-        if conversation.cut > last_user {
+        let reach = last_user.max(messages.len().saturating_sub(RECENT));
+        if conversation.cut > reach {
             conversation.cut = 0;
         }
 
@@ -480,12 +484,12 @@ impl Rewriter {
         let (mut out, mut report) = pruned(api, messages, conversation.cut);
         let limit = (options.context as f64 * options.threshold) as usize;
         let mut moved = false;
-        if report.estimate > limit && last_user > conversation.cut {
-            let (next, next_report) = pruned(api, messages, last_user);
+        if report.estimate > limit && reach > conversation.cut {
+            let (next, next_report) = pruned(api, messages, reach);
             // Moving the cut costs a re-read, so it has to free enough room.
             let saved = report.estimate.saturating_sub(next_report.estimate);
             if saved >= (options.context as f64 * MIN_SAVING) as usize {
-                conversation.cut = last_user;
+                conversation.cut = reach;
                 (out, report) = (next, next_report);
                 moved = true;
             }
@@ -563,6 +567,19 @@ mod tests {
             panic!("no messages");
         };
         assert_eq!(a[..7], b[..7], "the pruned prefix must not change");
+    }
+
+    #[test]
+    fn a_long_task_is_pruned_behind_its_latest_steps() {
+        let big = "x".repeat(1000);
+        let mut messages = vec![r#"{"role":"user","content":"do it all"}"#.to_owned()];
+        for _ in 0..30 {
+            messages.push(r#"{"role":"assistant","content":"","reasoning_content":"hmm"}"#.into());
+            messages.push(format!(r#"{{"role":"tool","content":"{big}"}}"#));
+        }
+        let mut body = Json::parse(&format!(r#"{{"messages":[{}]}}"#, messages.join(","))).unwrap();
+        let report = Rewriter::default().apply(Api::Chat, &mut body, &options(1500)).unwrap();
+        assert_eq!((report.cut, report.thoughts_dropped), (41, 20));
     }
 
     #[test]
