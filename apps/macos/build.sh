@@ -30,11 +30,42 @@ sign=(codesign --force --options runtime --sign "${SIGN:--}")
 "${sign[@]}" "$app"
 codesign --verify --strict --deep "$app"
 
-# The window shown on opening it: drag the app onto Applications.
-mkdir "$work/image"
+# The window shown on opening it: drag the app onto Applications, over a drawn background.
+mkdir -p "$work/image/.background"
 cp -R "$app" "$work/image/"
 ln -s /Applications "$work/image/Applications"
-hdiutil create -quiet -volname "Sarissio Sync" -srcfolder "$work/image" -format UDZO "$out/SarissioSync.dmg"
+swiftc -parse-as-library -o "$work/background" "$here/background.swift"
+"$work/background" "$work"
+tiffutil -cathidpicheck "$work/bg.png" "$work/bg@2x.png" -out "$work/image/.background/bg.tiff" >/dev/null
+# Finder keeps a window's look inside the image, so it is laid out on a writable copy first.
+hdiutil create -quiet -volname "Sarissio Sync" -srcfolder "$work/image" -format UDRW "$work/rw.dmg"
+volume="$(hdiutil attach -readwrite -noverify -noautoopen "$work/rw.dmg" | sed -n 's|.*\(/Volumes/.*\)$|\1|p')"
+osascript - "$(basename "$volume")" <<'APPLESCRIPT' || echo "Finder could not arrange the window (allow it under Privacy & Security, Automation)." >&2
+on run argv
+  tell application "Finder"
+    tell disk (item 1 of argv)
+      open
+      set current view of container window to icon view
+      set toolbar visible of container window to false
+      set statusbar visible of container window to false
+      set the bounds of container window to {200, 140, 860, 568}
+      set options to the icon view options of container window
+      set arrangement of options to not arranged
+      set icon size of options to 96
+      set text size of options to 13
+      set background picture of options to file ".background:bg.tiff"
+      set position of item "Sarissio Sync.app" of container window to {180, 196}
+      set position of item "Applications" of container window to {480, 196}
+      update without registering applications
+      delay 1
+      close
+    end tell
+  end tell
+end run
+APPLESCRIPT
+sync
+hdiutil detach -quiet "$volume"
+hdiutil convert -quiet "$work/rw.dmg" -format UDZO -o "$out/SarissioSync.dmg"
 if [ -n "${SIGN:-}" ]; then
     codesign --force --timestamp --sign "$SIGN" "$out/SarissioSync.dmg"
 fi
