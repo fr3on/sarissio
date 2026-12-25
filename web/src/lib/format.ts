@@ -3,3 +3,5 @@ export const k = (n: number) => (n < 1000 ? String(n) : n < 999_500 ? `${Math.ro
 export const gb = (n: number) => (n / 2 ** 30).toFixed(1)
 export const secs = (s: number | null, digits = 1) => (typeof s === "number" ? `${s.toFixed(digits)}s` : "—")
 export const clock = (ago: number) => new Date(Date.now() - ago * 1000).toLocaleTimeString("en-GB")
+/** A whole number with its thousands marked: 13,288. */
+export const count = (n: number) => n.toLocaleString("en-US")

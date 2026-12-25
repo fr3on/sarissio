@@ -1,3 +1,4 @@
+import { count as grouped } from "@/lib/format"
 import { useState } from "react"
 
 /** A menu of a hundred projects is no use without typing, so this one narrows as you type. */
@@ -46,7 +47,7 @@ export function ProjectPicker({ projects, value, pick, all }: { projects: [strin
             // mousedown, not click: the input's blur would close the list first
             <div key={p} id={`pick-${i}`} role="option" aria-selected={i === at} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(p)} onMouseMove={() => setAt(i)}>
               <span dir="auto">{all && p === "all" ? "All projects" : p}</span>
-              <span>{n}</span>
+              <span>{grouped(n)}</span>
             </div>
           ))}
           {!found.length && <p>No project matches.</p>}

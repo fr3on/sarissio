@@ -99,7 +99,11 @@ export function DownloadLine({ status, apply }: { status: Status; apply: (change
   if (!file) return null
   const name = file.replace(/\.rad$/, "")
   const done = download.bytes ? Math.min(100, Math.round((100 * (download.got ?? 0)) / download.bytes)) : 0
-  const ready = download.state === "ok" && file !== dismissed && file !== status.settings.model && status.models.some((m) => m.file === file)
+  const got = status.models.find((m) => m.file === file)
+  // A decision model goes beside the model that writes, never in its place.
+  const decides = got?.task === "decision"
+  const inUse = file === (decides ? status.settings.second : status.settings.model)
+  const ready = download.state === "ok" && file !== dismissed && !inUse && !!got
   if (!running && !ready) return null
   return (
     <div className="flex items-center gap-3 px-5 py-2.5 b-b text-[12.5px]" style={{ background: "var(--bg-canvas)" }} role="status">
@@ -107,9 +111,9 @@ export function DownloadLine({ status, apply }: { status: Status; apply: (change
         <span className="flex-1 min-w-0"><b>Downloading {name}</b> <span style={{ color: "var(--ink-mut)" }}>{done}%</span><Meter share={done} /></span>
       ) : (
         <>
-          <span className="flex-1 min-w-0"><b>{name} is ready</b> <span style={{ color: "var(--ink-mut)" }}>Switching restarts the engine.</span></span>
+          <span className="flex-1 min-w-0"><b>{name} is ready</b> <span style={{ color: "var(--ink-mut)" }}>{decides ? "Adding it" : "Switching"} restarts the engine.</span></span>
           <button className="btn btn-sm" onClick={() => { localStorage.setItem(DISMISSED, file); setDismissed(file) }}>Not now</button>
-          <button className="btn btn-sm btn-primary" onClick={() => apply({ model: file }, `Switch to ${name}?`)}>Switch to it</button>
+          <button className="btn btn-sm btn-primary" onClick={() => (decides ? apply({ second: file }, `Add ${name} to the mix?`) : apply({ model: file }, `Switch to ${name}?`))}>{decides ? "Add to mix" : "Switch to it"}</button>
         </>
       )}
     </div>

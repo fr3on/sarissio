@@ -2,10 +2,11 @@ import { useState } from "react"
 import { Empty, Label, Seg, Table, num, td } from "@/components/bits"
 import { BaseLogo } from "@/components/BaseLogo"
 import { Extras } from "@/components/Extras"
+import { Room } from "@/components/Room"
 import { SlotFace } from "@/components/SlotFace"
 import { RANGES, reused, usePast, when } from "@/lib/past"
 import { Spark } from "@/components/Spark"
-import { gb, k, secs } from "@/lib/format"
+import { gb, k, secs, count } from "@/lib/format"
 import type { Sample, Status } from "@/lib/studio"
 import type { Ui } from "@/App"
 
@@ -52,13 +53,16 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
   const held = (name: string) => (engine?.vram?.[name] ? ` · ${(engine.vram[name] / 2 ** 30).toFixed(1)} GB` : "")
   const decisions = gateway?.decisions
   const since = decisions?.ago
-  const decided = !decisions?.total ? "nothing asked yet" : `${decisions.total} decided${since == null ? "" : ` · ${since < 60 ? `${since}s` : `${Math.round(since / 60)} min`} ago`}`
+  const decided = !decisions?.total ? "nothing asked yet" : `${count(decisions.total)} decided${since == null ? "" : ` · ${since < 60 ? `${since}s` : `${Math.round(since / 60)} min`} ago`}`
   const [range, choose] = useState(() => Number(localStorage.getItem("charts") ?? 1440))
   const setRange = (minutes: number) => (localStorage.setItem("charts", String(minutes)), choose(minutes))
   const past = usePast(range === 5 ? null : range)
   const charts = range === 5 ? samples : (past?.samples ?? [])
   const span = range * 60_000
   const finished = usePast(0, 10_000) // from the database, so it survives restarts
+  const [sizing, setSizing] = useState(false)
+  // Only two models on a card leave anything to choose.
+  const sizable = !!mixed && !!engine && settings.split !== "each"
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 min-h-full">
@@ -75,10 +79,13 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
               <Label>Context memory in use</Label>
               <div className="mono text-[28px] font-semibold tracking-[-0.03em] leading-tight mt-1">
                 {engine ? k(used) : "—"} <span className="text-[15px] font-normal" style={{ color: "var(--ink-mut)" }} title={engine ? `Room for ${(total / settings.context).toFixed(1)} chats of ${k(settings.context)}. A heavier model leaves less.` : undefined}>of {engine ? k(total) : "—"} tokens</span>
+                {sizable && <button className="btn btn-sm ml-3 align-middle font-sans tracking-normal" aria-expanded={sizing} onClick={() => setSizing(!sizing)}>{sizing ? "Close" : "Change size"}</button>}
               </div>
             </div>
             <span className="mono text-[12px]" style={{ color: "var(--ink-sec)" }}>{Math.round((100 * used) / total)}% used</span>
           </div>
+
+          {sizable && sizing && <Room status={status} ui={ui} close={() => setSizing(false)} />}
 
           <div className="h-[10px] rounded-[4px] overflow-hidden flex mt-4" style={{ background: "var(--bg-hover)" }} role="group" aria-label="Context memory by request">
             {active.map((r, i) => (
@@ -160,7 +167,7 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
         <section>
           <div className="px-7 py-3 flex items-center justify-between gap-3 b-b" style={{ background: "var(--bg-subtle)" }}>
             <span className="text-[12px] font-semibold">Recent finished</span>
-            <a href="/requests/finished" className="text-[12px] hover:underline" style={{ color: "var(--accent)" }}>{finished && !finished.error ? `View all ${finished.total}` : "View all"}</a>
+            <a href="/requests/finished" className="text-[12px] hover:underline" style={{ color: "var(--accent)" }}>{finished && !finished.error ? `View all ${count(finished.total)}` : "View all"}</a>
           </div>
           {!finished?.requests?.length ? <Empty title={finished ? "Nothing yet" : "Loading…"}>{finished?.error ?? "Finished requests show up here."}</Empty> : (
             <Table head={[["Time"], ["Context", true], ["Cached", true], ["Output", true], ["tok/s", true], ["TTFT", true], ["Total", true], ["Ended", true]]}>
@@ -184,7 +191,7 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
       <aside className="xl:col-span-4 px-7 py-2 flex flex-col divide-y divide-[var(--line)]" style={{ background: "var(--bg-subtle)" }}>
         <div className="py-3 flex items-center justify-between gap-2 flex-wrap">
           <Seg value={range} onChange={setRange} options={[[5, "Live"], ...RANGES]} />
-          <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{range === 5 ? "last 5 minutes" : past ? (past.error ?? `${past.total} requests${past.failed ? ` · ${past.failed} failed` : ""}`) : "Loading…"}</span>
+          <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{range === 5 ? "last 5 minutes" : past ? (past.error ?? `${count(past.total)} requests${past.failed ? ` · ${count(past.failed)} failed` : ""}`) : "Loading…"}</span>
         </div>
         <div className="grid grid-cols-2 gap-2 py-3.5">
           <Spark tile label="GPU busy" samples={charts} span={span} pick={(s) => s.busy} max={100} color="var(--ok)" note="R9700" format={(v) => `${Math.round(v)}%`} />

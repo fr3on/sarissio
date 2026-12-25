@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { count } from "@/lib/format"
 import { HistoryTools } from "@/components/HistoryTools"
 import { SyncAgent } from "@/components/SyncAgent"
 import { call } from "@/lib/api"
@@ -90,7 +91,7 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
     </span>
   )
   // The server can hold chats that are no longer on the computer.
-  const arrived = (p: Project) => (p.synced < p.chats ? `${p.synced} of ${p.chats} chats` : p.synced > p.chats ? `${p.synced} chats · ${p.synced - p.chats} server only` : `all ${p.chats} chats`)
+  const arrived = (p: Project) => (p.synced < p.chats ? `${count(p.synced)} of ${count(p.chats)} chats` : p.synced > p.chats ? `${count(p.synced)} chats · ${count(p.synced - p.chats)} server only` : `all ${count(p.chats)} chats`)
   const on = SOURCES.filter(([key]) => key && !data.paused.includes(key)).length
   const connected = data.computers.filter((c) => c.ago < 90)
 
@@ -125,7 +126,7 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
               </div>
               <div className="flex gap-8 mt-3">
                 {([[data.projects.reduce((n, p) => n + p.synced, 0), "chats here"], [data.projects.filter((p) => p.enabled).length, "projects"], [on, on === 1 ? "tool" : "tools"]] as const).map(([value, name]) => (
-                  <div key={name}><div className="mono text-[19px] font-semibold leading-tight">{value}</div><div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{name}</div></div>
+                  <div key={name}><div className="mono text-[19px] font-semibold leading-tight">{count(value)}</div><div className="text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{name}</div></div>
                 ))}
               </div>
             </div>
@@ -200,7 +201,7 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
                   <label key={id(p)} className="imp-row">
                     <input type="checkbox" checked={picked.has(id(p))} onChange={() => flip([id(p)], !picked.has(id(p)))} />
                     {label(p)}
-                    <span className="imp-meta">{p.chats} chat{p.chats === 1 ? "" : "s"} · {size(p.bytes)}</span>
+                    <span className="imp-meta">{count(p.chats)} chat{p.chats === 1 ? "" : "s"} · {size(p.bytes)}</span>
                     <span />
                   </label>
                 ))}
@@ -225,7 +226,7 @@ export function SyncChats({ onChange }: { onChange?: () => void }) {
             {!rows.length && <div className="p-5 text-center text-[12px]" style={{ color: "var(--ink-mut)" }}>{data.projects.length ? "No project matches." : "Projects appear once a computer connects."}</div>}
           </div>
           <div className="imp-foot">
-            <span className="imp-meta flex-1">{chosen.length} project(s) · {chosen.reduce((n, p) => n + p.chats, 0)} chat(s) · {chosen.length ? size(chosen.reduce((n, p) => n + p.bytes, 0)) : "0 KB"} selected</span>
+            <span className="imp-meta flex-1">{chosen.length} project(s) · {count(chosen.reduce((n, p) => n + p.chats, 0))} chat(s) · {chosen.length ? size(chosen.reduce((n, p) => n + p.bytes, 0)) : "0 KB"} selected</span>
             {chosen.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setPicked(new Set())}>Clear</button>}
             <button className="btn btn-primary" disabled={!chosen.length} onClick={async () => { for (const p of chosen) await set(p, true); setPicked(new Set()) }}>Import selected</button>
           </div>

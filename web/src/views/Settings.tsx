@@ -27,9 +27,9 @@ const APIS = [
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats",  context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
+const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats", room: "chat memory", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
-  key === "context" ? k(v as number) : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
+  key === "context" ? k(v as number) : key === "room" ? (v ? k(v as number) : "automatic") : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
 
 type Config = { engine: string; gateway: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
 
@@ -290,8 +290,16 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             <Group title="Partitioning & headroom" help="How the card is shared.">
               <SplitMode cards={status.cards ?? 1} second={!!value.second} value={value.split} set={(split) => set({ split })} />
               {value.second && value.split !== "each" && (
-                <Row title="Room for chats" help="With two models on a card, automatic gives the first one the memory left spare.">
-                  <Seg value={value.spare ? "auto" : "one"} onChange={(v) => set({ spare: v === "auto" })} options={[["auto", "Automatic"], ["one", "Only one full chat"]]} />
+                <Row title="Room for chats" help="Chat memory of the first model when a second shares its card. Automatic takes what is spare; a custom amount is refused if a model no longer fits.">
+                  <Seg value={value.room ? "own" : value.spare ? "auto" : "one"}
+                    onChange={(v) => set({ spare: v !== "one", room: v === "own" ? (current.room || Math.round((status.engine?.kv_tokens_total ?? 524288) / 1000) * 1000) : 0 })}
+                    options={[["auto", "Automatic"], ["one", "Only one full chat"], ["own", "Custom"]]} />
+                  {!!value.room && (
+                    <>
+                      <input type="number" className="mono w-[90px]" min={66} max={4096} step={16} value={Math.round(value.room / 1000)} onChange={(e) => set({ room: Math.max(1, Number(e.target.value)) * 1000 })} aria-label="Chat memory in thousands of tokens" />
+                      <span className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>k tokens</span>
+                    </>
+                  )}
                 </Row>
               )}
               <Row title="GPU memory left free" help="96 to 4096 MiB. Too little can make the engine fail; a failed change is undone.">

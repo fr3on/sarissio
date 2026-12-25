@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
+import { count } from "@/lib/format"
 import { Table, num, td } from "@/components/bits"
 import { call } from "@/lib/api"
 
@@ -29,7 +30,7 @@ export function Import({ onChange }: { onChange: () => void }) {
     const timer = setTimeout(async () => {
       const next = await call<Job>("progress")
       setJob(next)
-      setNote(next.running ? `Reading file ${next.done} of ${next.total}…` : next.error || `Done: ${next.added} records added.`)
+      setNote(next.running ? `Reading file ${count(next.done)} of ${count(next.total)}…` : next.error || `Done: ${count(next.added)} records added.`)
       if (!next.running) load()
     }, 700)
     return () => clearTimeout(timer)
@@ -72,9 +73,9 @@ export function Import({ onChange }: { onChange: () => void }) {
                   <span className="mono text-[11.5px] truncate max-w-[260px]">{short(p.name)}</span>
                 </label>
               </td>
-              <td className={num}>{p.chats}</td>
+              <td className={num}>{count(p.chats)}</td>
               <td className={num}>{size(p.bytes)}</td>
-              <td className={num}>{p.records}</td>
+              <td className={num}>{count(p.records)}</td>
               <td className={`${td} text-right`}>
                 {p.records > 0 && <button className={`btn btn-sm ${sure === p.name ? "btn-danger" : ""}`} onClick={() => remove(p.name)}>{sure === p.name ? "Really remove?" : "Remove"}</button>}
               </td>

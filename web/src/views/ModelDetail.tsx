@@ -121,6 +121,15 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
   )
 }
 
+const BOX = "rounded-[8px] p-3 min-w-0"
+const SURFACE = { background: "var(--bg-canvas)", border: "1px solid var(--line)" }
+
+/** A log line as its time and what it says, without the host and process in front. */
+function event(line: string) {
+  const found = /(\d\d:\d\d:\d\d)\b.*?\]: (?:[IWE] )?(.*)/.exec(line)
+  return found ? [found[1], found[2]] : ["", line]
+}
+
 export function ModelDetail({ file, status, ui }: { file: string; status: Status; ui: Ui }) {
   const [tab, setTab] = useState<Snippet>("openai")
   const [events, setEvents] = useState<string[] | null>(null)
@@ -222,54 +231,72 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
           {repo ? <section aria-label="Model card"><Card card={card} /></section> : usage}
         </div>
 
-        {/* Narrow: the facts about this file on this server. */}
-        <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7 order-1 xl:order-2" style={{ background: "var(--bg-subtle)" }}>
-          {repo && usage}
-          <div>
-            <Title>Overview</Title>
-            <p className="text-[12.5px] mt-2 mb-0 leading-relaxed" style={{ color: "var(--ink-sec)" }}>
+        {/* Narrow: how to connect, then what this server says about the file. The rest is folded. */}
+        <aside className="xl:col-span-4 px-4 md:px-5 py-5 min-w-0 flex flex-col gap-3 order-1 xl:order-2" style={{ background: "var(--bg-subtle)" }}>
+          <div className={BOX} style={SURFACE}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="mono text-[12px] break-all">{status.address}/v1</span>
+              <button className="btn btn-sm shrink-0" onClick={() => ui.copy(`http://${status.address}/v1`, "Copied address")}>Copy URL</button>
+            </div>
+            {repo && <div className="mt-3">{usage}</div>}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {(decides
+              ? [["Context", "4k"], ["Questions", "4"], ["Served as", "d1"]]
+              : [["Context", k(settings.context)], ["Token pool", loaded && pool ? k(pool) : "–"], ["Per slot", loaded && pool ? k(pool / settings.seqs) : "–"]]
+            ).map(([label, value]) => (
+              <div key={label} className={BOX} style={SURFACE}>
+                <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{label}</div>
+                <div className="mono text-[15px] font-semibold mt-0.5">{value}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className={BOX} style={SURFACE}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold">GPU memory</span>
+              {loaded && (decides ? held : gpu) ? (
+                <span className="mono text-[12px]">{decides ? `${((held ?? 0) / 2 ** 30).toFixed(1)} GB` : `${(gpu!.used / 2 ** 30).toFixed(1)} / ${(gpu!.total / 2 ** 30).toFixed(1)} GB`}</span>
+              ) : null}
+            </div>
+            {loaded && gpu && !decides && (
+              <div className="h-[8px] w-full rounded-[4px] overflow-hidden flex mt-2" style={{ background: "var(--bg-hover)" }} role="img" aria-label="GPU memory in use">
+                <div style={{ width: `${(100 * gpu.used) / gpu.total}%`, background: "var(--accent)" }} />
+              </div>
+            )}
+            <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>
+              {!loaded ? "Measured after the model is loaded." : decides ? "Held by the decision model." : `The engine reserves it all · ${settings.headroom} MiB left free`}
+            </div>
+          </div>
+
+          <details className={BOX} style={SURFACE}>
+            <summary className="text-[12px] font-semibold cursor-pointer">Details</summary>
+            <p className="text-[12px] mt-2 mb-0 leading-relaxed" style={{ color: "var(--ink-sec)" }}>
               Converted to the engine's own format from {from || "a checkpoint"}.
               {decides ? " Answers yes or no, choice and score questions; it does not chat." : vision(m) ? " Includes the vision weights, so agents can send screenshots." : " Text only."}
             </p>
-            <Facts rows={[["Context window", decides ? "4k" : k(settings.context)], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["Served as", decides ? "d1" : SERVED]]} />
-          </div>
-          <div>
-            <Title>Memory &amp; GPU</Title>
-            {decides && loaded ? (
-              <Facts rows={[["Graphics memory", held ? `${(held / 2 ** 30).toFixed(1)} GB` : "no reading"], ["Questions at once", "4"]]} />
-            ) : !loaded || !gpu ? (
-              <p className="text-[12.5px] mt-3 mb-0" style={{ color: "var(--ink-mut)" }}>Measured after the model is loaded.</p>
-            ) : (
-              <>
-                <div className="h-[10px] w-full rounded-[4px] overflow-hidden flex mt-3" style={{ background: "var(--bg-hover)" }} role="img" aria-label="GPU memory in use">
-                  <div style={{ width: `${(100 * gpu.used) / gpu.total}%`, background: "var(--accent)" }} />
+            <Facts rows={[["Served as", decides ? "d1" : SERVED], ["Modality", vision(m) ? "Text + Vision" : "Text only"], ["File", m.file], ["Size", gigabytes(m.bytes)], ["Changed", m.modified ? new Date(m.modified * 1000).toLocaleString() : "unknown"]]} />
+          </details>
+
+          <details className={BOX} style={SURFACE}>
+            <summary className="text-[12px] font-semibold cursor-pointer">
+              Recent events
+              <span className="font-normal ml-2 text-[11px]" style={{ color: "var(--ink-mut)" }}>
+                {!loaded ? "for the loaded model" : events?.length ? event(events[0]).join(" · ") : events ? "nothing recent" : "loading…"}
+              </span>
+            </summary>
+            {events?.map((line, i) => {
+              const [at, said] = event(line)
+              return (
+                <div key={i} className="flex gap-2 py-1.5 mono text-[11px] b-t mt-1.5" style={{ color: "var(--ink-sec)" }}>
+                  <span className="shrink-0" style={{ color: "var(--ink-mut)" }}>{at}</span>
+                  <span className="min-w-0 break-words">{said}</span>
                 </div>
-                <div className="mono text-[11px] mt-2.5" style={{ color: "var(--ink-sec)" }}>
-                  {(gpu.used / 2 ** 30).toFixed(1)} of {(gpu.total / 2 ** 30).toFixed(1)} GB in use · the engine reserves it all
-                </div>
-                <Facts rows={[["Token pool", pool ? `${k(pool)} tokens` : "no reading"], ["Pool per slot", pool ? `${k(pool / settings.seqs)} tokens` : "no reading"]]} />
-              </>
-            )}
-          </div>
-          <div>
-            <Title>Server settings</Title>
-            <Facts rows={[["Memory left free", `${status.settings.headroom} MiB`], ["Address", status.address]]} />
-          </div>
-          <div>
-            <Title>File</Title>
-            <Facts rows={[["Name", m.file], ["Size", gigabytes(m.bytes)], ["Changed", m.modified ? new Date(m.modified * 1000).toLocaleString() : "unknown"]]} />
-          </div>
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <Title>Recent events</Title>
-              <a href="/logs/engine" className="text-[11.5px]" style={{ color: "var(--ink-sec)" }}>View logs</a>
-            </div>
-            {events?.length ? (
-              <div className="divide-y mono text-[11px] mt-2">{events.map((line, i) => <div key={i} className="py-2 break-words" style={{ color: "var(--ink-sec)" }}>{line}</div>)}</div>
-            ) : (
-              <div className="py-3 text-[12px]" style={{ color: "var(--ink-mut)" }}>{!loaded ? "Shown for the loaded model." : events ? "Nothing about loading in the recent log." : "Loading…"}</div>
-            )}
-          </div>
+              )
+            })}
+            <a href="/logs/engine" className="inline-block mt-2 text-[11.5px]" style={{ color: "var(--ink-sec)" }}>View logs</a>
+          </details>
         </aside>
       </div>
     </div>

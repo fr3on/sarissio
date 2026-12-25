@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { count } from "@/lib/format"
 import { Activity, Composition, Empty, Label, Seg, Strand } from "@/components/bits"
 import { ProjectPicker } from "@/components/ProjectPicker"
 import { Conversation, Jumps } from "@/components/Transcript"
@@ -61,7 +62,7 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
                   </div>
                   <div className="mono text-[10.5px] mt-1 flex justify-between gap-2" style={{ color: "var(--ink-mut)" }}>
                     <span className="truncate">{projectOf(c)}</span>
-                    <span>{c.records} records</span>
+                    <span>{count(c.records)} records</span>
                   </div>
                   <div className="mt-2 flex justify-between items-center gap-2 overflow-hidden">
                     <div className="min-w-0 overflow-hidden"><Strand chat={c} height={18} width={3} /></div>
@@ -81,7 +82,7 @@ export function Search({ chats, open, setOpen }: { chats: Chat[]; open: string; 
               {chat && (
                 <>
                   <div className="mono text-[11px] mt-1.5 flex items-center gap-3 flex-wrap" style={{ color: "var(--ink-mut)" }}>
-                    <span title={chat.project}>{projectOf(chat)}</span><span>·</span><span>{chat.date}</span><span>·</span><span>{chat.records} records</span><span>·</span><span>{chat.source}</span>
+                    <span title={chat.project}>{projectOf(chat)}</span><span>·</span><span>{chat.date}</span><span>·</span><span>{count(chat.records)} records</span><span>·</span><span>{chat.source}</span>
                   </div>
                   <div className="mt-5 p-4 rounded-[8px] b-all" style={{ background: "var(--bg-subtle)" }}>
                     <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">

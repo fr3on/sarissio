@@ -3,7 +3,7 @@ import { navigate } from "@/lib/router"
 import { Empty, Seg, Table, num, td } from "@/components/bits"
 import { Inspector, Pill } from "@/components/Inspector"
 import { Totals } from "@/components/Totals"
-import { k, secs } from "@/lib/format"
+import { k, secs, count } from "@/lib/format"
 import { RANGES, reused, usePast, when } from "@/lib/past"
 import type { Active, Status } from "@/lib/studio"
 import type { Ui } from "@/App"
@@ -31,7 +31,7 @@ function Line({ n, r, limit, onClick }: { n: number; r: Active; limit: number; o
       <span className="mono text-[11.5px] w-5 shrink-0" style={{ color: "var(--ink-mut)" }}>{n}</span>
       <span className="w-[190px] max-md:flex-1 min-w-0 shrink-0">
         <span className="block truncate text-[13px] font-semibold">{r.agent ?? "agent"}</span>
-        <span className="block truncate mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{r.messages} messages{r.removed ? ` · ${r.removed} removed` : ""}</span>
+        <span className="block truncate mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{count(r.messages)} messages{r.removed ? ` · ${r.removed} removed` : ""}</span>
       </span>
       <span className="flex-1 h-[4px] rounded-full overflow-hidden max-md:hidden" style={{ background: "var(--bg-hover)" }} title={`about ${k(r.context)} of ${k(limit)}`}>
         <span className="block h-full" style={{ width: `${Math.min(100, (100 * r.context) / (limit || 1))}%`, background: shade(r) }} />
@@ -102,7 +102,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
           )}
         </div>
         <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>
-          {tab === "live" ? `${live.length} request(s)` : past && !past.error ? (past.total > all.length ? `latest ${all.length} of ${past.total}` : `${done.length} request(s)`) : ""}
+          {tab === "live" ? `${live.length} request(s)` : past && !past.error ? (past.total > all.length ? `latest ${count(all.length)} of ${count(past.total)}` : `${count(done.length)} request(s)`) : ""}
         </span>
       </div>
 
@@ -143,7 +143,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
             )}
           </div>
           {chosen && (
-            <Inspector place={`${picked! + 1}/${done.length}`} onClose={() => setPicked(null)} onStep={(by) => setPicked(Math.max(0, Math.min(done.length - 1, picked! + by)))}
+            <Inspector place={`${count(picked! + 1)}/${count(done.length)}`} onClose={() => setPicked(null)} onStep={(by) => setPicked(Math.max(0, Math.min(done.length - 1, picked! + by)))}
               head={<span className="mono text-[11px] font-semibold px-2 py-0.5 rounded-full" style={chosen.ok ? { color: "var(--ok)", background: "var(--ok-soft)" } : { color: "var(--err)", background: "var(--err-soft)" }}>{chosen.ok ? "ok" : "error"}</span>}
               rows={[["Time", when(chosen.t)], ["API", chosen.path], ["Agent", chosen.agent ?? "—"], ["Key", chosen.who ?? "—"], ["Request id", chosen.id ?? "—"], ["Messages", or(chosen.messages)], ["Tools offered", or(chosen.tools)], ["Context", or(chosen.context, (n) => `${n.toLocaleString()} tokens`)], ["From cache", or(chosen.cached, (n) => `${n.toLocaleString()} · ${reused(chosen)}`)], ["Output", or(chosen.output, (n) => `${n.toLocaleString()} tokens`)], ["of which thinking", or(chosen.reasoning, (n) => `${n.toLocaleString()} tokens`)], ["Writing speed", or(chosen.speed, (n) => `${n.toFixed(1)} tok/s`)], ["First token", secs(chosen.first, 2)], ["Total", secs(chosen.total)], ["Ended", chosen.finish ?? (chosen.ok ? "ok" : "error")], ["Old thoughts removed", or(chosen.thoughts)], ["Repeats removed", or(chosen.repeats)]]}>
               <div className="flex gap-2 flex-wrap">

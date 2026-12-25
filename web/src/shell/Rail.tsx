@@ -1,7 +1,7 @@
 import { Search as SearchIcon } from "lucide-react"
 import { useState } from "react"
 import { projectOf, type Chat } from "@/lib/chats"
-import { k } from "@/lib/format"
+import { k, count } from "@/lib/format"
 import { to } from "@/lib/router"
 import type { Status } from "@/lib/studio"
 import { MENU, type Page } from "@/shell/pages"
@@ -61,7 +61,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
                       <button key={name} title={failed ? `${name}: some chats have errors` : name} className={`nav-btn shrink-0 ${page === "pool" && project === name ? "active" : ""}`} onClick={() => setProject(name)}>
                         <span className="mono text-[11.5px] min-w-0 truncate">{name}</span>
                         <span className="inline-flex items-center gap-1.5 shrink-0 mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>
-                          {failed && <span className="dot" style={{ width: 4, height: 4, background: "var(--err)" }} />}{list.length}
+                          {failed && <span className="dot" style={{ width: 4, height: 4, background: "var(--err)" }} />}{count(list.length)}
                         </span>
                       </button>
                     )
