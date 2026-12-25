@@ -1,3 +1,4 @@
+import { scheme } from "@/lib/scheme"
 import { useCard } from "@/lib/card"
 import { useState } from "react"
 import { Empty, Label, Seg, Table, num, td } from "@/components/bits"
@@ -50,7 +51,7 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
   const total = engine?.kv_tokens_total || 1
   const running = active.reduce((sum, r) => sum + r.context, 0)
   const scale = running > used && running ? used / running : 1
-  const url = `http://${status.address}/v1`
+  const url = `${scheme(status)}://${status.address}/v1`
   const mixed = status.models.find((m) => m.file === settings.second)
   const held = (name: string) => (engine?.vram?.[name] ? ` · ${(engine.vram[name] / 2 ** 30).toFixed(1)} GB` : "")
   const decisions = gateway?.decisions

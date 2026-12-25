@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use sarissio_common::deadline::Deadline;
+use sarissio_common::tls::Conn;
 
 const MAX_HEAD: u64 = 64 * 1024;
 const MAX_BODY: usize = 64 * 1024 * 1024;
@@ -29,7 +30,7 @@ pub struct Head<'a> {
     pub path: String,
     pub headers: Vec<String>,
     length: usize,
-    reader: BufReader<Deadline<'a>>,
+    reader: BufReader<Deadline<'a, Conn>>,
     pub host: String,
 }
 
@@ -37,8 +38,8 @@ fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
-pub fn read_head(stream: &TcpStream) -> io::Result<Head<'_>> {
-    let idle = stream.read_timeout()?.unwrap_or(HEAD_TIME);
+pub fn read_head(stream: &Conn) -> io::Result<Head<'_>> {
+    let idle = stream.tcp().read_timeout()?.unwrap_or(HEAD_TIME);
     let mut reader = BufReader::new(Deadline::new(stream, idle, HEAD_TIME));
     let mut head = (&mut reader).take(MAX_HEAD);
     let mut line = String::new();
@@ -147,7 +148,7 @@ fn connect(upstream: &str) -> io::Result<TcpStream> {
 /// Send the request to `upstream` and copy the whole response to `client`.
 /// The client stays open, so the caller can still answer if nothing came back.
 pub fn forward(
-    client: &TcpStream,
+    client: &Conn,
     upstream: &str,
     request: &Request,
     keep: Option<&mut Vec<u8>>,
@@ -162,7 +163,7 @@ pub fn forward(
 }
 
 fn relay(
-    mut client: &TcpStream,
+    mut client: &Conn,
     upstream: &str,
     request: &Request,
     outcome: &mut Outcome,
@@ -189,7 +190,8 @@ fn relay(
 
     // The server may stay silent for minutes while reading a prompt, so watch the
     // client too: closing the server connection is what cancels the work.
-    let mut watched = client.try_clone()?;
+    // The watcher only waits for the client to close, so it reads under any TLS.
+    let mut watched = client.tcp().try_clone()?;
     let cancel = server.try_clone()?;
     let watcher = thread::Builder::new().spawn(move || {
         let mut sink = [0u8; 512];
@@ -257,26 +259,27 @@ fn relay(
         None => Ok(()),
     });
     // Stops the watcher without closing our side to the client.
-    let _ = client.shutdown(Shutdown::Read);
+    client.shutdown(Shutdown::Read);
     let _ = watcher.join();
     relayed
 }
 
 /// Close after refusing a request that was not read to its end: closing with
 /// bytes unread resets the connection and the client may never see why.
-pub fn linger(mut client: &TcpStream) {
-    let _ = client.shutdown(Shutdown::Write);
+pub fn linger(client: &Conn) {
+    client.shutdown(Shutdown::Write);
+    let mut client = client.tcp();
     let deadline = Instant::now() + Duration::from_millis(200);
     let _ = client.set_read_timeout(Some(Duration::from_millis(100)));
     let mut sink = [0u8; 4096];
     while Instant::now() < deadline && matches!(client.read(&mut sink), Ok(n) if n > 0) {}
 }
 
-pub fn close(client: &TcpStream) {
-    let _ = client.shutdown(Shutdown::Both);
+pub fn close(client: &Conn) {
+    client.shutdown(Shutdown::Both);
 }
 
-pub fn respond(mut client: &TcpStream, status: &str, headers: &str, body: &str) {
+pub fn respond(mut client: &Conn, status: &str, headers: &str, body: &str) {
     let _ = write!(
         client,
         "HTTP/1.1 {status}\r\n{headers}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
@@ -284,7 +287,7 @@ pub fn respond(mut client: &TcpStream, status: &str, headers: &str, body: &str) 
     );
 }
 
-pub fn respond_error(client: &TcpStream, status: &str, message: &str) {
+pub fn respond_error(client: &Conn, status: &str, message: &str) {
     let body = format!("{{\"error\":{{\"message\":\"sarissio: {message}\"}}}}");
     respond(client, status, "Content-Type: application/json\r\n", &body);
 }

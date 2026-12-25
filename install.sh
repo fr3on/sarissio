@@ -74,8 +74,8 @@ else
   fi
 
   say "Testing and building (needs the SQLite and OpenSSL development packages)"
-  cargo test --offline --quiet >/dev/null || die "tests failed; nothing was installed (run: cargo test)"
-  cargo build --offline --release --quiet
+  cargo test --locked --quiet >/dev/null || die "tests failed; nothing was installed (run: cargo test)"
+  cargo build --locked --release --quiet
   built=${CARGO_TARGET_DIR:-target}/release
 fi
 

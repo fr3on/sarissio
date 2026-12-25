@@ -1,3 +1,4 @@
+import { scheme } from "@/lib/scheme"
 import { ChevronLeft } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { Seg } from "@/components/bits"
@@ -174,7 +175,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const pool = engine?.kv_tokens_total ?? 0
   // A decision model is asked questions, not chatted with.
   const code = decides
-    ? `curl http://${status.address}/v1/systemone \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "d1", "state": "A coding agent wants to run: git status", "questions": {"safe": {"type": "noul", "instructions": "Is this safe to run without asking?"}}}'`
+    ? `curl ${scheme(status)}://${status.address}/v1/systemone \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "d1", "state": "A coding agent wants to run: git status", "questions": {"safe": {"type": "noul", "instructions": "Is this safe to run without asking?"}}}'`
     : snippet(tab, status)
   const held = engine?.vram?.d1
   const from = m.from || published?.base
@@ -236,7 +237,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
           <div className={BOX} style={SURFACE}>
             <div className="flex items-center justify-between gap-2">
               <span className="mono text-[12px] break-all">{status.address}/v1</span>
-              <button className="btn btn-sm shrink-0" onClick={() => ui.copy(`http://${status.address}/v1`, "Copied address")}>Copy URL</button>
+              <button className="btn btn-sm shrink-0" onClick={() => ui.copy(`${scheme(status)}://${status.address}/v1`, "Copied address")}>Copy URL</button>
             </div>
             {repo && <div className="mt-3">{usage}</div>}
           </div>

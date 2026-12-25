@@ -108,6 +108,14 @@ fn settings_are_checked_applied_and_restored() {
     assert_eq!(fs::read_to_string(&yaml).unwrap(), start);
     assert_eq!(calls(), "");
 
+    // HTTPS needs a certificate and no restart; turning it off takes the certificate away.
+    let done = run("apply", r#"{"settings":{"https":true}}"#);
+    assert!(done.contains(r#""restarted_engine":false"#), "{done}");
+    assert!(run("status", "").contains(r#""https":true"#));
+    assert!(!calls().contains("restart"));
+    run("apply", r#"{"settings":{"https":false}}"#);
+    assert!(run("status", "").contains(r#""https":false"#));
+
     // Only the threshold: the engine is left running.
     let done = run("apply", r#"{"settings":{"threshold":0.7}}"#);
     assert!(done.contains(r#""restarted_engine":false"#), "{done}");

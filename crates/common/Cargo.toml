@@ -3,3 +3,6 @@ name = "sarissio-common"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

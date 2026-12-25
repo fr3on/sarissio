@@ -1,3 +1,5 @@
+import { HttpsGuide } from "@/components/HttpsGuide"
+import { scheme } from "@/lib/scheme"
 import { useCard } from "@/lib/card"
 import { useEffect, useState } from "react"
 import { Label, Seg } from "@/components/bits"
@@ -28,9 +30,9 @@ const APIS = [
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats", room: "chat memory", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model" }
+const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats", room: "chat memory", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", https: "HTTPS", second: "decision model" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
-  key === "context" ? k(v as number) : key === "room" ? (v ? k(v as number) : "automatic") : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" ? (v ? "on" : "off") : String(v)
+  key === "context" ? k(v as number) : key === "room" ? (v ? k(v as number) : "automatic") : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" || key === "https" ? (v ? "on" : "off") : String(v)
 
 type Config = { engine: string; gateway: string; files: string[]; memory?: { weights: number | null; kv: number | null }; error?: string }
 
@@ -317,7 +319,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             <Group title="API endpoint" help="The gateway coding agents connect to.">
               <Row title="Listen address" help="An address of this machine and a port. Agents must be given the same one.">
                 <input type="text" className="mono w-[210px]" value={value.listen} onChange={(e) => set({ listen: e.target.value })} aria-label="Listen address" />
-                <button className="btn btn-sm" onClick={() => ui.copy(`http://${status.address}`)}>Copy</button>
+                <button className="btn btn-sm" onClick={() => ui.copy(`${scheme(status)}://${status.address}`)}>Copy</button>
               </Row>
               <Row title="Request timeout" help="Seconds before the gateway drops a client that stopped taking the answer (30 to 900).">
                 <input type="number" className="mono w-[82px]" min={30} max={900} step={10} value={value.timeout} onChange={(e) => set({ timeout: Number(e.target.value) })} aria-label="Request timeout" />
@@ -332,12 +334,16 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                 <label className="switch"><input type="checkbox" aria-label="Require API key" checked={value.auth} onChange={(e) => set({ auth: e.target.checked })} /><span className="switch-track"><span className="switch-knob" /></span></label>
               </Row>
               {current.auth && <DeviceKeys ui={ui} />}
+              <Row title="HTTPS" help="Encrypts this app and the models port.">
+                <label className="switch"><input type="checkbox" aria-label="HTTPS" checked={value.https} onChange={(e) => set({ https: e.target.checked })} /><span className="switch-track"><span className="switch-knob" /></span></label>
+              </Row>
+              {current.https && <HttpsGuide />}
             </Group>
             <Group title="API compatibility" help="Click a supported path to copy the full address.">
               {APIS.map(([name, path, note, works]) => (
                 <Row key={path} title={name} help={note}>
                   <span className="mono text-[10px] px-1.5 py-[1px] rounded-full" style={{ color: works ? "var(--ok)" : "var(--ink-mut)", background: works ? "var(--ok-soft)" : "var(--bg-hover)" }}>{works ? "supported" : "not supported"}</span>
-                  <button className="btn btn-sm mono text-[11px]" disabled={!works} onClick={() => ui.copy(`http://${status.address}${path}`)}>{path}</button>
+                  <button className="btn btn-sm mono text-[11px]" disabled={!works} onClick={() => ui.copy(`${scheme(status)}://${status.address}${path}`)}>{path}</button>
                 </Row>
               ))}
             </Group>
@@ -420,7 +426,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
           <span className="flex gap-2 ml-auto">
             <button className="btn btn-sm" disabled={!changed.length} onClick={() => setDraft({})}>Revert</button>
             <button className="btn btn-sm btn-primary" disabled={(!changed.length && !rehearse)} onClick={() => ui.apply(changes, rehearse ? "Rehearse a failed change?" : "Apply these settings?", () => setDraft({}), rehearse)}>
-              {!rehearse && changed.length && changed.every((key) => key === "threshold") ? "Apply" : "Apply & Restart"}
+              {!rehearse && changed.length && (changed.every((key) => key === "threshold") || (changed.length === 1 && changed[0] === "https")) ? "Apply" : "Apply & Restart"}
             </button>
           </span>
         </div>

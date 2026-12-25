@@ -1,3 +1,4 @@
+import { scheme } from "@/lib/scheme"
 import { useState } from "react"
 import { navigate } from "@/lib/router"
 import { Empty, Seg, Table, num, td } from "@/components/bits"
@@ -110,7 +111,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
 
       {tab === "live" ? (
         <div className="flex-1 overflow-auto">
-          {ui.blocked ?? (!live.length ? <Empty title="Idle">Listening on <span className="mono">http://{status.address}/v1</span>.</Empty> : (
+          {ui.blocked ?? (!live.length ? <Empty title="Idle">Listening on <span className="mono">{scheme(status)}://{status.address}/v1</span>.</Empty> : (
             <div>
               {live.map((r, i) => <Line key={i} n={active.indexOf(r) + 1} r={r} limit={status.settings.context} onClick={() => ui.inspect(`Request ${active.indexOf(r) + 1}`, r)} />)}
             </div>

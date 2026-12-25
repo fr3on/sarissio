@@ -4,8 +4,14 @@ use std::io::IsTerminal as _;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
+
+use sarissio_common::tls::{
+    self,
+    rustls::{pki_types::ServerName, ClientConfig, ClientConnection, StreamOwned},
+};
 
 use super::screen::{chats as counted, Screen};
 use super::service;
@@ -22,6 +28,8 @@ const CHECK: Duration = Duration::from_secs(15);
 struct Agent {
     /// host:port of the web app.
     server: String,
+    /// Set for an https:// address.
+    tls: Option<Arc<ClientConfig>>,
     key: String,
     computer: String,
     history: History,
@@ -31,7 +39,7 @@ impl Agent {
     fn send(&self, mut fields: Vec<(&str, Json)>) -> Result<Json, String> {
         fields.push(("computer", jv::s(self.computer.clone())));
         let message = Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
-        let answer = post(&self.server, &self.key, &jv::out(&message))?;
+        let answer = post(&self.server, self.tls.as_ref(), &self.key, &jv::out(&message))?;
         let answer = Json::parse(&answer).ok_or("the server's answer was not understood")?;
         match text(&answer, "error") {
             "" => Ok(answer),
@@ -99,16 +107,56 @@ fn computer_name() -> String {
         .unwrap_or_else(|| "computer".into())
 }
 
-/// One call to the web app. Plain HTTP, as the app itself is.
-fn post(server: &str, key: &str, body: &str) -> Result<String, String> {
+trait Wire: Read + Write {}
+impl<T: Read + Write> Wire for T {}
+
+/// The certificate an https:// server is checked against: the one named, else the one kept
+/// from before, else where the app's "Get certificate" saves it. A copy is kept, so the
+/// background program needs none of them again.
+fn authority(folder: &Path, home: &str, named: Option<&str>) -> Result<Arc<ClientConfig>, String> {
+    let kept = folder.join("ca.pem");
+    let downloaded = Path::new(home).join("Downloads/sarissio-ca.pem");
+    let from = match named {
+        Some(file) => PathBuf::from(file),
+        // A newer download replaces the kept one: the server may have been set up again.
+        None if downloaded.is_file() && newer(&downloaded, &kept) => downloaded,
+        None => kept.clone(),
+    };
+    if !from.is_file() {
+        return Err("No certificate for this server. In the app, open Settings, Network, press Get certificate, then try again (or give the file with --ca).".into());
+    }
+    let config = tls::client(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+    if from != kept {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+        std::fs::copy(&from, &kept).map_err(|e| e.to_string())?;
+    }
+    Ok(config)
+}
+
+fn newer(file: &Path, than: &Path) -> bool {
+    let changed = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+    changed(file) > changed(than)
+}
+
+/// One call to the web app.
+fn post(server: &str, tls: Option<&Arc<ClientConfig>>, key: &str, body: &str) -> Result<String, String> {
     let cannot = |e: std::io::Error| format!("Cannot reach {server}: {e}");
-    let mut stream = TcpStream::connect(server).map_err(cannot)?;
+    let stream = TcpStream::connect(server).map_err(cannot)?;
     stream
         .set_read_timeout(Some(Duration::from_secs(120)))
         .map_err(cannot)?;
     stream
         .set_write_timeout(Some(Duration::from_secs(120)))
         .map_err(cannot)?;
+    let mut stream: Box<dyn Wire> = match tls {
+        None => Box::new(stream),
+        Some(config) => {
+            let host = server.rsplit_once(':').map_or(server, |(host, _)| host);
+            let name = ServerName::try_from(host.trim_matches(['[', ']']).to_owned()).map_err(|e| e.to_string())?;
+            let tls = ClientConnection::new(config.clone(), name).map_err(|e| e.to_string())?;
+            Box::new(StreamOwned::new(tls, stream))
+        }
+    };
     write!(
         stream,
         "POST /api/agent HTTP/1.1\r\nHost: {server}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\n\
@@ -177,7 +225,7 @@ fn save_key(folder: &std::path::Path, key: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// `sarissio sync --server http://host:port [--new-key] [--once | --install]`, or
+/// `sarissio sync --server http[s]://host:port [--ca FILE] [--new-key] [--once | --install]`, or
 /// `sarissio sync --status | --uninstall`; how often is set in the app.
 pub fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
@@ -187,11 +235,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let (mut server, mut fresh, mut once, mut install) = (String::new(), false, false, false);
     let mut json = false;
+    let mut ca = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--server" => server = args.next().cloned().ok_or("--server needs a value")?,
             "--new-key" => fresh = true,
+            "--ca" => ca = Some(args.next().cloned().ok_or("--ca needs a value")?),
             "--once" => once = true,
             "--install" => install = true,
             // For the menu bar app, which also ends this program by closing its input.
@@ -199,24 +249,30 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("unknown option {arg}")),
         }
     }
+    let secure = server.starts_with("https://");
     let server = server
-        .strip_prefix("http://")
+        .strip_prefix(if secure { "https://" } else { "http://" })
         .unwrap_or(&server)
         .trim_end_matches('/')
         .to_owned();
     // Only what an address is made of: it is written into service files.
     let plain = server.chars().all(|c| c.is_alphanumeric() || ".-_:[]".contains(c));
     if server.is_empty() || !plain {
-        return Err("--server http://address:port is required".into());
+        return Err("--server http://address:port or https://address:port is required".into());
     }
     let home = std::env::var("HOME").unwrap_or_default();
     let mut history = History::from_env();
     // Its own copy to send from, apart from the index the search tool uses.
     history.claude.db = PathBuf::from(&home).join(".local/share/sarissio/outbox.db");
     let folder = std::path::Path::new(&home).join(".local/share/sarissio");
+    let tls = match secure {
+        true => Some(authority(&folder, &home, ca.as_deref())?),
+        false => None,
+    };
     let key = sync_key(&folder, fresh)?;
     let agent = Agent {
         server,
+        tls,
         key,
         computer: computer_name(),
         history,
@@ -225,7 +281,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         // The background program reads the key from its file, and has nobody to tell of a wrong one.
         agent.send(Vec::new())?;
         save_key(&folder, &agent.key)?;
-        return service::install(&agent.server);
+        let scheme = if secure { "https" } else { "http" };
+        return service::install(&format!("{scheme}://{}", agent.server));
     }
     if json {
         std::thread::spawn(|| {

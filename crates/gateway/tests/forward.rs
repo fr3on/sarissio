@@ -22,7 +22,10 @@ fn start(config: Config) -> std::net::SocketAddr {
 
 /// Read a whole request, as the model server would.
 fn take(stream: &TcpStream) -> (Vec<String>, Vec<u8>) {
-    let request = sarissio_gateway::http::read_head(stream).unwrap().read_body().unwrap();
+    let request = sarissio_gateway::http::read_head(&sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()))
+        .unwrap()
+        .read_body()
+        .unwrap();
     (request.headers, request.body)
 }
 
@@ -100,7 +103,12 @@ fn password_is_checked_and_not_passed_on() {
     let server = thread::spawn(move || {
         let (stream, _) = upstream.accept().unwrap();
         let (headers, _) = take(&stream);
-        sarissio_gateway::http::respond(&stream, "200 OK", "", "fine");
+        sarissio_gateway::http::respond(
+            &sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()),
+            "200 OK",
+            "",
+            "fine",
+        );
         headers
     });
     let mut config = Config::new(address);
@@ -135,7 +143,12 @@ fn a_slow_answer_outlives_the_read_timeout() {
         let (stream, _) = upstream.accept().unwrap();
         take(&stream);
         thread::sleep(Duration::from_millis(600));
-        sarissio_gateway::http::respond(&stream, "200 OK", "", "late");
+        sarissio_gateway::http::respond(
+            &sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()),
+            "200 OK",
+            "",
+            "late",
+        );
     });
     let mut config = Config::new(address);
     config.limits.read = Duration::from_millis(150);
@@ -231,7 +244,12 @@ fn agents_are_served_side_by_side() {
                 // No answer until every agent's request has arrived.
                 all_in.wait();
                 let body = String::from_utf8(body).unwrap();
-                sarissio_gateway::http::respond(&stream, "200 OK", "", &body);
+                sarissio_gateway::http::respond(
+                    &sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()),
+                    "200 OK",
+                    "",
+                    &body,
+                );
             });
         }
     });
@@ -285,11 +303,20 @@ fn a_request_in_progress_is_listed_until_it_ends() {
     let (release, wait) = std::sync::mpsc::channel::<()>();
     thread::spawn(move || {
         for stream in upstream.incoming().flatten() {
-            let request = sarissio_gateway::http::read_head(&stream).unwrap().read_body().unwrap();
+            let request =
+                sarissio_gateway::http::read_head(&sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()))
+                    .unwrap()
+                    .read_body()
+                    .unwrap();
             if request.method == "POST" {
                 wait.recv().unwrap();
             }
-            sarissio_gateway::http::respond(&stream, "200 OK", "", "{}");
+            sarissio_gateway::http::respond(
+                &sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()),
+                "200 OK",
+                "",
+                "{}",
+            );
         }
     });
     let gateway = start_gateway(address);
@@ -323,7 +350,12 @@ fn health_is_a_page_for_a_browser_and_the_answer_for_a_program() {
     thread::spawn(move || {
         for stream in upstream.incoming().flatten() {
             take(&stream);
-            sarissio_gateway::http::respond(&stream, "200 OK", "", r#"{"status":"ok","models":{"<m>":"resident"}}"#);
+            sarissio_gateway::http::respond(
+                &sarissio_common::tls::Conn::plain(stream.try_clone().unwrap()),
+                "200 OK",
+                "",
+                r#"{"status":"ok","models":{"<m>":"resident"}}"#,
+            );
         }
     });
     let mut config = Config::new(address);

@@ -1,3 +1,4 @@
+import { scheme } from "@/lib/scheme"
 import { useEffect, useState, type ReactNode } from "react"
 import { Empty } from "@/components/bits"
 import { Confirm, type Ask } from "@/components/Confirm"
@@ -27,6 +28,13 @@ import { Search } from "@/views/Search"
 import { Settings, type Section } from "@/views/Settings"
 import { Onboarding } from "@/views/Onboarding"
 import { DownloadLine } from "@/views/ModelStep"
+
+/** Move to the other scheme once this one stops being answered; stay if the change did not happen. */
+function follow(secure: boolean, tries = 30) {
+  if (location.protocol === (secure ? "https:" : "http:")) return
+  const move = () => location.replace(`${secure ? "https" : "http"}://${location.host}${location.pathname}`)
+  setTimeout(() => fetch("/", { cache: "no-store" }).then((r) => (r.status === 403 ? move() : tries > 0 && follow(secure, tries - 1)), move), 1000)
+}
 
 export type { Theme }
 
@@ -106,7 +114,10 @@ export default function App({ name, session, reloadSession }: { name: string; se
     copy: (text, note = "Copied") => copyText(text).then(() => setToast(note), () => setToast("Could not copy")),
     toast: setToast,
     apply: (changes, title, done, rehearse = false) => {
-      const gateway = ["threshold", "listen", "timeout", "auth"]
+      const gateway = ["threshold", "listen", "timeout", "auth", "https"]
+      // The servers pick a certificate up by themselves.
+      const https = "https" in changes
+      const none = https && Object.keys(changes).length === 1
       const restarts = rehearse || Object.keys(changes).some((key) => !gateway.includes(key))
       // The same rule as the server's: two models on one card must both fit on it.
       const size = (file: string) => status?.models.find((m) => m.file === file)?.bytes ?? 0
@@ -114,10 +125,14 @@ export default function App({ name, session, reloadSession }: { name: string; se
       const dropped = !!changes.model && !!second && (status?.cards ?? 1) < 2 && !!status?.gpu && size(changes.model) + size(second) > status.gpu.total
       const text = [
         dropped ? `${second.replace(/\.rad$/, "")} does not fit on the card beside it, so it is taken out of the mix.` : "",
-        rehearse ? "A rehearsal: the engine restarts, the change is treated as failed, and it restarts again with the old settings. Agents wait a few minutes." : restarts ? "The engine restarts: agents wait a minute or two. If it cannot answer afterwards, the old settings are put back." : "Only the gateway restarts, for a moment.",
+        rehearse ? "A rehearsal: the engine restarts, the change is treated as failed, and it restarts again with the old settings. Agents wait a few minutes." : none ? "Nothing restarts." : restarts ? "The engine restarts: agents wait a minute or two. If it cannot answer afterwards, the old settings are put back." : "Only the gateway restarts, for a moment.",
         "listen" in changes || "auth" in changes ? "Your agents stop working until their address or key is updated to match." : "",
+        !https ? "" : changes.https ? "This page moves to https://. Your browser warns until this computer trusts the certificate. Agents and chat sync need the new address." : "This page moves back to http://. Agents and chat sync need the new address.",
       ].join(" ")
-      setAsk({ title, text, yes: "Apply", run: () => submit(changes, false, rehearse, done) })
+      setAsk({ title, text, yes: "Apply", run: () => {
+        submit(changes, false, rehearse, done)
+        if (https) follow(!!changes.https)
+      } })
     },
     tone: now.tone,
     blocked:
@@ -130,7 +145,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const commands: Command[] = [
     ...PAGES.map(([id, label]) => ({ label, hint: "page", run: () => setPage(id) })),
     ...(canStart ? [{ label: "Start server", hint: "action", run: () => control("start") }] : [{ label: "Restart engine", hint: "action", run: () => confirm("restart") }, { label: "Stop engine", hint: "action", run: () => confirm("stop") }]),
-    { label: "Copy server URL", hint: "action", run: () => status && ui.copy(`http://${status.address}/v1`) },
+    { label: "Copy server URL", hint: "action", run: () => status && ui.copy(`${scheme(status)}://${status.address}/v1`) },
     ...chats.chats.map((c) => ({ label: nameOf(c), hint: projectOf(c), run: () => ui.openChat(c.id) })),
   ]
   return (

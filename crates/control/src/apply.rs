@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::certificate;
 use crate::keys::key_file;
 use sarissio_common::install::{ENGINE_UNIT, GATEWAY_UNIT};
 use sarissio_common::json::Json;
@@ -167,7 +168,14 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
     let value = checked(paths, &old, args.get("settings").unwrap_or(&empty))?;
     // A rehearsal: the change is treated as failed, to see that the old settings come back.
     let rehearse = args.get("rehearse") == Some(&Json::Bool(true));
-    if args.get("force") != Some(&Json::Bool(true)) && busy(paths) > 0 {
+    // HTTPS alone restarts nothing, so it cuts no one off.
+    let only_https = !rehearse
+        && value != old
+        && Settings {
+            https: value.https,
+            ..old.clone()
+        } == value;
+    if args.get("force") != Some(&Json::Bool(true)) && !only_https && busy(paths) > 0 {
         return Ok(obj([("busy", n(busy(paths)))]));
     }
     // What only the gateway reads leaves the engine running.
@@ -176,6 +184,7 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
         listen: value.listen.clone(),
         timeout: value.timeout,
         auth: value.auth,
+        https: value.https,
         ..old.clone()
     };
     let engine_changed = rehearse || gateway_only != value;
@@ -211,6 +220,15 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
         }
         if gateway_changed {
             let _ = restart_gateway();
+        }
+    }
+    // The servers notice the certificate by themselves, so nothing restarts for it. A new
+    // listen address needs one that names it.
+    if done.as_ref().is_ok_and(|d| d.get("restored").is_none()) {
+        if value.https && (!old.https || value.listen != old.listen) {
+            certificate::make(paths, &value.listen)?;
+        } else if old.https && !value.https {
+            certificate::remove(paths)?;
         }
     }
     // Turning the key off retires ours: turning it on again makes a new one. Only once the
