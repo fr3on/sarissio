@@ -11,6 +11,12 @@ version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# Finder finds the disk by name: with another one open, the new one loses its background.
+if [ -e "/Volumes/Sarissio Sync" ]; then
+    echo 'Eject the "Sarissio Sync" disk in Finder first.' >&2
+    exit 1
+fi
+
 (cd "$root/web" && npm run build >/dev/null)
 (cd "$root" && cargo build --release -q)
 
@@ -64,6 +70,7 @@ on run argv
 end run
 APPLESCRIPT
 sync
+grep -q backgroundImageAlias "$volume/.DS_Store" || { hdiutil detach -quiet "$volume"; echo "The window's background was not saved." >&2; exit 1; }
 hdiutil detach -quiet "$volume"
 hdiutil convert -quiet "$work/rw.dmg" -format UDZO -o "$out/SarissioSync.dmg"
 if [ -n "${SIGN:-}" ]; then

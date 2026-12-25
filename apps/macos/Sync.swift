@@ -16,6 +16,9 @@ final class Sync: ObservableObject {
     @Published var today = 0
     @Published var lastSent: Date?
     @Published var progress: (sent: Int, total: Int)?
+    /// A round somebody asked for is under way, and then what came of it, for a moment.
+    @Published var syncing = false
+    @Published var result: String?
 
     private var process: Process?
     private var input: Pipe?
@@ -42,6 +45,7 @@ final class Sync: ObservableObject {
         stop()
         message = ""
         state = .connecting
+        syncing = true
         let run = Process(), out = Pipe(), errors = Pipe(), input = Pipe()
         run.executableURL = program
         run.arguments = ["sync", "--server", server, "--json"] + (key == nil ? [] : ["--new-key"])
@@ -80,11 +84,14 @@ final class Sync: ObservableObject {
         input = nil
         pending = Data()
         progress = nil
+        syncing = false
+        result = nil
     }
 
     private func ended(_ ended: Process, saying said: String) {
         guard ended === process else { return }
         process = nil
+        syncing = false
         state = .setup
         // The prompt for the key is not news.
         message = said.components(separatedBy: "\n").last { !$0.isEmpty && !$0.hasPrefix("Paste the sync key") } ?? "The sync program stopped."
@@ -117,7 +124,9 @@ final class Sync: ObservableObject {
             progress = nil
             projects = number("projects")
             count(number("sent"))
+            if syncing { finished(number("sent")) }
         case "failed":
+            syncing = false
             message = event["message"] as? String ?? "Something went wrong."
             // A key the server refuses will not get better by waiting.
             if message.contains("sync key is not right") {
@@ -128,6 +137,16 @@ final class Sync: ObservableObject {
             }
         default:
             break
+        }
+    }
+
+    private func finished(_ sent: Int) {
+        syncing = false
+        let said = sent == 0 ? "Up to date" : "Sent \(sent) chat\(sent == 1 ? "" : "s")"
+        result = said
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            if self?.result == said { self?.result = nil }
         }
     }
 

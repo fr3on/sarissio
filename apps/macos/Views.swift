@@ -100,10 +100,13 @@ private struct Running: View {
         }
         // Starting again makes the program send at once.
         Button { sync.start() } label: {
-            Text(sync.state == .paused ? "Resume" : sync.state == .lost ? "Try now" : "Sync now").frame(maxWidth: .infinity)
+            HStack(spacing: 6) {
+                if sync.syncing { ProgressView().controlSize(.small) }
+                Text(sync.syncing ? "Syncing…" : sync.result ?? (sync.state == .paused ? "Resume" : sync.state == .lost ? "Try now" : "Sync now"))
+            }.frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent).controlSize(.large).tint(.primary)
-        .disabled(sync.state == .connecting || sync.progress != nil)
+        .disabled(sync.syncing || sync.state == .connecting || sync.progress != nil)
         Divider()
         HStack {
             Button("Open studio") { sync.openStudio() }
