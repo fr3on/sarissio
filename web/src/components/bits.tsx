@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { count } from "@/lib/format"
 import { KINDS, type Chat, type Kind } from "@/lib/chats"
 
 export function Seg<T extends string | number>(props: { value: T; options: [T, ReactNode][]; onChange: (v: T) => void }) {
@@ -105,7 +106,7 @@ export function Activity({ chat, current, onPick }: { chat: Chat; current: strin
       <div className="flex justify-between mono text-[10.5px] mt-1.5" style={{ color: "var(--ink-mut)" }}>
         <span>start</span>
         <span>
-          {at ? `${at.marks.length} records · ${at.tools.length} tool · ${at.prompts.length} prompt · ${at.errors.length} error` : "click a slice to jump"}
+          {at ? `${count(at.marks.length)} records · ${count(at.tools.length)} tool · ${count(at.prompts.length)} prompt · ${count(at.errors.length)} error` : "click a slice to jump"}
         </span>
         <span>end</span>
       </div>

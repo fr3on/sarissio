@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::process::Command;
+use std::time::Duration;
 
 use sarissio_common::json::Json;
 use sarissio_common::jv::{list, n, obj, s, text};
@@ -22,6 +23,8 @@ const HUB: &str = "https://huggingface.co";
 const UNIT: &str = "sarissio-download";
 /// Left free on the disk after a download.
 const SPARE: u64 = 2_000_000_000;
+/// How long an answer about the published models is used again. Refresh asks sooner.
+const KEEP: Duration = Duration::from_secs(3600);
 /// Run in its own unit. Everything it works on arrives as arguments, never in the text.
 /// Run in its own unit. Everything it works on arrives as arguments, never in the text:
 /// address, file, checksum, result file, then anything more for curl. systemd-run fills in
@@ -38,14 +41,47 @@ echo failed >"$state""#;
 
 pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
-        "list" => published(paths),
+        "list" => published(paths, keep(args)),
         "download" => download(paths, text(args, "repo"), text(args, "file")),
-        "card" => readme(paths, text(args, "repo")),
+        "card" => readme(paths, text(args, "repo"), keep(args)),
         "logo" => logo(paths, text(args, "org")),
         "remove" => remove(paths, text(args, "file")),
         "state" => state(paths),
         "cancel" => cancel(paths),
         _ => Err("unknown action".into()),
+    }
+}
+
+/// How old a kept answer may be: none at all when the app asks again.
+fn keep(args: &Json) -> Duration {
+    if matches!(args.get("fresh"), Some(Json::Bool(true))) {
+        Duration::ZERO
+    } else {
+        KEEP
+    }
+}
+
+/// The answer kept under `name` while it is young enough, otherwise a new one from `get`, which
+/// is then kept. When `get` fails the old answer is better than none, unless one was asked for.
+fn kept(paths: &Paths, name: &str, age: Duration, get: impl FnOnce() -> Result<String>) -> Result<String> {
+    let folder = paths.data.join("hub-cache");
+    let file = folder.join(name);
+    let old = fs::read_to_string(&file).ok();
+    let young = fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|since| since < age));
+    match old {
+        Some(old) if young => Ok(old),
+        old => match get() {
+            Ok(new) => {
+                // Not being able to keep it is no reason to withhold it.
+                if fs::create_dir_all(&folder).is_ok() {
+                    let _ = put(&file, &new);
+                }
+                Ok(new)
+            }
+            Err(e) => old.filter(|_| !age.is_zero()).ok_or(e),
+        },
     }
 }
 
@@ -99,6 +135,16 @@ fn ask(paths: &Paths, url: &str) -> Result<Json> {
     })
 }
 
+/// `ask`, using the answer kept under `name` while it is young enough.
+fn ask_kept(paths: &Paths, name: &str, age: Duration, url: &str) -> Result<Json> {
+    let text = kept(paths, name, age, || {
+        let mut text = String::new();
+        ask(paths, url)?.write(&mut text);
+        Ok(text)
+    })?;
+    Json::parse(&text).ok_or_else(|| "Hugging Face did not answer.".to_owned())
+}
+
 fn items(value: &Json) -> &[Json] {
     match value {
         Json::Array(items) => items,
@@ -107,21 +153,24 @@ fn items(value: &Json) -> &[Json] {
 }
 
 /// A model's card as written, for the app to show. Only our own repositories, and only so much.
-fn readme(paths: &Paths, repo: &str) -> Result<Json> {
+fn readme(paths: &Paths, repo: &str, age: Duration) -> Result<Json> {
     if !ours(repo) {
         return Err(format!("Only models under {AUTHOR} can be shown."));
     }
-    let done = Command::new("curl")
-        .args(["-sfL", "--max-time", "15", "--max-filesize", "200000"])
-        .args(curl_args(paths))
-        .arg(format!("{HUB}/{repo}/raw/main/README.md"))
-        .output()
-        .map_err(|e| format!("curl: {e}"))?;
-    if !done.status.success() {
-        return Err("The model card could not be read.".into());
-    }
-    let card = String::from_utf8_lossy(&done.stdout);
-    Ok(obj([("readme", s(card.as_ref()))]))
+    let name = format!("card-{}", repo.replace('/', "-"));
+    let card = kept(paths, &name, age, || {
+        let done = Command::new("curl")
+            .args(["-sfL", "--max-time", "15", "--max-filesize", "200000"])
+            .args(curl_args(paths))
+            .arg(format!("{HUB}/{repo}/raw/main/README.md"))
+            .output()
+            .map_err(|e| format!("curl: {e}"))?;
+        if !done.status.success() {
+            return Err("The model card could not be read.".into());
+        }
+        Ok(String::from_utf8_lossy(&done.stdout).into_owned())
+    })?;
+    Ok(obj([("readme", s(card))]))
 }
 
 /// Where Hugging Face keeps account pictures; nothing is fetched from anywhere else.
@@ -200,8 +249,9 @@ struct File {
 }
 
 /// The model files of a repository that can be checked after downloading.
-fn files(paths: &Paths, repo: &str) -> Result<Vec<File>> {
-    let tree = ask(paths, &format!("{HUB}/api/models/{repo}/tree/main"))?;
+fn files(paths: &Paths, repo: &str, age: Duration) -> Result<Vec<File>> {
+    let name = format!("files-{}", repo.replace('/', "-"));
+    let tree = ask_kept(paths, &name, age, &format!("{HUB}/api/models/{repo}/tree/main"))?;
     let found = items(&tree).iter().filter_map(|entry| {
         let name = text(entry, "path");
         let lfs = entry.get("lfs")?;
@@ -231,7 +281,15 @@ fn card(model: &Json) -> Json {
         .find(|t| !t.contains(':'))
         .unwrap_or("");
     obj([
-        ("task", s(task)),
+        // Hugging Face has no task for these, so our cards say it with a tag.
+        (
+            "task",
+            s(if tags.contains(&"decision-model") {
+                "decision"
+            } else {
+                task
+            }),
+        ),
         (
             "vision",
             Json::Bool(task == "image-text-to-text" || tags.contains(&"vision")),
@@ -241,8 +299,9 @@ fn card(model: &Json) -> Json {
     ])
 }
 
-fn models(paths: &Paths) -> Result<Vec<(String, Json)>> {
-    let found = ask(paths, &format!("{HUB}/api/models?author={AUTHOR}&full=true&limit=20"))?;
+fn models(paths: &Paths, age: Duration) -> Result<Vec<(String, Json)>> {
+    let url = format!("{HUB}/api/models?author={AUTHOR}&full=true&limit=20");
+    let found = ask_kept(paths, "models", age, &url)?;
     Ok(items(&found)
         .iter()
         .filter(|model| ours(text(model, "id")))
@@ -250,10 +309,10 @@ fn models(paths: &Paths) -> Result<Vec<(String, Json)>> {
         .collect())
 }
 
-fn published(paths: &Paths) -> Result<Json> {
+fn published(paths: &Paths, age: Duration) -> Result<Json> {
     let mut rows = Vec::new();
-    for (repo, about) in models(paths)? {
-        for file in files(paths, &repo)? {
+    for (repo, about) in models(paths, age)? {
+        for file in files(paths, &repo, age)? {
             let mut row = about.clone();
             row.set("repo", s(repo.as_str()));
             row.set("installed", Json::Bool(paths.engine_dir.join(&file.name).exists()));
@@ -277,7 +336,7 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
     if running()? {
         return Err("A download is already running.".into());
     }
-    let file = files(paths, repo)?
+    let file = files(paths, repo, Duration::ZERO)?
         .into_iter()
         .find(|f| f.name == name)
         .ok_or("That file is not in the repository.")?;
@@ -293,7 +352,7 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
             return Err("There is not enough free space on the disk.".into());
         }
     }
-    let about = models(paths)?
+    let about = models(paths, Duration::ZERO)?
         .into_iter()
         .find(|m| m.0 == repo)
         .map_or(Json::Null, |m| m.1);
@@ -367,7 +426,39 @@ fn cancel(paths: &Paths) -> Result<Json> {
 
 #[cfg(test)]
 mod tests {
-    use super::base64;
+    use std::time::Duration;
+
+    use super::{base64, card, kept, Json, KEEP};
+    use crate::paths::Paths;
+
+    #[test]
+    fn a_kept_answer_is_used_again_until_a_new_one_is_asked_for() {
+        let data = std::env::temp_dir().join(format!("sarissio-hub-cache-{}", std::process::id()));
+        let paths = Paths {
+            data: data.clone(),
+            ..Paths::new()
+        };
+        let says = |text: &str| {
+            let text = text.to_owned();
+            move || Ok(text)
+        };
+        let down = || Err("down".into());
+        let ask = |age, get: Box<dyn FnOnce() -> crate::Result<String>>| kept(&paths, "x", age, get);
+
+        assert_eq!(ask(KEEP, Box::new(says("one"))).unwrap(), "one");
+        assert_eq!(ask(KEEP, Box::new(says("two"))).unwrap(), "one");
+        assert_eq!(ask(Duration::ZERO, Box::new(says("two"))).unwrap(), "two");
+        // Too old and unreachable: the old one. Asked again and unreachable: say so.
+        assert_eq!(ask(Duration::from_nanos(1), Box::new(down)).unwrap(), "two");
+        assert!(ask(Duration::ZERO, Box::new(down)).is_err());
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_card_tagged_decision_model_is_one() {
+        let model = Json::parse(r#"{"tags":["rad","decision-model"]}"#).unwrap();
+        assert_eq!(card(&model).get("task").and_then(Json::as_str), Some("decision"));
+    }
 
     #[test]
     fn base64_pads_the_end() {

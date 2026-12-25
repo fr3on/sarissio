@@ -1,9 +1,26 @@
-import { Fragment, type ReactNode } from "react"
+import { Fragment, useState, type ReactNode } from "react"
+import { copyText } from "@/lib/api"
 
 /** A model card's markdown, as far as cards use it. Everything becomes React elements, never
  *  HTML, so whatever a card holds is shown as text; links go to web addresses only. */
 export function Markdown({ text }: { text: string }) {
   return <div className="md-doc">{blocks(text.split("\n"))}</div>
+}
+
+/** A block of commands or code, with a button that copies it. */
+function Block({ text }: { text: string }) {
+  const [said, setSaid] = useState("Copy")
+  const copy = () =>
+    copyText(text).then(
+      () => (setSaid("Copied"), setTimeout(() => setSaid("Copy"), 2000)),
+      () => setSaid("Select it"),
+    )
+  return (
+    <div className="md-block">
+      <pre><code>{text}</code></pre>
+      <button type="button" className="btn btn-sm" onClick={copy}>{said}</button>
+    </div>
+  )
 }
 
 /** The lines `key: value` at the top of a card, and the card without that header. */
@@ -52,7 +69,7 @@ function blocks(lines: string[]) {
       i++
       const code = take((l) => !l.startsWith("```"))
       i++
-      out.push(<pre key={key}><code>{code.join("\n")}</code></pre>)
+      out.push(<Block key={key} text={code.join("\n")} />)
     } else if (/^([-*]|\d+\.) /.test(line)) {
       const items: string[] = []
       for (const l of take((l) => /^(([-*]|\d+\.) |\s+\S)/.test(l))) {

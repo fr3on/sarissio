@@ -1,4 +1,5 @@
 import { ProjectPicker } from "@/components/ProjectPicker"
+import { count } from "@/lib/format"
 import { useEffect, useState } from "react"
 import { Empty } from "@/components/bits"
 import { Markdown } from "@/components/Markdown"
@@ -96,7 +97,7 @@ function Peek({ chat, close, open }: { chat: Chat; close: () => void; open: () =
       <Bars chat={chat} height={46} />
       <div className="pool-nums">
         {([["records", chat.records], ["failed", chat.errors], ["subagents", chat.subagents]] as const).map(([name, n]) => (
-          <div key={name}><strong style={{ color: name === "failed" && n ? "var(--err)" : undefined }}>{n}</strong><span>{name}</span></div>
+          <div key={name}><strong style={{ color: name === "failed" && n ? "var(--err)" : undefined }}>{count(n)}</strong><span>{name}</span></div>
         ))}
       </div>
       {([["First prompt", ends.first], ["Last answer", ends.last]] as const).map(([label, text]) =>
@@ -162,7 +163,7 @@ export function Pool({ chats, error, project, setProject, ui }: { chats: Chat[];
     <div className="pool">
       <div className="pool-head px-6 pt-4 flex items-baseline gap-3 flex-wrap">
         <h1 className="text-[18px] font-semibold m-0">Data pool</h1>
-        <span className="mono text-[11px] flex-1" style={{ color: "var(--ink-mut)" }}>{chats.length} sessions · {chats.reduce((n, c) => n + c.records, 0).toLocaleString()} records · searchable by your agents</span>
+        <span className="mono text-[11px] flex-1" style={{ color: "var(--ink-mut)" }}>{count(chats.length)} sessions · {count(chats.reduce((n, c) => n + c.records, 0))} records · searchable by your agents</span>
         <button className="btn btn-sm" onClick={() => navigate(to("map"))}>Graph map</button>
         <button className="btn btn-sm" onClick={() => ui.settings("import")}>Import</button>
       </div>
@@ -189,14 +190,14 @@ export function Pool({ chats, error, project, setProject, ui }: { chats: Chat[];
         </select>
         {day && <button className="btn btn-sm mono" onClick={() => setDay("")}>{day} ×</button>}
         <span className="flex-1" />
-        <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{shown.length} of {list.length} shown</span>
+        <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{count(shown.length)} of {count(list.length)} shown</span>
       </div>
       <div className="pool-projects px-6 pb-3 flex items-start gap-2 flex-wrap">
         <ProjectPicker projects={projects.map(([p, l]) => [p, l.length])} value={project} pick={setProject} />
         {project !== "all" && <button className="pool-chip on" onClick={() => setProject("all")}>{project} ×</button>}
       <div className="pool-chips flex gap-1.5 flex-wrap">
         <button className={`pool-chip ${project === "all" ? "on" : ""}`} onClick={() => setProject("all")}>All projects</button>
-        {chips.map(([p, l]) => <button key={p} className={`pool-chip ${project === p ? "on" : ""}`} onClick={() => setProject(p)}>{p}<span>{l.length}</span></button>)}
+        {chips.map(([p, l]) => <button key={p} className={`pool-chip ${project === p ? "on" : ""}`} onClick={() => setProject(p)}>{p}<span>{count(l.length)}</span></button>)}
       </div>
       </div>
       {error && <Empty title={error} tone="var(--err)" />}

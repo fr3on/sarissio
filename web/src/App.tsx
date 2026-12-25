@@ -108,7 +108,12 @@ export default function App({ name, session, reloadSession }: { name: string; se
     apply: (changes, title, done, rehearse = false) => {
       const gateway = ["threshold", "listen", "timeout", "auth"]
       const restarts = rehearse || Object.keys(changes).some((key) => !gateway.includes(key))
+      // The same rule as the server's: two models on one card must both fit on it.
+      const size = (file: string) => status?.models.find((m) => m.file === file)?.bytes ?? 0
+      const second = status?.settings.second ?? ""
+      const dropped = !!changes.model && !!second && (status?.cards ?? 1) < 2 && !!status?.gpu && size(changes.model) + size(second) > status.gpu.total
       const text = [
+        dropped ? `${second.replace(/\.rad$/, "")} does not fit on the card beside it, so it is taken out of the mix.` : "",
         rehearse ? "A rehearsal: the engine restarts, the change is treated as failed, and it restarts again with the old settings. Agents wait a few minutes." : restarts ? "The engine restarts: agents wait a minute or two. If it cannot answer afterwards, the old settings are put back." : "Only the gateway restarts, for a moment.",
         "listen" in changes || "auth" in changes ? "Your agents stop working until their address or key is updated to match." : "",
       ].join(" ")
@@ -166,7 +171,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         if (!session.set_up) await call("setup-done").then(reloadSession)
         navigate("/")
       }} />}
-      <Jobs jobs={jobs} engine={status?.services.engine.state} loaded={!!status?.engine} retry={(j) => submit(j.args.settings as Partial<Values>, true, !!j.args.rehearse)} />
+      <Jobs jobs={jobs} status={status} retry={(j) => submit(j.args.settings as Partial<Values>, true, !!j.args.rehearse)} />
       {toast && <div id="toast-stack" aria-live="polite"><div className="toast">{toast}</div></div>}
       <Confirm ask={ask} close={() => setAsk(null)} />
     </div>

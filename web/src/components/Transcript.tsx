@@ -1,4 +1,5 @@
 import { useState, type RefObject } from "react"
+import { count } from "@/lib/format"
 import { Markdown } from "@/components/Markdown"
 import type { Row } from "@/lib/api"
 import type { Chat, Kind } from "@/lib/chats"
@@ -61,9 +62,9 @@ function Work({ rows, current, all, mark }: { rows: Row[]; current: string; all:
   return (
     <details className="work" open={all ?? (here || errors > 0)}>
       <summary>
-        <span>{steps.length} step{steps.length === 1 ? "" : "s"}</span>
+        <span>{count(steps.length)} step{steps.length === 1 ? "" : "s"}</span>
         <span className="flex flex-wrap gap-1.5">
-          {[...counts].filter(([kind]) => kind !== "error").map(([kind, n]) => <span key={kind} className="step-chip">{kind} {n}</span>)}
+          {[...counts].filter(([kind]) => kind !== "error").map(([kind, n]) => <span key={kind} className="step-chip">{kind} {count(n)}</span>)}
           {errors > 0 && <span className="step-chip bad">{errors} failed</span>}
           {files.map((f) => <span key={f} className="step-file">{f}</span>)}
         </span>
@@ -88,7 +89,7 @@ export function Jumps({ chat, current, rows, onPick }: { chat: Chat; current: st
   )
   return (
     <div className="jumps">
-      <span className="mono text-[10.5px] flex-1" style={{ color: "var(--ink-mut)" }}>{rows.length} of {chat.records} records</span>
+      <span className="mono text-[10.5px] flex-1" style={{ color: "var(--ink-mut)" }}>{count(rows.length)} of {count(chat.records)} records</span>
       {button("↑ Prompt", find("u", -1))}
       {button("↓ Prompt", find("u", 1))}
       {button("Next error", find("e", 1))}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { count } from "@/lib/format"
 import { Empty } from "@/components/bits"
 import { colorOf, nameOf, projectOf, type Chat } from "@/lib/chats"
 import { navigate, to } from "@/lib/router"
@@ -109,7 +110,7 @@ export function GraphMap({ chats, error, ui }: { chats: Chat[]; error: string; u
                 <line x1="0" y1="0" x2={p.x} y2={p.y} stroke="var(--line-strong)" strokeWidth={Math.min(5, 1 + p.total / 12)} />
                 {p.dots.map((d) => (
                   <g key={d.c.id} className="gmap-node" opacity={hit(d.c) ? 1 : 0.12} onClick={click(() => setPicked(d.c.id))}>
-                    <title>{`${nameOf(d.c)} · ${d.c.records} records${d.c.errors ? ` · ${d.c.errors} failed` : ""}`}</title>
+                    <title>{`${nameOf(d.c)} · ${count(d.c.records)} records${d.c.errors ? ` · ${count(d.c.errors)} failed` : ""}`}</title>
                     <line x1={p.x} y1={p.y} x2={d.x} y2={d.y} stroke="var(--line)" />
                     <circle cx={d.x} cy={d.y} r={radius(d.c.records)} fill={colorOf(d.c.source)} />
                     {d.c.errors > 0 && <circle cx={d.x} cy={d.y} r={radius(d.c.records) + 2.5} fill="none" stroke="var(--err)" strokeWidth="1.8" />}
@@ -124,7 +125,7 @@ export function GraphMap({ chats, error, ui }: { chats: Chat[]; error: string; u
             ))}
             <g className="gmap-node" onClick={click(() => (setFocus(""), setPicked("")))}>
               <circle r="46" fill="var(--ink)" />
-              <text textAnchor="middle" fontSize="19" fontWeight="700" fill="var(--bg-canvas)">{chats.length}</text>
+              <text textAnchor="middle" fontSize="19" fontWeight="700" fill="var(--bg-canvas)">{count(chats.length)}</text>
               <text y="15" textAnchor="middle" fontSize="9.5" fill="var(--bg-canvas)">sessions</text>
             </g>
           </g>
@@ -134,7 +135,7 @@ export function GraphMap({ chats, error, ui }: { chats: Chat[]; error: string; u
             <>
               <div className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{projectOf(selected)} · {selected.source}</div>
               <h2 dir="auto" className="text-[14px] font-semibold my-1.5">{nameOf(selected)}</h2>
-              <div className="mono text-[11px]">{selected.records} records · <span style={{ color: selected.errors ? "var(--err)" : undefined }}>{selected.errors} failed</span> · {selected.date}</div>
+              <div className="mono text-[11px]">{count(selected.records)} records · <span style={{ color: selected.errors ? "var(--err)" : undefined }}>{count(selected.errors)} failed</span> · {selected.date}</div>
               <button className="btn btn-primary w-full mt-3" onClick={() => ui.openChat(selected.id)}>Open transcript</button>
               <button className="btn btn-sm w-full mt-2" onClick={() => setPicked("")}>Back to the list</button>
             </>

@@ -33,6 +33,8 @@ const SETTING: Record<string, (v: unknown) => string> = {
   timeout: (v) => `Request timeout set to ${v}s`,
   keepalive: (v) => `Heartbeat set to ${v}s`,
   auth: (v) => `API key turned ${v ? "on" : "off"}`,
+  spare: (v) => (v === true || v === "true" ? "Room for chats: spare memory used" : "Room for chats: one full chat"),
+  room: (v) => (Number(v) ? `Chat memory set to ${Math.round(Number(v) / 1000)}k` : "Chat memory sized automatically"),
 }
 const DONE: Record<string, string> = {
   "gateway started": "Gateway restarted", update: "Sarissio update started", "engine update": "Engine update started",

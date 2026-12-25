@@ -12,7 +12,7 @@ use sarissio_common::jv::{n, obj};
 use crate::client::fetch;
 use crate::engine::{busy, engine_stats, gateway_status};
 use crate::paths::Paths;
-use crate::settings::{checked, settings, with_room, without_room, write, Settings};
+use crate::settings::{checked, settings, with_room, with_size, without_room, write, Settings};
 use crate::system::{put, read, run_checked, service, systemctl};
 use crate::Result;
 
@@ -58,29 +58,77 @@ fn second_loaded(paths: &Paths) -> bool {
     health.as_ref().and_then(|h| h.get("models")?.get("d1")?.as_str()) == Some("resident")
 }
 
-/// Two models share the card: hand the first one more of it, trying one and a half full chats
-/// and then one and a quarter. A try is kept only with both loaded and more room than before.
+/// The largest number of sixteenths of a full chat that `fits`, between one chat and two.
+fn largest(mut fits: impl FnMut(i64) -> Result<bool>) -> Result<Option<i64>> {
+    let (mut low, mut high, mut best) = (16, 32, None);
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if fits(middle)? {
+            (low, best) = (middle, Some(middle));
+        } else {
+            high = middle;
+        }
+    }
+    Ok(best)
+}
+
+/// Two models share the card: hand the first one as much of it as leaves both loaded. How
+/// much that is depends on the pair, so it is searched for; a try is kept only with both
+/// loaded and more room than the one before.
 fn make_room(paths: &Paths, context: i64) -> Result<()> {
     let plain = read(&paths.yaml)?;
-    let before = room(paths);
-    if before == 0 || !second_loaded(paths) {
+    let mut most = room(paths);
+    if most == 0 || !second_loaded(paths) || with_room(&plain, context)? == plain {
         return Ok(());
     }
-    for quarters in [6, 5] {
-        let text = with_room(&plain, context * quarters / 4)?;
-        if text == plain {
-            return Ok(());
-        }
-        put(&paths.yaml, &text)?;
+    let asked = |sixteenths: i64| with_room(&plain, context * sixteenths / 16);
+    let mut running = plain.clone();
+    let best = largest(|sixteenths| {
+        running = asked(sixteenths)?;
+        put(&paths.yaml, &running)?;
         restart_engine()?;
-        if wait_for_engine(paths)? && second_loaded(paths) && room(paths) > before {
-            return Ok(());
+        let fits = wait_for_engine(paths)? && second_loaded(paths) && room(paths) > most;
+        if fits {
+            most = room(paths);
+        }
+        Ok(fits)
+    })?;
+    let kept = match best {
+        Some(sixteenths) => asked(sixteenths)?,
+        None => plain.clone(),
+    };
+    if kept != running {
+        put(&paths.yaml, &kept)?;
+        restart_engine()?;
+        if !wait_for_engine(paths)? {
+            return Err("the model server did not come back".into());
         }
     }
-    put(&paths.yaml, &plain)?;
-    restart_engine()?;
-    if !wait_for_engine(paths)? {
-        return Err("the model server did not come back".into());
+    Ok(())
+}
+
+/// Give the first model the chat memory the owner chose. The engine counts some of what it is
+/// asked for as other than chat, so a first try shows how much to add.
+fn set_size(paths: &Paths, tokens: i64) -> Result<()> {
+    let plain = read(&paths.yaml)?;
+    if with_size(&plain, tokens)? == plain {
+        return Err("chat memory: the settings file already sets flex by hand".into());
+    }
+    let mut asked = tokens;
+    for _ in 0..2 {
+        put(&paths.yaml, &with_size(&plain, asked)?)?;
+        restart_engine()?;
+        if !wait_for_engine(paths)? || !second_loaded(paths) {
+            return Err(format!(
+                "{tokens} tokens of chat memory do not fit with both models loaded"
+            ));
+        }
+        // Within a hundredth is as close as the engine's own steps come.
+        let short = tokens - room(paths);
+        if short.abs() <= tokens / 100 {
+            break;
+        }
+        asked = (asked + short).max(1);
     }
     Ok(())
 }
@@ -195,8 +243,12 @@ fn put_in_place(
             ]));
         }
         // On a card of its own the second model takes nothing from the first.
-        if value.spare && !value.second.is_empty() && value.split != "each" {
-            make_room(paths, value.context)?;
+        if !value.second.is_empty() && value.split != "each" {
+            if value.room > 0 {
+                set_size(paths, value.room)?;
+            } else if value.spare {
+                make_room(paths, value.context)?;
+            }
         }
     }
     if gateway_changed {
@@ -227,4 +279,20 @@ fn put_in_place(
         ("ok", Json::Bool(true)),
         ("restarted_engine", Json::Bool(engine_changed)),
     ]))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_largest_size_that_fits_is_found_in_four_tries() {
+        for limit in 16..32 {
+            let mut tries = 0;
+            let best = super::largest(|n| {
+                tries += 1;
+                Ok(n <= limit)
+            });
+            assert_eq!(best.unwrap(), (limit > 16).then_some(limit));
+            assert_eq!(tries, 4);
+        }
+    }
 }

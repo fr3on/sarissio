@@ -12,9 +12,10 @@ export function useCatalog() {
   const [download, setDownload] = useState<Download>({ file: null })
   const [error, setError] = useState("")
 
-  const list = useCallback(async () => {
+  // The server keeps Hugging Face's answer for an hour; `fresh` asks it again.
+  const list = useCallback(async (fresh = false) => {
     setError("")
-    const r = await remote<{ models: Published[] }>("hub", { do: "list" })
+    const r = await remote<{ models: Published[] }>("hub", { do: "list", fresh })
     if (r.error) return setError(r.error)
     setModels(r.models)
   }, [])

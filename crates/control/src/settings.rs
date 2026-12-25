@@ -50,6 +50,8 @@ pub struct Settings {
     pub split: String,
     /// Whether the first model is given the memory a second one would leave unused.
     pub spare: bool,
+    /// Chat memory the owner chose for the first model, in tokens; 0 to have it worked out.
+    pub room: i64,
     pub headroom: i64,
     pub model: String,
     /// The decision model loaded beside it, by file name; empty for none.
@@ -70,6 +72,7 @@ impl Settings {
             ("guess", n(self.guess)),
             ("split", s(self.split.clone())),
             ("spare", Json::Bool(self.spare)),
+            ("room", n(self.room)),
             ("headroom", n(self.headroom)),
             ("model", s(self.model.clone())),
             ("second", s(self.second.clone())),
@@ -115,6 +118,10 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
             .unwrap_or("")
             .to_owned(),
         spare: !text.lines().any(|l| l.trim_end() == NO_SPARE),
+        room: text
+            .lines()
+            .find_map(|l| l.strip_prefix(CHOSEN)?.trim().parse().ok())
+            .unwrap_or(0),
         headroom: int("gpu-headroom-mib")?,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
         second: second_block(&text)
@@ -147,6 +154,16 @@ fn guess_for(paths: &Paths, old: &str, model: &str, guess: i64) -> i64 {
         return 8;
     }
     guess
+}
+
+/// Whether the two model files are together smaller than the card, when its size is known.
+fn fit(paths: &Paths, value: &Settings) -> bool {
+    let said = std::env::var("STUDIO_VRAM").ok().and_then(|n| n.parse().ok());
+    let Some(card) = said.or_else(|| gpu::card().map(|c| c.0)) else {
+        return true;
+    };
+    let size = |file: &str| models(paths).iter().find(|m| m.0 == file).map_or(0, |m| m.1);
+    size(&value.model) + size(&value.second) <= card
 }
 
 /// The settings asked for, if every one is allowed.
@@ -203,6 +220,19 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
             return Err("no such decision model".into());
         }
     }
+    // Two models on one card must both fit on it: the engine hangs on loading a pair that
+    // does not, rather than saying so. A file larger than the card only runs alone.
+    let split = new.get("split").and_then(Json::as_str).unwrap_or(&old.split);
+    let shared = !value.second.is_empty() && (cards() < 2 || split == "one");
+    if shared && (value.model != old.model || value.second != old.second) && !fit(paths, &value) {
+        if value.second != old.second {
+            return Err(format!(
+                "{} does not fit on the card beside {}",
+                value.second, value.model
+            ));
+        }
+        value.second = String::new();
+    }
     if let Some(split) = new.get("split") {
         value.split = split.as_str().unwrap_or("?").to_owned();
     }
@@ -224,6 +254,11 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
             return Err("room for chats: true or false".into());
         };
         value.spare = *spare;
+    }
+    let rooms = "chat memory: 65536 to 4194304 tokens, or 0 for automatic";
+    value.room = int("room", old.room, rooms)?;
+    if value.room != 0 && !(65536..=4194304).contains(&value.room) {
+        return Err(rooms.into());
     }
     let timeouts = "stalled client timeout: 30 to 900 seconds";
     value.timeout = int("timeout", old.timeout, timeouts)?;
@@ -394,6 +429,9 @@ fn set_split(text: &mut String, split: &str) -> Result<()> {
 /// The line that keeps the first model to one full chat when it shares its card.
 const NO_SPARE: &str = "# Sarissio: spare memory left unused";
 
+/// Begins the line that keeps the chat memory the owner chose.
+const CHOSEN: &str = "# Sarissio chat memory:";
+
 /// Ends the line this app adds itself, so it never touches one written by hand.
 const ROOM: &str = "# set by Sarissio, for the room beside the second model";
 
@@ -403,10 +441,19 @@ const ROOM: &str = "# set by Sarissio, for the room beside the second model";
 /// The engine gives a model that shares a card only what one full chat needs, and leaves the
 /// rest unused; a minimum of its own cache raises that.
 pub fn with_room(text: &str, tokens: i64) -> Result<String> {
+    with_flex(text, &format!("min-tokens: {tokens}"))
+}
+
+/// As `with_room`, holding the chat memory to `tokens`, so it can be made smaller too.
+pub fn with_size(text: &str, tokens: i64) -> Result<String> {
+    with_flex(text, &format!("min-tokens: {tokens}, max-tokens: {tokens}"))
+}
+
+fn with_flex(text: &str, kv: &str) -> Result<String> {
     let mut text = without_room(text);
     let block = first_model(&text);
     if !text[block.clone()].lines().any(|l| l.trim_start().starts_with("flex:")) {
-        let line = format!("{{kv: {{min-tokens: {tokens}}}}}  {ROOM}");
+        let line = format!("{{kv: {{{kv}}}}}  {ROOM}");
         let own = set_or_add(&text[block.clone()], "flex", &line)?;
         text.replace_range(block, &own);
     }
@@ -458,8 +505,11 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
     }
     text = text
         .split_inclusive('\n')
-        .filter(|l| l.trim_end() != NO_SPARE)
+        .filter(|l| l.trim_end() != NO_SPARE && !l.starts_with(CHOSEN))
         .collect();
+    if value.room > 0 {
+        text = format!("{CHOSEN} {}\n{text}", value.room);
+    }
     if !value.spare {
         text = format!("{NO_SPARE}\n{text}");
     }

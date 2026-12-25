@@ -53,6 +53,7 @@ fn call(home: &Path, engine: &str, action: &str, input: &str) -> String {
         .arg(action)
         .envs([
             ("STUDIO_CARDS", "2"),
+            ("STUDIO_VRAM", "1000"),
             ("HOME", home.to_str().unwrap()),
             ("PATH", &path),
             ("STUDIO_ENGINE", engine),
@@ -211,6 +212,12 @@ fn settings_are_checked_applied_and_restored() {
         "{now}"
     );
     assert!(run("status", "").contains(r#""second":"d.rad""#));
+    // An amount of chat memory can be chosen, and handed back to automatic.
+    run("apply", r#"{"settings":{"room":300000}}"#);
+    assert!(run("status", "").contains(r#""room":300000"#));
+    run("apply", r#"{"settings":{"room":0}}"#);
+    assert!(run("status", "").contains(r#""room":0"#));
+
     // The spare memory can be left alone, and taken again.
     run("apply", r#"{"settings":{"spare":false}}"#);
     let left = fs::read_to_string(&yaml).unwrap();
@@ -237,6 +244,18 @@ fn settings_are_checked_applied_and_restored() {
         "{pool}"
     );
     run("apply", r#"{"settings":{"split":""}}"#);
+    // A model too big for the card beside the second is loaded alone, and the second is
+    // not added to it.
+    fs::write(folder.join("big.rad"), [0; 2000]).unwrap();
+    run("apply", r#"{"settings":{"split":"one","model":"big.rad"}}"#);
+    let status = run("status", "");
+    assert!(
+        status.contains(r#""model":"big.rad""#) && status.contains(r#""second":"""#),
+        "{status}"
+    );
+    assert!(run("apply", r#"{"settings":{"second":"d.rad"}}"#).contains("does not fit"));
+    run("apply", r#"{"settings":{"split":"","model":"a.rad","second":"d.rad"}}"#);
+
     run("apply", r#"{"settings":{"second":""}}"#);
     assert_eq!(fs::read_to_string(&yaml).unwrap(), before);
     fs::write(&yaml, alone).unwrap();

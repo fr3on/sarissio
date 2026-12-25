@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { BaseLogo } from "@/components/BaseLogo"
+import { Table, td } from "@/components/bits"
+import { Room } from "@/components/Room"
 import { frontMatter } from "@/components/Markdown"
 import { k } from "@/lib/format"
 import { navigate, to } from "@/lib/router"
@@ -13,61 +15,33 @@ export const vision = (m: Model) => m.vision
 
 const modality = (m: Model | Published) => (m.vision ? "Text + Vision" : "Text only")
 
-/** One model. The whole card opens it; its button does only its own thing. */
-function Card({ file, title, model, facts, children, compact }: { file: string; title: string; model: Model | Published; facts: [string, ReactNode][]; children: ReactNode; compact?: boolean }) {
+/** One model as a line of the list. The line opens it; its button does only its own thing. */
+function Line({ file, title, model, size, context, kind, children }: { file: string; title: string; model: Model | Published; size: string; context: ReactNode; kind: string; children: ReactNode }) {
   return (
-    <div className={`b-all rounded-[10px] ${compact ? "p-3.5" : "p-4.5"} flex flex-col cursor-pointer row-hover min-w-0`} onClick={() => navigate(to("models", file))}>
-      <div className="flex items-center gap-3.5">
-        <BaseLogo base={model.base} name={title} />
-        <div className="min-w-0">
-          <a href={to("models", file)} className="block truncate text-[14px] font-semibold" style={{ color: "var(--ink)" }} title={title}>{title}</a>
-          <div className="mono truncate text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }} title={model.base}>{model.base || file}</div>
-        </div>
-      </div>
-      <div className={`flex ${compact ? "gap-x-5 my-3" : "gap-7 my-4"}`}>
-        {facts.map(([name, value]) => (
-          <div key={name}>
-            <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{name}</div>
-            <div className="mono text-[13px] font-semibold">{value}</div>
+    <tr className="cursor-pointer row-hover" onClick={() => navigate(to("models", file))}>
+      <td className={`${td} max-w-0 w-full`}>
+        <div className="flex items-center gap-3">
+          <BaseLogo base={model.base} name={title} size="size-9" />
+          <div className="min-w-0">
+            <a href={to("models", file)} className="block truncate text-[13px] font-semibold" style={{ color: "var(--ink)" }} title={title}>{title}</a>
+            <div className="mono truncate text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }} title={`${model.base} · ${file}`}>{model.base || file}</div>
           </div>
-        ))}
-      </div>
-      <div className={`mt-auto b-t flex items-center justify-between gap-3 ${compact ? "pt-2.5 min-h-[38px]" : "pt-3"}`}>
-        <span onClick={(e) => e.stopPropagation()}>{children}</span>
-        <span className="mono truncate text-[11px]" style={{ color: "var(--ink-mut)" }} title={file}>{file}</span>
-      </div>
-    </div>
+        </div>
+      </td>
+      <td className={`${td} mono text-[12px] whitespace-nowrap`}>{size}</td>
+      <td className={`${td} mono text-[12px] whitespace-nowrap`}>{context}</td>
+      <td className={`${td} text-[12px] whitespace-nowrap`}>{kind}</td>
+      <td className={`${td} text-right whitespace-nowrap`}><span onClick={(e) => e.stopPropagation()}>{children}</span></td>
+    </tr>
   )
 }
 
-/** One of the two models that run together. */
-function Member({ model, title, role, facts, children }: { model: Model; title: string; role: string; facts: [string, ReactNode][]; children?: ReactNode }) {
+/** A green dot and what the model is doing on the card. */
+function InUse({ children }: { children: ReactNode }) {
   return (
-    <div className="flex-1 basis-[320px] min-w-0 p-3.5 flex flex-col cursor-pointer row-hover b-r" onClick={() => navigate(to("models", model.file))}>
-      <div className="flex items-center gap-3.5">
-        <BaseLogo base={model.base} name={title} />
-        <div className="min-w-0 flex-1">
-          <a href={to("models", model.file)} className="block truncate text-[14px] font-semibold" style={{ color: "var(--ink)" }} title={title}>{title}</a>
-          <div className="mono truncate text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }} title={model.base}>{model.base || model.file}</div>
-        </div>
-        <span className="text-[11px] px-2 py-[2px] rounded-full b-all" style={{ color: "var(--ink-sec)" }}>{role}</span>
-      </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-2 my-3">
-        {facts.map(([name, value]) => (
-          <div key={name}>
-            <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{name}</div>
-            <div className="mono text-[13px] font-semibold whitespace-nowrap">{value}</div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-auto pt-2.5 b-t flex items-center gap-2.5 min-h-[38px]">
-        <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
-          <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />Loaded
-        </span>
-        <span className="mono truncate text-[11px] ml-auto" style={{ color: "var(--ink-mut)" }} title={model.file}>{model.file}</span>
-        <span onClick={(e) => e.stopPropagation()}>{children}</span>
-      </div>
-    </div>
+    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
+      <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />{children}
+    </span>
   )
 }
 
@@ -83,21 +57,25 @@ function useModelContext(repo: string) {
 /** What the server gives each chat, and what the model itself takes when that is more. */
 function Served({ repo, set }: { repo: string | undefined; set: string }) {
   const own = useModelContext(repo ?? "")
-  return <>{own && own !== set ? `${set} of ${own}` : set}</>
+  // A model never serves more than it can hold, whatever the server is set to.
+  const tokens = (said: string) => parseFloat(said) * (/m/i.test(said) ? 1024 : 1)
+  if (!own || own === set) return <>{set}</>
+  return <>{tokens(set) > tokens(own) ? own : `${set} of ${own}`}</>
 }
 
 function Offered({ m, catalog }: { m: Published; catalog: ReturnType<typeof useCatalog> }) {
   const context = useModelContext(m.repo)
   return (
-    <Card file={m.file} title={m.repo.split("/")[1]} model={m} facts={[["Size", gigabytes(m.bytes)], ["Model context", context || "not stated"], ["Modality", modality(m)]]}>
-      <Fetch model={m} catalog={catalog} primary />
-    </Card>
+    <Line file={m.file} title={m.repo.split("/")[1]} model={m} size={gigabytes(m.bytes)} context={context || "not stated"} kind={modality(m)}>
+      <Fetch model={m} catalog={catalog} />
+    </Line>
   )
 }
 
 export function Models({ status, ui }: { status: Status; ui: Ui }) {
   const [query, setQuery] = useState("")
   const catalog = useCatalog()
+  const [sizing, setSizing] = useState(false)
   const found = (text: string, m: { base: string; vision: boolean; reasoning: boolean }) =>
     `${text} ${m.base} ${m.vision ? "vision" : ""} ${m.reasoning ? "reasoning" : ""}`.toLowerCase().includes(query.trim().toLowerCase())
   // A file that is one of the published ones goes by its repository's name, as it did before download.
@@ -111,13 +89,12 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
   const second = status.models.find((m) => m.file === status.settings.second)
   const short = (file: string) => (repoOf(file) ?? file.replace(/\.rad$/, "")).split("/").pop()!
 
-  const first = status.models.find((m) => m.file === status.settings.model)
-  // While searching, every match is an ordinary card.
-  const pair = !query.trim() && first && second ? { first, second } : null
-  const others = pair ? rows.filter((m) => m !== pair.first && m !== pair.second) : rows
   const vram = status.engine?.vram ?? {}
   const gib = (bytes: number) => `${(bytes / 2 ** 30).toFixed(1)} GB`
-  const memory = (name: string): [string, ReactNode][] => (vram[name] ? [["In memory", gib(vram[name])]] : [])
+  // The model that writes, then the one that decides, then the rest.
+  const place = (file: string) => (file === status.settings.model ? 0 : file === status.settings.second ? 1 : 2)
+  const sorted = [...rows].sort((x, y) => place(x.file) - place(y.file))
+  const sizable = !!second && status.settings.split !== "each"
 
   return (
     <div className="flex flex-col min-h-full" style={{ background: "var(--bg-canvas)" }}>
@@ -132,83 +109,60 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
       <div className="px-8 pb-4 b-b flex items-center justify-between gap-3 flex-wrap">
         <span className="text-[12px]" style={{ color: "var(--ink-mut)" }}>
           {status.models.length} local{!!offered.length && ` · ${offered.length} to download`}
-          {second && ` · Mix on: ${short(status.settings.model)} writes, ${second.base.split("/").pop() || short(second.file)} decides`}
         </span>
         <div className="flex items-center gap-2">
           <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search models..." className="h-[32px] w-[200px]" />
-          <button className="btn btn-sm" onClick={catalog.list} title="Ask huggingface.co/sarissio again">Refresh</button>
+          <button className="btn btn-sm" onClick={() => catalog.list(true)} title="Ask huggingface.co/sarissio again">Refresh</button>
         </div>
       </div>
 
-      <div className={pair ? "flex flex-wrap items-stretch gap-x-3.5 gap-y-5 px-8 py-5" : "contents"}>
-      {pair && (
-        <div className="basis-[680px] grow max-w-[760px] min-w-0 flex flex-col max-md:basis-full">
-          <div className="b-all rounded-[10px] overflow-hidden flex-1">
-            <div className="flex flex-wrap b-b">
-              <Member model={pair.first} title={short(pair.first.file)} role="Writes"
-                facts={[["Size", gigabytes(pair.first.bytes)], ...memory("qwen4"), ["Context", <Served key="context" repo={repoOf(pair.first.file)} set={k(status.settings.context)} />], ["Modality", modality(pair.first)]]} />
-              <Member model={pair.second} title={pair.second.base.split("/").pop() || short(pair.second.file)} role="Decides"
-                facts={[["Size", gigabytes(pair.second.bytes)], ...memory("d1"), ["Context", "4k"], ["Modality", "Text"]]}>
-                <button className="btn btn-sm" onClick={() => ui.apply({ second: "" }, `Remove ${short(pair.second.file)} from the mix?`)}>Remove</button>
-              </Member>
-            </div>
-            {status.gpu && vram.qwen4 > 0 && vram.d1 > 0 && (
-              <div className="px-3.5 py-2.5" style={{ background: "var(--bg-hover)" }}>
-                <div className="h-[6px] rounded-[3px] overflow-hidden flex gap-[2px]" style={{ background: "var(--line)" }}>
-                  <div style={{ width: `${(100 * vram.qwen4) / status.gpu.total}%`, background: "var(--ink)" }} />
-                  <div style={{ width: `${(100 * vram.d1) / status.gpu.total}%`, background: "var(--accent)" }} />
-                </div>
-                <div className="mono text-[11px] mt-2" style={{ color: "var(--ink-mut)" }}>
-                  {short(pair.first.file)} {gib(vram.qwen4)} · {pair.second.base.split("/").pop()} {gib(vram.d1)} · {(status.gpu.used / 2 ** 30).toFixed(1)} of {gib(status.gpu.total)} used
-                </div>
-              </div>
-            )}
+      {second && status.gpu && vram.qwen4 > 0 && vram.d1 > 0 && (
+        <div className="px-8 py-3.5 b-b">
+          <div className="flex items-center gap-3 flex-wrap text-[12px]">
+            <b className="mono">{(status.gpu.used / 2 ** 30).toFixed(1)} of {gib(status.gpu.total)}</b>
+            <span style={{ color: "var(--ink-mut)" }}>
+              {short(status.settings.model)} writes {gib(vram.qwen4)} · {second.base.split("/").pop() || short(second.file)} decides {gib(vram.d1)}
+              {status.engine?.kv_tokens_total ? ` · chat memory ${k(status.engine.kv_tokens_total)}` : ""}
+            </span>
+            {sizable && <button className="btn btn-sm ml-auto" aria-expanded={sizing} onClick={() => setSizing(!sizing)}>{sizing ? "Close" : "Change size"}</button>}
+          </div>
+          {sizable && sizing && <Room status={status} ui={ui} close={() => setSizing(false)} />}
+          <div className="h-[6px] rounded-[3px] overflow-hidden flex gap-[2px] mt-2.5" style={{ background: "var(--bg-hover)" }}>
+            <div style={{ width: `${(100 * vram.qwen4) / status.gpu.total}%`, background: "var(--ink)" }} />
+            <div style={{ width: `${(100 * vram.d1) / status.gpu.total}%`, background: "var(--accent)" }} />
           </div>
         </div>
       )}
 
-      <div className={pair ? "grow basis-[360px] min-w-0 flex flex-col" : "contents"}>
-      <div className={`grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(360px,1fr))] max-md:grid-cols-1 ${pair ? "flex-1" : "px-8 py-5"}`}>
-        {others.map((m) => (
-          <Card
-            compact={!!pair}
-            key={m.file}
-            file={m.file}
-            title={(repoOf(m.file) ?? modelName(m)).split("/").pop()!}
-            model={m}
-            facts={m.task === "decision"
-              ? [["Size", gigabytes(m.bytes)], ["Context", "4k"], ["Job", "Decisions"]]
-              : [["Size", gigabytes(m.bytes)], ["Context", <Served key="context" repo={repoOf(m.file)} set={k(status.settings.context)} />], ["Modality", modality(m)]]}
-          >
-            {m.task === "decision" ? (
-              m.file === status.settings.second ? (
-                <span className="inline-flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }}>
-                    <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />Mixed with {short(status.settings.model)}
-                  </span>
-                  <button className="btn btn-sm" onClick={() => ui.apply({ second: "" }, `Remove ${short(m.file)} from the mix?`)}>Remove</button>
-                </span>
-              ) : (
-                <button className="btn btn-sm" onClick={() => ui.apply({ second: m.file }, `Load ${short(m.file)} beside ${short(status.settings.model)}?`)}>Add to mix</button>
-              )
-            ) : m.file === status.settings.model ? (
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium" style={{ color: "var(--ok)" }} title="Also the model that starts with the server">
-                <span className="dot" style={{ width: 6, height: 6, background: "var(--ok)" }} />Loaded
-              </span>
-            ) : (
-              <button className="btn btn-sm" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load</button>
-            )}
-          </Card>
-        ))}
-        {published.map((m) => (
-          <Offered key={`${m.repo}/${m.file}`} m={m} catalog={catalog} />
-        ))}
-        {!rows.length && !published.length && (
-          <div className="col-span-full py-16 text-center" style={{ color: "var(--ink-mut)" }}>No models found.</div>
-        )}
-      </div>
-      </div>
-      </div>
+      {!!(sorted.length || published.length) && (
+        <Table head={[["Model"], ["Size"], ["Context"], ["Modality"], ["", true]]}>
+          {sorted.map((m) => {
+            const decides = m.task === "decision"
+            return (
+              <Line key={m.file} file={m.file} title={(repoOf(m.file) ?? modelName(m)).split("/").pop()!} model={m} size={gigabytes(m.bytes)}
+                context={decides ? "4k" : <Served repo={repoOf(m.file)} set={k(status.settings.context)} />} kind={decides ? "Decisions" : modality(m)}>
+                {m.file === status.settings.model ? <InUse>{second ? "Writes" : "Loaded"}</InUse>
+                  : m.file === status.settings.second ? (
+                    <span className="inline-flex items-center gap-3">
+                      <InUse>Decides</InUse>
+                      <button className="btn btn-sm" onClick={() => ui.apply({ second: "" }, `Remove ${short(m.file)} from the mix?`)}>Remove</button>
+                    </span>
+                  ) : decides ? (
+                    <button className="btn btn-sm" onClick={() => ui.apply({ second: m.file }, `Load ${short(m.file)} beside ${short(status.settings.model)}?`)}>Add to mix</button>
+                  ) : (
+                    <button className="btn btn-sm" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load</button>
+                  )}
+              </Line>
+            )
+          })}
+          {published.map((m) => (
+            <Offered key={`${m.repo}/${m.file}`} m={m} catalog={catalog} />
+          ))}
+        </Table>
+      )}
+      {!rows.length && !published.length && (
+        <div className="py-16 text-center" style={{ color: "var(--ink-mut)" }}>No models found.</div>
+      )}
 
       <div className="px-8 py-4 text-[12px]" style={{ color: "var(--ink-mut)" }} role="status">
         {catalog.error ? <span style={{ color: "var(--warn)" }}>{catalog.error}</span>

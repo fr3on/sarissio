@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { count as grouped } from "@/lib/format"
 import { Seg, num, td } from "@/components/bits"
 import { Inspector, Pill } from "@/components/Inspector"
 import { cacheShare, flags, group, keyed, parseLine, running, windowStart, type Item, type Level, type Line, type Request, type Source } from "@/lib/logs"
@@ -230,7 +231,7 @@ export function Logs({ ui, view }: { ui: Ui; view: LogView }) {
         </div>
         <div className="flex items-center gap-3">
           {raw && <button className="text-[11.5px] bg-transparent border-0 p-0 cursor-pointer hover:underline" style={{ color: "var(--ink-mut)" }} onClick={() => setWrap(!wrap)}>Wrap: {wrap ? "On" : "Off"}</button>}
-          <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{shown.length} {raw ? "lines" : "rows"}</span>
+          <span className="mono text-[11px]" style={{ color: "var(--ink-mut)" }}>{grouped(shown.length)} {raw ? "lines" : "rows"}</span>
         </div>
       </div>
 
@@ -288,7 +289,7 @@ export function Logs({ ui, view }: { ui: Ui; view: LogView }) {
                 return (
                   <tr key={item.key} className={rowClass(item)} style={rowStyle(item)} onClick={pick(item)}>
                     <td className={time} style={{ color: "var(--ink-mut)" }}>{l.ts}</td>
-                    <td className={`${td} whitespace-nowrap`}>{r.short}{r.messages !== null && <span className="ml-2" style={{ color: "var(--ink-mut)" }}>{r.messages} msgs</span>}</td>
+                    <td className={`${td} whitespace-nowrap`}>{r.short}{r.messages !== null && <span className="ml-2" style={{ color: "var(--ink-mut)" }}>{grouped(r.messages)} msgs</span>}</td>
                     <td className={num}>{n(r.prompt)}</td>
                     <td className={`${num} whitespace-nowrap`}>
                       {share === null ? "—" : <><span className="inline-block w-[42px] h-[5px] mr-1.5 rounded-full overflow-hidden align-middle" style={{ background: "var(--bg-hover)" }}><span className="block h-full" style={{ width: `${share}%`, background: "var(--ok)" }} /></span>{share}%</>}
@@ -307,7 +308,7 @@ export function Logs({ ui, view }: { ui: Ui; view: LogView }) {
           {!shown.length && !note && <div className="py-16 text-center text-[12.5px]" style={{ color: "var(--ink-mut)" }}>No log lines match.</div>}
         </div>
         {chosen && about && (
-          <Inspector place={`${at + 1}/${shown.length}`} onClose={() => setPicked(null)} onStep={(by) => setPicked(shown[Math.max(0, Math.min(shown.length - 1, at + by))].key)}
+          <Inspector place={`${grouped(at + 1)}/${grouped(shown.length)}`} onClose={() => setPicked(null)} onStep={(by) => setPicked(shown[Math.max(0, Math.min(shown.length - 1, at + by))].key)}
             head={about.req
               ? <span className="mono text-[11.5px] font-semibold">{about.req.short}<Ended item={about} /></span>
               : <span className="mono text-[11px] font-semibold" style={{ color: LEVEL[about.lvl] }}>{about.lvl}</span>}

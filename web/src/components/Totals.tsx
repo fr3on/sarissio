@@ -1,10 +1,10 @@
-import { k, secs } from "@/lib/format"
+import { k, secs, count as grouped } from "@/lib/format"
 import { totals, type Recorded } from "@/lib/past"
 
 export function Totals({ requests }: { requests: Recorded[] }) {
   const t = totals(requests)
   const items = [
-    ["Requests", String(requests.length)],
+    ["Requests", grouped(requests.length)],
     ["Tokens read", k(t.read)],
     ["Tokens written", k(t.written)],
     ["From cache", t.cached === null ? "—" : `${Math.round(100 * t.cached)}%`],

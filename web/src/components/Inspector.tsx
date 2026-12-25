@@ -1,3 +1,4 @@
+import { count as grouped } from "@/lib/format"
 import { ChevronDown, ChevronUp, X } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 
@@ -48,7 +49,7 @@ export function Pill(props: { on: boolean; label: string; count: number; dot?: s
     <button onClick={onClick} aria-pressed={on} className="h-[28px] px-2.5 rounded-full b-all inline-flex items-center gap-1.5 text-[11.5px] font-medium cursor-pointer"
       style={on ? { background: "var(--ink)", color: "var(--bg-canvas)", borderColor: "var(--ink)" } : { background: "var(--bg-canvas)", color: "var(--ink-sec)" }}>
       {dot && <span className="dot" style={{ width: 6, height: 6, background: on ? "currentColor" : dot }} />}
-      {label}<span className="mono text-[10.5px]" style={{ opacity: 0.7 }}>{count}</span>
+      {label}<span className="mono text-[10.5px]" style={{ opacity: 0.7 }}>{grouped(count)}</span>
     </button>
   )
 }
