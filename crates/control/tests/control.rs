@@ -213,8 +213,9 @@ fn settings_are_checked_applied_and_restored() {
     );
     assert!(run("status", "").contains(r#""second":"d.rad""#));
     // An amount of chat memory can be chosen, and handed back to automatic.
-    run("apply", r#"{"settings":{"room":300000}}"#);
-    assert!(run("status", "").contains(r#""room":300000"#));
+    assert!(run("apply", r#"{"settings":{"room":70000}}"#).contains("at least one full chat"));
+    run("apply", r#"{"settings":{"room":900000}}"#);
+    assert!(run("status", "").contains(r#""room":900000"#));
     run("apply", r#"{"settings":{"room":0}}"#);
     assert!(run("status", "").contains(r#""room":0"#));
 

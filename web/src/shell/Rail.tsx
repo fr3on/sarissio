@@ -1,3 +1,4 @@
+import { useCard } from "@/lib/card"
 import { Search as SearchIcon } from "lucide-react"
 import { useState } from "react"
 import { projectOf, type Chat } from "@/lib/chats"
@@ -20,6 +21,7 @@ type Props = {
 
 /** The menu on the left: pages, projects and the card. */
 export function Rail({ page, project, chats, status, now, search, go, setProject }: Props) {
+  const gpuCard = useCard()
   const [filter, setFilter] = useState("")
   // The projects worked in last come first.
   const groups = new Map<string, Chat[]>()
@@ -74,7 +76,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
           <div id="rail-footer" className="b-t pt-3 mt-3 px-1.5 flex flex-col gap-2">
             <button className="w-full flex items-center justify-between gap-2 bg-transparent border-0 p-0 cursor-pointer text-left hover:opacity-75" onClick={() => go("overview")} title="Open overview">
               <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: "var(--ink)" }}>
-                <span className="dot" style={{ width: 6, height: 6, background: now.tone }} />1× R9700
+                <span className="dot" style={{ width: 6, height: 6, background: now.tone }} />1× {gpuCard.short}
               </span>
               <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{gpu ? `${gpu.temp}°C · ${gpu.watts}W` : "—"}</span>
             </button>

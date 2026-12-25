@@ -88,7 +88,8 @@ pub(super) fn outcome(result: &Json) -> (&'static str, String) {
     } else {
         (
             "restored",
-            "The engine did not work with these settings. The previous ones are back.".into(),
+            "The engine did not work with these settings, and the previous ones are back. A model too big for the card can stall while loading; the engine log says more."
+                .into(),
         )
     }
 }

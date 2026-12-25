@@ -114,8 +114,10 @@ fn set_size(paths: &Paths, tokens: i64) -> Result<()> {
     if with_size(&plain, tokens)? == plain {
         return Err("chat memory: the settings file already sets flex by hand".into());
     }
+    // The engine gives no less than one full chat, so a small first ask hides how much it
+    // counts as other than chat: a second correction settles it.
     let mut asked = tokens;
-    for _ in 0..2 {
+    for _ in 0..3 {
         put(&paths.yaml, &with_size(&plain, asked)?)?;
         restart_engine()?;
         if !wait_for_engine(paths)? || !second_loaded(paths) {

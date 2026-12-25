@@ -1,3 +1,5 @@
+import { remote } from "@/lib/studio"
+import { useCard } from "@/lib/card"
 import { useEffect, useState, type ReactNode } from "react"
 import { navigate, to, useRoute } from "@/lib/router"
 import { AccountForm, Logo } from "@/components/AccountForm"
@@ -31,6 +33,7 @@ type Props = { session: Session; onAccount: () => void; status?: Status; ui?: Ui
 
 /** The full-page setup. Without an account only the first step can be used. */
 export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
+  const gpuCard = useCard()
   // Each step has its own address: /setup/model and so on.
   const route = useRoute()
   const named = STEPS.findIndex(([name]) => name.toLowerCase() === (route.page === "setup" ? route.arg : ""))
@@ -97,7 +100,7 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
         </div>
         {value && status && (
           <div className="hidden lg:flex flex-col gap-1.5 b-t pt-5 mono text-[11px]" style={{ color: "var(--ink-mut)" }}>
-            {([["Card", status.gpu ? `R9700 · ${(status.gpu.total / 2 ** 30).toFixed(1)} GB` : "R9700"], ["Model", value.model], ["Limits", `${k(value.context)} · ${value.seqs} slots`]] as const).map(([name, v]) => (
+            {([["Card", status.gpu ? `${gpuCard.short} · ${(status.gpu.total / 2 ** 30).toFixed(1)} GB` : gpuCard.short], ["Model", value.model], ["Limits", `${k(value.context)} · ${value.seqs} slots`]] as const).map(([name, v]) => (
               <div key={name} className="flex justify-between gap-2"><span>{name}</span><span className="truncate" style={{ color: "var(--ink)" }}>{v}</span></div>
             ))}
           </div>
@@ -163,6 +166,15 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
               )}
             </>
           )}
+          {step === 2 && status && value && (
+            <label className="flex items-start gap-2.5 mt-5 pt-4 b-t cursor-pointer text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={value.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.checked })} />
+              <span>
+                Require an API key for the models port
+                <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>Without it, anyone on your network can use the model. With it, each agent needs the key; you get it in the last step.</span>
+              </span>
+            </label>
+          )}
           {step === 3 && (
             <>
               {head("Bring your chats", "Run the sync program on the computer with your chats, then switch on the projects to keep on the server. Keys are removed by pattern (it can miss some).")}
@@ -172,6 +184,12 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
           {step === 4 && status && ui && (
             <>
               {head("Connect your coding agent", <>Use this address and the model name <span className="mono">sarissio</span>.</>)}
+              {status.settings.auth && (
+                <div className="flex items-center justify-between gap-3 flex-wrap mb-4 p-3 rounded-[10px] b-all text-[12.5px]">
+                  <span>Your agents need the API key.</span>
+                  <button className="btn btn-sm" onClick={() => void remote<{ key: string }>("key").then((r) => (r.error ? ui.toast(r.error) : ui.copy(r.key, "API key copied")))}>Copy API key</button>
+                </div>
+              )}
               <AgentGrid status={status} copy={ui.copy} />
             </>
           )}
