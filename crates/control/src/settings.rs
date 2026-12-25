@@ -260,6 +260,10 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     if value.room != 0 && !(65536..=4194304).contains(&value.room) {
         return Err(rooms.into());
     }
+    // The engine keeps room for one full chat whatever it is told.
+    if value.room != old.room && value.room != 0 && value.room < value.context / 1000 * 1000 {
+        return Err("chat memory: at least one full chat; lower the context size to go below that".into());
+    }
     let timeouts = "stalled client timeout: 30 to 900 seconds";
     value.timeout = int("timeout", old.timeout, timeouts)?;
     if value.timeout != old.timeout && !(30..=900).contains(&value.timeout) {

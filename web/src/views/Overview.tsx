@@ -1,3 +1,4 @@
+import { useCard } from "@/lib/card"
 import { useState } from "react"
 import { Empty, Label, Seg, Table, num, td } from "@/components/bits"
 import { BaseLogo } from "@/components/BaseLogo"
@@ -42,6 +43,7 @@ function Half({ base, name, job, state, detail, busy }: { base: string; name: st
 }
 
 export function Overview({ status, samples, ui }: { status: Status; samples: Sample[]; ui: Ui }) {
+  const gpuCard = useCard()
   const { gpu, engine, gateway, settings } = status
   const active = gateway?.active ?? []
   const used = engine?.kv_tokens_used ?? 0
@@ -102,9 +104,9 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 mt-5 py-4 b-t">
             {([
-              ["GPU busy", gpu ? `${gpu.busy}%` : "—", "Radeon AI PRO R9700"],
-              ["Temperature", gpu ? `${gpu.temp}°C` : "—", "Radeon AI PRO R9700"],
-              ["Power", gpu ? `${gpu.watts} W` : "—", "Radeon AI PRO R9700"],
+              ["GPU busy", gpu ? `${gpu.busy}%` : "—", gpuCard.name],
+              ["Temperature", gpu ? `${gpu.temp}°C` : "—", gpuCard.name],
+              ["Power", gpu ? `${gpu.watts} W` : "—", gpuCard.name],
               ["VRAM", gpu ? `${gb(gpu.used)} / ${gb(gpu.total)} GB` : "—", "It always looks full: the engine reserves it"],
             ] as const).map(([name, value, help]) => (
               <div key={name} title={help}>
@@ -194,7 +196,7 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
           <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{range === 5 ? "last 5 minutes" : past ? (past.error ?? `${count(past.total)} requests${past.failed ? ` · ${count(past.failed)} failed` : ""}`) : "Loading…"}</span>
         </div>
         <div className="grid grid-cols-2 gap-2 py-3.5">
-          <Spark tile label="GPU busy" samples={charts} span={span} pick={(s) => s.busy} max={100} color="var(--ok)" note="R9700" format={(v) => `${Math.round(v)}%`} />
+          <Spark tile label="GPU busy" samples={charts} span={span} pick={(s) => s.busy} max={100} color="var(--ok)" note={gpuCard.short} format={(v) => `${Math.round(v)}%`} />
           <Spark tile label="Writing" samples={charts} span={span} pick={(s) => s.speed} color="var(--accent)" note="decode" format={(v) => `${v.toFixed(1)} tok/s`} />
           <Spark tile label="Reading" samples={charts} span={span} pick={(s) => s.read} color="var(--warn)" note="prefill" format={(v) => `${Math.round(v).toLocaleString()} tok/s`} />
           <Spark tile label="Context" samples={charts} span={span} pick={(s) => (s.context === null ? null : (s.context * total) / 100)} max={total} color="var(--accent)" note="pool" format={(v) => k(Math.round(v))} />

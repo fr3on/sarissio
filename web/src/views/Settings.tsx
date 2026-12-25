@@ -1,3 +1,4 @@
+import { useCard } from "@/lib/card"
 import { useEffect, useState } from "react"
 import { Label, Seg } from "@/components/bits"
 import { AgentGrid } from "@/components/AgentGrid"
@@ -181,6 +182,7 @@ function AgentsAtOnce({ value, model, pool, set }: { value: number; model: strin
 }
 
 export function Settings(props: { session: Session; status: Status; ui: Ui; theme: Theme; setTheme: (t: Theme) => void; section: Section; onImported: () => void; samples: Sample[] }) {
+  const gpuCard = useCard()
   const { session, status, ui, theme, setTheme, section, onImported } = props
   const current = status.settings
   const [draft, setDraft] = useState<Partial<Values>>({})
@@ -282,7 +284,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
 
           <div hidden={section !== "memory"} className="space-y-5">
             <Group title="Cluster devices" help="One GPU detected. Splitting and balance appear with a second card.">
-              <Row title="Radeon AI PRO R9700" help={status.gpu ? `${gb(status.gpu.used)} of ${gb(status.gpu.total)} GB in use. The engine reserves it all.` : "No reading."}>
+              <Row title={gpuCard.name} help={status.gpu ? `${gb(status.gpu.used)} of ${gb(status.gpu.total)} GB in use. The engine reserves it all.` : "No reading."}>
                 <label className="switch" title="The only card cannot be switched off"><input type="checkbox" checked disabled readOnly aria-label="Use this card" /><span className="switch-track" style={{ opacity: 0.6 }}><span className="switch-knob" /></span></label>
                 <Mono>{status.gpu ? `${status.gpu.busy}% · ${status.gpu.temp}°C · ${status.gpu.watts}W` : "no reading"}</Mono>
               </Row>
@@ -296,7 +298,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                     options={[["auto", "Automatic"], ["one", "Only one full chat"], ["own", "Custom"]]} />
                   {!!value.room && (
                     <>
-                      <input type="number" className="mono w-[90px]" min={66} max={4096} step={16} value={Math.round(value.room / 1000)} onChange={(e) => set({ room: Math.max(1, Number(e.target.value)) * 1000 })} aria-label="Chat memory in thousands of tokens" />
+                      <input type="number" className="mono w-[90px]" min={Math.floor(value.context / 1000)} max={4096} step={16} value={Math.round(value.room / 1000)} onChange={(e) => set({ room: Math.max(1, Number(e.target.value)) * 1000 })} aria-label="Chat memory in thousands of tokens" />
                       <span className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>k tokens</span>
                     </>
                   )}
@@ -384,7 +386,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             pending={changed.length}
             tiles={[["context", k(value.context), "context" in changes], ["agents at once", String(value.seqs), "seqs" in changes], ["tokens each", pool ? k(pool / current.seqs) : "—"]]}
             memory={{ total: card || 0, parts: rest === null ? null : [["Model", weights!, "var(--accent)"], ["Token cache", cache!, "var(--ok)"], ["Buffers & free", rest, "var(--warn)"]] }}
-            server={[["Token pool", pool ? k(pool) : "—"], ["Active GPUs", "1× R9700"], ["Split mode", (status.cards ?? 1) < 2 ? "single card" : SPLITS.find((m) => m.id === value.split)?.name ?? "automatic", "split" in changes], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
+            server={[["Token pool", pool ? k(pool) : "—"], ["Active GPUs", `1× ${gpuCard.short}`], ["Split mode", (status.cards ?? 1) < 2 ? "single card" : SPLITS.find((m) => m.id === value.split)?.name ?? "automatic", "split" in changes], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
             hardware={parts}
           />
           <div className="pt-4 b-t flex flex-col gap-2.5">

@@ -1,3 +1,4 @@
+import { useCard } from "@/lib/card"
 import { useEffect, useState, type ReactNode } from "react"
 import { BaseLogo } from "@/components/BaseLogo"
 import { Table, td } from "@/components/bits"
@@ -73,6 +74,7 @@ function Offered({ m, catalog }: { m: Published; catalog: ReturnType<typeof useC
 }
 
 export function Models({ status, ui }: { status: Status; ui: Ui }) {
+  const gpuCard = useCard()
   const [query, setQuery] = useState("")
   const catalog = useCatalog()
   const [sizing, setSizing] = useState(false)
@@ -102,7 +104,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
         <h1 className="text-[20px] font-semibold tracking-[-0.025em] m-0">Models</h1>
         <div className="mono text-[11.5px] mt-1" style={{ color: "var(--ink-mut)" }}>
           {gigabytes(used)} in models{status.disk && ` · ${gigabytes(status.disk.free)} free on disk`}
-          {status.gpu && ` · R9700 (${(status.gpu.total / 2 ** 30).toFixed(1)} GB VRAM)`}
+          {status.gpu && ` · ${gpuCard.short} (${(status.gpu.total / 2 ** 30).toFixed(1)} GB VRAM)`}
         </div>
       </div>
 
