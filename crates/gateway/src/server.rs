@@ -1,13 +1,14 @@
 //! Accepting connections: one thread each. Those over the limit wait their turn.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use sarissio_common::history;
 use sarissio_common::json::Json;
+use sarissio_common::tls::{Accepted, Certificates, Conn};
 
 use crate::config::Limits;
 use crate::{http, lock, sampler, Gateway};
@@ -95,7 +96,7 @@ impl Drop for Slot {
     }
 }
 
-fn turn_away(client: &TcpStream) {
+fn turn_away(client: &Conn) {
     http::respond(
         client,
         "503 Service Unavailable",
@@ -122,6 +123,7 @@ impl Gateway {
             counts: Mutex::default(),
             left: Condvar::new(),
         });
+        let certificates = Arc::new(Certificates::new(self.config.tls.clone()));
         for client in listener.incoming() {
             let client = match client {
                 Ok(client) => client,
@@ -136,16 +138,31 @@ impl Gateway {
                 continue;
             };
             if !door.join(from) {
-                turn_away(&client);
+                // Over TLS an answer needs a handshake, which must not hold up this loop.
+                if certificates.current().is_none() {
+                    turn_away(&Conn::plain(client));
+                }
                 continue;
             }
             let (door, gateway) = (Arc::clone(&door), Arc::clone(&self));
+            let certificates = Arc::clone(&certificates);
             let started = thread::Builder::new().spawn(move || {
-                if !door.enter(from) {
-                    return turn_away(&client);
+                let entered = door.enter(from);
+                let _slot = entered.then(|| Slot(door, from));
+                match Conn::accept(client, &certificates) {
+                    Ok(Accepted::Ready(client)) if entered => gateway.handle(&client),
+                    Ok(Accepted::Ready(client)) => {
+                        // Reading first completes a TLS handshake, or the answer never leaves.
+                        let _ = client.tcp().set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = http::read_head(&client);
+                        turn_away(&client)
+                    }
+                    Ok(Accepted::Refused(client)) => {
+                        http::respond_error(&client, "403 Forbidden", "use https:// for this server");
+                        http::linger(&client);
+                    }
+                    Err(_) => {}
                 }
-                let _slot = Slot(door, from);
-                gateway.handle(&client);
             });
             if let Err(e) = started {
                 eprintln!("cannot start a thread: {e}");

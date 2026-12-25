@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
-use std::net::{IpAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use super::files::{self, downloads};
 use super::reply::{answer_with, reply};
 use super::{App, NAME};
 use sarissio_common::deadline::Deadline;
+use sarissio_common::tls::{self, Accepted, Certificates, Conn};
 
 use crate::auth::same;
 use crate::history::History;
@@ -34,9 +35,9 @@ pub(crate) const BUSY: (usize, usize) = (96, 24);
 pub(crate) const OPEN: [&str; 3] = ["/api/session", "/api/setup", "/api/login"];
 
 impl App {
-    pub(crate) fn answer(&self, stream: &TcpStream) -> std::io::Result<()> {
-        let from = stream.peer_addr()?.ip();
-        stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    pub(crate) fn answer(&self, stream: &Conn) -> std::io::Result<()> {
+        let from = stream.tcp().peer_addr()?.ip();
+        stream.tcp().set_write_timeout(Some(Duration::from_secs(30)))?;
         let mut reader = BufReader::new(Deadline::new(stream, IDLE, HEAD_TIME).take(64 * 1024));
         let mut line = String::new();
         reader.read_line(&mut line)?;
@@ -64,11 +65,15 @@ impl App {
                 "origin" => origin = Some(value.to_owned()),
                 "content-length" => length = value.parse::<usize>().ok(),
                 "cookie" => {
-                    session = value
-                        .split(';')
-                        .find_map(|c| c.trim().strip_prefix("sarissio="))
-                        .unwrap_or("")
-                        .to_owned();
+                    // Over TLS the cookie has another name: a browser will not let a plain
+                    // page replace a Secure one.
+                    let of = |name: &str| value.split(';').find_map(|c| c.trim().strip_prefix(name));
+                    let kept = if stream.secure() {
+                        of("sarissio_tls=")
+                    } else {
+                        of("sarissio=")
+                    };
+                    session = kept.unwrap_or("").to_owned();
                 }
                 _ => {}
             }
@@ -139,6 +144,19 @@ impl App {
                         &std::fs::read(file)?,
                         Some(attach),
                     );
+                }
+                // The certificate to trust for HTTPS. It is public: every handshake gives it away.
+                if path == "/ca.pem" {
+                    return match std::fs::read(tls::folder().join("ca.pem")) {
+                        Ok(data) => answer_with(
+                            stream,
+                            "200 OK",
+                            "application/x-pem-file",
+                            &data,
+                            Some("Content-Disposition: attachment; filename=\"sarissio-ca.pem\"\r\n".into()),
+                        ),
+                        Err(_) => plain("404 Not Found", "not found"),
+                    };
                 }
                 // Every page of the app has its own address; they all start from the same file.
                 let mut parts = path.strip_prefix('/').unwrap_or("-").split('/');
@@ -222,7 +240,10 @@ impl App {
                     let (result, mut cookie) = done.unwrap_or_else(|e| (jv::error(e), None));
                     // Behind TLS the browser must never send it in the clear.
                     if https {
-                        cookie = cookie.map(|c| c.replacen("; HttpOnly", "; Secure; HttpOnly", 1));
+                        cookie = cookie.map(|c| {
+                            c.replacen("sarissio=", "sarissio_tls=", 1)
+                                .replacen("; HttpOnly", "; Secure; HttpOnly", 1)
+                        });
                     }
                     return answer_with(
                         stream,
@@ -245,12 +266,13 @@ impl App {
 
 pub(crate) fn listen(app: App, address: &str) -> Result<(), String> {
     let listener = TcpListener::bind(address).map_err(|e| format!("{address}: {e}"))?;
-    accept(Arc::new(app), listener);
+    accept(Arc::new(app), listener, Certificates::new(Some(tls::folder())));
     Ok(())
 }
 
-pub(crate) fn accept(app: Arc<App>, listener: TcpListener) {
+pub(crate) fn accept(app: Arc<App>, listener: TcpListener, certificates: Certificates) {
     let open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
+    let certificates = Arc::new(certificates);
     for stream in listener.incoming().flatten() {
         let Ok(from) = stream.peer_addr().map(|a| a.ip()) else {
             continue;
@@ -262,14 +284,22 @@ pub(crate) fn accept(app: Arc<App>, listener: TcpListener) {
             }
             *open.entry(from).or_default() += 1;
         }
-        let (app, open) = (app.clone(), open.clone());
+        let (app, open, certificates) = (app.clone(), open.clone(), certificates.clone());
         // Errors here are a browser that went away; requests carry search words, so no logs.
         std::thread::spawn(move || {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.answer(&stream)));
-            // Take what was not read before closing, or the answer can be lost with it.
-            let _ = stream.shutdown(std::net::Shutdown::Write);
-            let rest = Deadline::new(&stream, Duration::from_millis(500), Duration::from_secs(2));
-            let _ = std::io::copy(&mut rest.take(MAX_BODY as u64), &mut std::io::sink());
+            let accepted = Conn::accept(stream, &certificates);
+            if let Ok(Accepted::Ready(stream) | Accepted::Refused(stream)) = &accepted {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &accepted {
+                    Ok(Accepted::Refused(_)) => {
+                        reply(stream, "403 Forbidden", "text/plain", b"use https:// for this server")
+                    }
+                    _ => app.answer(stream),
+                }));
+                // Take what was not read before closing, or the answer can be lost with it.
+                stream.shutdown(std::net::Shutdown::Write);
+                let rest = Deadline::new(stream.tcp(), Duration::from_millis(500), Duration::from_secs(2));
+                let _ = std::io::copy(&mut rest.take(MAX_BODY as u64), &mut std::io::sink());
+            }
             if let Some(n) = open.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&from) {
                 *n -= 1;
             }

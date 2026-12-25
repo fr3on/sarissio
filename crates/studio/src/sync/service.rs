@@ -59,7 +59,7 @@ fn plist(program: &Path, server: &str, log: &Path) -> String {
 <plist version="1.0"><dict>
   <key>Label</key><string>{LABEL}</string>
   <key>ProgramArguments</key><array>
-    <string>{program}</string><string>sync</string><string>--server</string><string>http://{server}</string>
+    <string>{program}</string><string>sync</string><string>--server</string><string>{server}</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -72,7 +72,7 @@ fn plist(program: &Path, server: &str, log: &Path) -> String {
 
 fn unit(program: &Path, server: &str) -> String {
     format!(
-        "[Unit]\nDescription=Send chats to Sarissio\n\n[Service]\nExecStart=\"{}\" sync --server http://{server}\n\
+        "[Unit]\nDescription=Send chats to Sarissio\n\n[Service]\nExecStart=\"{}\" sync --server {server}\n\
          Restart=always\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n",
         program.display()
     )
@@ -168,10 +168,10 @@ mod tests {
     #[test]
     fn the_service_files_name_the_program_and_the_server() {
         let program = Path::new("/home/a&b/sarissio-sync");
-        let mac = plist(program, "box:25600", Path::new("/tmp/sync.log"));
+        let mac = plist(program, "http://box:25600", Path::new("/tmp/sync.log"));
         assert!(mac.contains("<string>/home/a&amp;b/sarissio-sync</string>"));
         assert!(mac.contains("<string>http://box:25600</string>"));
-        assert!(unit(program, "box:25600")
+        assert!(unit(program, "http://box:25600")
             .contains("ExecStart=\"/home/a&b/sarissio-sync\" sync --server http://box:25600\n"));
     }
 }

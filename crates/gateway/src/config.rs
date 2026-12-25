@@ -62,6 +62,8 @@ pub struct Config {
     pub hold: bool,
     /// Have the writing model look again at what the decision model doubts.
     pub review: bool,
+    /// Where a certificate for HTTPS is looked for; none, and only plain HTTP is spoken.
+    pub tls: Option<PathBuf>,
 }
 
 impl Config {
@@ -81,11 +83,13 @@ impl Config {
             history: None,
             hold: false,
             review: false,
+            tls: None,
         }
     }
 
     pub fn from_args(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut config = Self::new("");
+        config.tls = Some(sarissio_common::tls::folder());
         while let Some(arg) = args.next() {
             let mut value = || args.next().ok_or(format!("{arg} needs a value"));
             match arg.as_str() {

@@ -15,7 +15,10 @@ export function SyncAgent() {
   const host = session.server ? location.host : `${session.ssh.split("@").pop() || "<server>"}:25600`
   const name = os === "macos" ? "SarissioSync.dmg" : "sarissio-linux-x86_64"
   const there = session.downloads.includes(name)
-  const run = `~/.local/bin/sarissio-sync sync --server http://${host}`
+  // The app on your computer cannot tell; its server is then taken to speak plain HTTP.
+  const secure = session.server && location.protocol === "https:"
+  const address = `${secure ? "https" : "http"}://${host}`
+  const run = `~/.local/bin/sarissio-sync sync --server ${address}`
   // The shell reads all of it as one line, so pasting it cannot feed the next line to the key prompt.
   // The key is typed once, is not shown, and stays out of the shell's history and the process list.
   const command = [
@@ -23,7 +26,7 @@ export function SyncAgent() {
     `{ [ "$(uname -sm)" = "Linux x86_64" ] || { echo 'This command is for Linux (x86_64). On a Mac, download Sarissio Sync.'; false; }; }`,
     `mkdir -p ~/.local/bin`,
     `printf 'Sync key: ' && read -rs K && echo`,
-    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS -H @- -o ~/.local/bin/sarissio-sync http://${host}/download/sarissio-linux-x86_64`,
+    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS${secure ? " --cacert ~/Downloads/sarissio-ca.pem" : ""} -H @- -o ~/.local/bin/sarissio-sync ${address}/download/sarissio-linux-x86_64`,
     `chmod +x ~/.local/bin/sarissio-sync`,
     `printf '%s\\n' "$K" | ${run} --new-key`,
   ].join(" && \\\n") + "; unset K"
@@ -61,12 +64,14 @@ export function SyncAgent() {
           {step(2, "Get the app", <a className="btn btn-sm btn-primary" href={`/download/${name}`} download>Download Sarissio Sync</a>,
             note("For Apple silicon. Open the download and drag Sarissio Sync onto Applications."))}
           {step(3, "Open it and connect", undefined, <>
-            <Code text={`http://${host}`} />
+            <Code text={address} />
+            {secure && note("First press Get certificate under Settings, Network on that Mac, so the file is in Downloads.")}
             {note("Click the Sarissio mark in the menu bar, enter this address and your key, and press Connect.")}
           </>)}
         </> : step(2, "Paste this in a terminal", undefined, <>
           <Code text={command} />
           {note("It asks for the key, then shows sync running. Ctrl+C stops it.")}
+          {secure && note("First press Get certificate under Settings, Network on that computer, so the file is in Downloads.")}
           <Code text={`${run} --install`} />
           {note("Run this to keep it running in the background from login.")}
         </>)}

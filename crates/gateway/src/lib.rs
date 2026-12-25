@@ -19,7 +19,6 @@ mod views;
 mod watch;
 
 use std::io;
-use std::net::TcpStream;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -27,6 +26,7 @@ use sarissio_common::history;
 use sarissio_common::json::Json;
 use sarissio_common::named;
 use sarissio_common::redact::redact;
+use sarissio_common::tls::Conn;
 
 use config::Config;
 use rewrite::{Report, Rewriter};
@@ -56,9 +56,10 @@ impl Gateway {
         })
     }
 
-    fn handle(&self, client: &TcpStream) {
+    fn handle(&self, client: &Conn) {
         let limits = self.config.limits;
-        if client.set_read_timeout(Some(limits.read)).is_err() || client.set_write_timeout(Some(limits.write)).is_err()
+        if client.tcp().set_read_timeout(Some(limits.read)).is_err()
+            || client.tcp().set_write_timeout(Some(limits.write)).is_err()
         {
             return;
         }
@@ -109,7 +110,7 @@ impl Gateway {
             Route::StatusPage => http::respond(client, "200 OK", html, &views::status::render(&self.stats, upstream)),
             Route::StatusJson => {
                 // What the agents run is told only to this machine: the app, behind its sign-in.
-                let here = match (client.peer_addr(), client.local_addr()) {
+                let here = match (client.tcp().peer_addr(), client.tcp().local_addr()) {
                     (Ok(peer), Ok(local)) => peer.ip().is_loopback() || peer.ip() == local.ip(),
                     _ => false,
                 };
@@ -133,13 +134,18 @@ impl Gateway {
                     &body,
                 );
             }
+            // The base address agents are given: opened in a browser, it says that it answers.
+            Route::Unknown if request.method == "GET" && matches!(request.path.as_str(), "/v1" | "/v1/") => {
+                let body = r#"{"status":"ok","message":"The Sarissio API is working. Give this address to your coding agent.","models":"/v1/models"}"#;
+                http::respond(client, "200 OK", "Content-Type: application/json\r\n", body);
+            }
             Route::Unknown => http::respond_error(client, "404 Not Found", "not offered here"),
         }
     }
 
     /// The engine's own list, then the models that naming one of loads. The engine's `root`
     /// is left out: it is the model's full path on the server, with the user's name in it.
-    fn list_models(&self, client: &TcpStream) {
+    fn list_models(&self, client: &Conn) {
         let answer = engine::get(&self.config.upstream, "/v1/models").and_then(|body| Json::parse(&body));
         let Some(mut list) = answer else {
             return http::respond_error(client, "502 Bad Gateway", "the model server did not answer");
@@ -239,7 +245,7 @@ impl Gateway {
         Ok(Some(hold))
     }
 
-    fn pass_on(&self, client: &TcpStream, mut request: http::Request, who: Option<String>) {
+    fn pass_on(&self, client: &Conn, mut request: http::Request, who: Option<String>) {
         // Not a status that agents retry: a retry would hide why, then swap models under
         // another agent as soon as it paused.
         let _model = match self.choose(&mut request) {
@@ -252,7 +258,7 @@ impl Gateway {
         let report = api.and_then(|api| self.rewrite(api, &mut request.body));
         // The answer may take minutes to start, and the same socket is watched
         // for the client leaving, so the read timeout has to go.
-        if client.set_read_timeout(None).is_err() {
+        if client.tcp().set_read_timeout(None).is_err() {
             return;
         }
         let start = Instant::now();
@@ -454,7 +460,7 @@ fn same_origin(host: &str, headers: &[String]) -> bool {
         .all(|(_, o)| o.trim().split_once("://").is_some_and(|(_, at)| at == host))
 }
 
-fn refuse(client: &TcpStream, error: &io::Error) {
+fn refuse(client: &Conn, error: &io::Error) {
     http::respond_error(client, "400 Bad Request", &error.kind().to_string());
     http::linger(client);
 }

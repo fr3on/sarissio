@@ -1,16 +1,17 @@
 //! Writing an answer, with the same safety headers on every one.
 
 use std::io::Write;
-use std::net::TcpStream;
+
+use sarissio_common::tls::Conn;
 
 pub(crate) const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
 
-pub(crate) fn reply(stream: &TcpStream, status: &str, kind: &str, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn reply(stream: &Conn, status: &str, kind: &str, data: &[u8]) -> std::io::Result<()> {
     answer_with(stream, status, kind, data, None)
 }
 
 pub(crate) fn answer_with(
-    mut stream: &TcpStream,
+    mut stream: &Conn,
     status: &str,
     kind: &str,
     data: &[u8],

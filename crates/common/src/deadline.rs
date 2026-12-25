@@ -5,17 +5,33 @@ use std::io::{self, Read};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-pub struct Deadline<'a> {
-    stream: &'a TcpStream,
+/// Something read off a socket: as it comes, or through TLS.
+pub trait Source {
+    fn socket(&self) -> &TcpStream;
+    fn read_through(&self, raw: &mut Deadline<'_, TcpStream>, buffer: &mut [u8]) -> io::Result<usize>;
+}
+
+impl Source for TcpStream {
+    fn socket(&self) -> &TcpStream {
+        self
+    }
+
+    fn read_through(&self, raw: &mut Deadline<'_, TcpStream>, buffer: &mut [u8]) -> io::Result<usize> {
+        raw.read_socket(buffer)
+    }
+}
+
+pub struct Deadline<'a, S: Source = TcpStream> {
+    source: &'a S,
     idle: Duration,
     until: Instant,
 }
 
-impl<'a> Deadline<'a> {
+impl<'a, S: Source> Deadline<'a, S> {
     /// No single read waits longer than `idle`, and all of them end after `whole`.
-    pub fn new(stream: &'a TcpStream, idle: Duration, whole: Duration) -> Self {
+    pub fn new(source: &'a S, idle: Duration, whole: Duration) -> Self {
         Self {
-            stream,
+            source,
             idle,
             until: Instant::now() + whole,
         }
@@ -25,15 +41,26 @@ impl<'a> Deadline<'a> {
     pub fn allow(&mut self, whole: Duration) {
         self.until = Instant::now() + whole;
     }
-}
 
-impl Read for Deadline<'_> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+    fn read_socket(&self, buffer: &mut [u8]) -> io::Result<usize> {
         let left = self.until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        self.stream.set_read_timeout(Some(left.min(self.idle)))?;
-        self.stream.read(buffer)
+        let mut socket = self.source.socket();
+        socket.set_read_timeout(Some(left.min(self.idle)))?;
+        socket.read(buffer)
+    }
+}
+
+impl<S: Source> Read for Deadline<'_, S> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        // The limit is put on the socket's reads, under any TLS.
+        let mut raw = Deadline {
+            source: self.source.socket(),
+            idle: self.idle,
+            until: self.until,
+        };
+        self.source.read_through(&mut raw, buffer)
     }
 }

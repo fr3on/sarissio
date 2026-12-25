@@ -47,7 +47,7 @@ fn nothing_is_open_without_a_session() {
     let sync = app.auth.new_sync_key().unwrap();
     let reading = app.auth.new_history_key().unwrap();
     let code = std::fs::read_to_string(app.auth.code_file()).unwrap();
-    std::thread::spawn(move || accept(Arc::new(app), listener));
+    std::thread::spawn(move || accept(Arc::new(app), listener, sarissio_common::tls::Certificates::new(None)));
     let ask = |path: &str, extra: &str, body: &str| {
         let mut stream = TcpStream::connect(&address).unwrap();
         write!(

@@ -4,7 +4,7 @@ const USAGE: &str = "usage: sarissio app [--ssh user@server] [--ssh-key file] [-
        sarissio pull [model]    on the server: list the models, or download one
        sarissio show [model]    on the server: what is known about a model
        sarissio serve --listen address:port [--name host:port]    the web app, on the server
-       sarissio sync --server http://address:port [--new-key] [--once]  send chats to it
+       sarissio sync --server http[s]://address:port [--new-key] [--once]  send chats to it
                               with --install: in the background, from login on
        sarissio sync --status | --uninstall    the background sync
        sarissio reset-account   forgotten password: run on the machine with the app

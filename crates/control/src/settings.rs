@@ -61,6 +61,8 @@ pub struct Settings {
     pub timeout: i64,
     pub keepalive: i64,
     pub auth: bool,
+    /// Whether the two ports speak TLS; on while there is a certificate.
+    pub https: bool,
 }
 
 impl Settings {
@@ -81,6 +83,7 @@ impl Settings {
             ("timeout", n(self.timeout)),
             ("keepalive", n(self.keepalive)),
             ("auth", Json::Bool(self.auth)),
+            ("https", Json::Bool(self.https)),
         ])
     }
 }
@@ -104,6 +107,7 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
         timeout: timeout.unwrap_or(TIMEOUT),
         keepalive: keepalive.unwrap_or(KEEPALIVE),
         auth: extra.contains(&"--key-file"),
+        https: crate::certificate::on(paths),
         seqs: int("max-num-seqs")?,
         context: int("max-model-len")?,
         cache: yaml_value(&text[first_model(&text)], "kv-cache-dtype")
@@ -278,6 +282,11 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
         None => {}
         Some(Json::Bool(on)) => value.auth = *on,
         Some(_) => return Err("API key: on or off".into()),
+    }
+    match new.get("https") {
+        None => {}
+        Some(Json::Bool(on)) => value.https = *on,
+        Some(_) => return Err("HTTPS: on or off".into()),
     }
     if let Some(listen) = new.get("listen") {
         value.listen = listen.as_str().unwrap_or("").trim().to_owned();
