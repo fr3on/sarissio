@@ -1,7 +1,7 @@
 //! Accepting connections: one thread each. Those over the limit wait their turn.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, TcpListener};
+use std::net::{IpAddr, Shutdown, TcpListener};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -150,7 +150,13 @@ impl Gateway {
                 let entered = door.enter(from);
                 let _slot = entered.then(|| Slot(door, from));
                 match Conn::accept(client, &certificates) {
-                    Ok(Accepted::Ready(client)) if entered => gateway.handle(&client),
+                    Ok(Accepted::Ready(client)) if entered => {
+                        gateway.handle(&client);
+                        // Over TLS an end that was not announced looks like a cut to the client.
+                        if client.secure() {
+                            client.shutdown(Shutdown::Write);
+                        }
+                    }
                     Ok(Accepted::Ready(client)) => {
                         // Reading first completes a TLS handshake, or the answer never leaves.
                         let _ = client.tcp().set_read_timeout(Some(Duration::from_secs(5)));

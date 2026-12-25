@@ -1,6 +1,7 @@
 //! Sarissio: the web app, the sync agent and the history search tool for coding agents.
 pub mod app;
 pub mod auth;
+pub mod bench;
 pub mod claude;
 pub mod errors;
 pub mod history;

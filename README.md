@@ -129,6 +129,14 @@ No chat text is sent until you switch a project on in the web app. Before that, 
 sends the computer's name and the list of projects with their chat counts and sizes, so that
 you can choose.
 
+## Measure speed
+
+```bash
+sarissio bench
+```
+
+It prints how long the first token takes, how fast prompts are read and answers written, using made-up text so nothing comes from a cache. It finds the gateway on the server by itself; from another computer give `--server`. `--agents 4` writes with four at once, and `--compare http://127.0.0.1:8080` gives a second OpenAI-compatible server, such as `llama-server`, the same prompts. If the server asks for a key, set `SARISSIO_API_KEY`.
+
 ## Use it from Codex
 
 The gateway passes on the Responses API. In `~/.codex/config.toml`:
