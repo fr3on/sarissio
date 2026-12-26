@@ -57,16 +57,30 @@ fn open(store: &Store) -> Result<Db, String> {
     Ok(db)
 }
 
-/// The chats of a project: those whose folder ends in its name.
+/// The group a chat's folder belongs to: its last part, or General for quick chats that
+/// were started without a folder of their own. The page groups the same way.
+fn group_of(folder: &str) -> &str {
+    let name = folder.rsplit('/').next().unwrap_or(folder);
+    let dated = name
+        .strip_prefix("scratch-")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    if dated || name == "Default Project" {
+        "General"
+    } else {
+        name
+    }
+}
+
+/// The chats of a project, latest first.
 fn files(db: &Db, project: &str) -> Result<Vec<Row>, String> {
-    db.query(
-        "select file, max(title), max(folder), min(id), count(*), sum(who like '%error'), max(date), max(id) from msg \
-         where file not like '%/subagents/%' group by file \
-         having coalesce(nullif(max(folder), ''), max(project)) = ?1 \
-             or substr(coalesce(nullif(max(folder), ''), max(project)), -length(?1) - 1) = '/' || ?1 \
-         order by max(date) desc",
-        &[project.into()],
-    )
+    let mut rows = db.query(
+        "select file, max(title), coalesce(nullif(max(folder), ''), max(project)), min(id), count(*), \
+             sum(who like '%error'), max(date), max(id) from msg \
+         where file not like '%/subagents/%' group by file order by max(date) desc",
+        &[],
+    )?;
+    rows.retain(|r| group_of(r.text(2)) == project);
+    Ok(rows)
 }
 
 fn session_of(file: &str) -> &str {
@@ -395,6 +409,8 @@ mod tests {
                 ("run", "`make` builds | it".to_owned(), 7)
             ]
         );
+        assert_eq!(group_of("/a/scratch-2026-12-16-cd1"), "General");
+        assert_eq!(group_of("/a/scratch-tool"), "scratch-tool");
         assert!(plain("../x").is_err() && plain("").is_err() && plain("web-shop").is_ok());
     }
 }
