@@ -1,8 +1,8 @@
 //! `sarissio bench`: how fast a server reads a prompt and writes an answer.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
-use std::path::PathBuf;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -82,7 +82,15 @@ impl Server {
     fn request(&self, method: &str, path: &str, body: &str) -> Result<Box<dyn BufRead>, String> {
         let address = &self.address;
         let cannot = |e: std::io::Error| format!("Cannot reach {address}: {e}");
-        let stream = TcpStream::connect(address).map_err(cannot)?;
+        // A server that is not there should be said so in seconds, not minutes.
+        let mut stream = Err(std::io::Error::other("no such address"));
+        for found in address.to_socket_addrs().map_err(cannot)? {
+            stream = TcpStream::connect_timeout(&found, Duration::from_secs(5));
+            if stream.is_ok() {
+                break;
+            }
+        }
+        let stream = stream.map_err(cannot)?;
         stream
             .set_read_timeout(Some(Duration::from_secs(600)))
             .map_err(cannot)?;
@@ -330,6 +338,18 @@ pub(crate) struct Found {
     pub model: String,
 }
 
+/// A page of the server, such as its status.
+pub(crate) fn read(url: &str, ca: Option<&Path>, key: Option<&str>, path: &str) -> Result<String, String> {
+    let (server, _) = with_key(url, ca.and_then(Path::to_str), key.map(str::to_owned))?;
+    let mut said = String::new();
+    server
+        .request("GET", path, "")?
+        .take(1 << 20)
+        .read_to_string(&mut said)
+        .map_err(|e| e.to_string())?;
+    Ok(said)
+}
+
 /// The server at `url`, or the one installed on this computer. It must answer.
 pub(crate) fn find(url: Option<&str>, ca: Option<&str>, key: Option<&str>) -> Result<Found, String> {
     let key = key.map(str::to_owned);
@@ -348,8 +368,8 @@ pub(crate) fn find(url: Option<&str>, ca: Option<&str>, key: Option<&str>) -> Re
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let settings = std::fs::read_to_string(home.join(".config/sarissio/sarissio-gateway.env")).unwrap_or_default();
     let plain = here(&settings);
-    // An installed gateway may speak HTTPS only.
-    ask(&plain).or_else(|first: String| ask(&plain.replacen("http://", "https://", 1)).map_err(|_| first))
+    // HTTPS first, so that a key is not sent in the clear to a server that has it.
+    ask(&plain.replacen("http://", "https://", 1)).or_else(|_| ask(&plain))
 }
 
 fn with_key(url: &str, ca: Option<&str>, key: Option<String>) -> Result<(Server, Option<PathBuf>), String> {

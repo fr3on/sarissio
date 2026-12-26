@@ -3,6 +3,7 @@
 //! The control helper does the work, as it does for the web app: it asks Hugging Face for the
 //! address and checksum, uses the saved token, and downloads in a unit of its own.
 
+use crate::ui::{say, Paint};
 use std::io::{IsTerminal, Write};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -52,7 +53,10 @@ fn ask(what: &str) -> Result<Json, String> {
 }
 
 fn table(models: &[Json]) {
-    println!("{:<34} {:>9}  On this server", "Model", "Size");
+    say(&format!(
+        "\n  {}",
+        Paint::out().dim(&format!("{:<34} {:>9}  On this server", "Model", "Size"))
+    ));
     for model in models {
         let name = key(text(model, "repo"));
         let here = if jv::truthy(model.get("installed")) {
@@ -60,9 +64,12 @@ fn table(models: &[Json]) {
         } else {
             "no"
         };
-        println!("{name:<34} {:>9}  {here}", gb(num(model, "bytes")));
+        say(&format!("  {name:<34} {:>9}  {here}", gb(num(model, "bytes"))));
     }
-    println!("\nDownload one with: sarissio pull <model>");
+    say(&format!(
+        "\n  {}\n",
+        Paint::out().dim("download one: sarissio pull <model>")
+    ));
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -134,7 +141,7 @@ pub fn show(args: &[String]) -> Result<(), String> {
         return Err(format!("No model called {wanted}. `sarissio pull` lists them."));
     };
 
-    let row = |name: &str, value: String| println!("{name:<12} {value}");
+    let row = |name: &str, value: String| say(&format!("    {}  {value}", Paint::out().dim(&format!("{name:<12}"))));
     row("Model", text(model, "file").to_owned());
     if let Some(repo) = remote.map(|m| text(m, "repo")) {
         row("Page", format!("https://huggingface.co/{repo}"));
