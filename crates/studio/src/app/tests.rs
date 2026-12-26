@@ -132,7 +132,7 @@ fn nothing_is_open_without_a_session() {
     );
     let plain = ask("/mcp", &read, list);
     assert!(
-        plain.starts_with("HTTP/1.1 200") && plain.contains("\"search\"") && !plain.contains("error_search"),
+        plain.starts_with("HTTP/1.1 200") && plain.contains("\"memory_search\"") && !plain.contains("error_search"),
         "{plain}"
     );
     assert!(

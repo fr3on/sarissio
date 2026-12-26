@@ -167,15 +167,15 @@ matters.
 
 ## Search past chats from an agent
 
-Agents can search the chats kept on the server over MCP, with two tools: `search` (one hit
-per chat and day before any second one, with `from` and `to` dates) and `read`. In the web
+Agents can search the chats kept on the server over MCP, with two tools: `memory_search` (one hit
+per chat and day before any second one, with `from` and `to` dates) and `memory_read`. In the web
 app, make a history key under Settings, Sync & Import, then add this to
 `~/.config/opencode/opencode.json`:
 
 ```json
 "mcp": {
   "servers": {
-    "history": {
+    "sarissio": {
       "type": "remote",
       "url": "http://SERVER:25600/mcp",
       "oauth": false,

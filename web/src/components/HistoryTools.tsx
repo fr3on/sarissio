@@ -16,7 +16,7 @@ export function HistoryTools() {
   if (!session) return null
 
   const base = session.server ? location.origin : `http://${session.ssh.split("@").pop() || "<server>"}:25600`
-  const config = JSON.stringify({ mcp: { servers: { history: { type: "remote", url: `${base}/mcp${web ? "?web=1" : ""}`, oauth: false, codemode: false, headers: { Authorization: `Bearer ${key}` } } } } }, null, 2)
+  const config = JSON.stringify({ mcp: { servers: { sarissio: { type: "remote", url: `${base}/mcp${web ? "?web=1" : ""}`, oauth: false, codemode: false, headers: { Authorization: `Bearer ${key}` } } } } }, null, 2)
 
   async function change(todo: "new" | "remove") {
     setError("")

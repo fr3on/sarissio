@@ -14,7 +14,7 @@ const CHUNK: usize = 1500;
 const SNIPPET: usize = 400;
 const WINDOW: usize = 4000;
 /// How many matches are looked at before repeats are merged.
-const POOL: i64 = 2000;
+const POOL: i64 = 300;
 pub const MOST: i64 = 12;
 
 pub struct History {
@@ -221,6 +221,52 @@ impl History {
         days: (&str, &str),
         limit: usize,
     ) -> Result<Option<Vec<Hit>>, String> {
+        // A project is where to look first, not the only place: what was solved elsewhere counts.
+        let Some(mut found) = self.shared(query, project, days, limit)? else {
+            return Ok(None);
+        };
+        if project.is_empty() {
+            return Ok(Some(found));
+        }
+        // Two places in three stay with the project, as long as it has that many.
+        let elsewhere = self.shared(query, "", days, limit)?.unwrap_or_default();
+        let have: HashSet<String> = found.iter().map(|hit| hit.id.clone()).collect();
+        let others: Vec<Hit> = elsewhere.into_iter().filter(|hit| !have.contains(&hit.id)).collect();
+        found.truncate(limit - others.len().min(limit / 3));
+        found.extend(others.into_iter().take(limit - found.len()));
+        Ok(Some(found))
+    }
+
+    /// Places shared between what was said and everything, within `project` if one is given.
+    fn shared(&self, query: &str, project: &str, days: (&str, &str), limit: usize) -> Result<Option<Vec<Hit>>, String> {
+        // Tool calls and their output are most of the records and crowd out what was said, so
+        // the places are shared in turn: the best of what was said, then the best of anything.
+        let Some(said) = self.ranked(query, project, days, limit, true)? else {
+            return Ok(None);
+        };
+        let any = self.ranked(query, project, days, limit, false)?.unwrap_or_default();
+        let (mut said, mut any) = (said.into_iter(), any.into_iter());
+        let (mut found, mut have) = (Vec::new(), HashSet::new());
+        loop {
+            let next = [said.next(), any.next()];
+            if next.iter().all(Option::is_none) {
+                break;
+            }
+            found.extend(next.into_iter().flatten().filter(|hit| have.insert(hit.id.clone())));
+        }
+        found.truncate(limit);
+        Ok(Some(found))
+    }
+
+    /// The best hits, of everything or only of what a person or the model said.
+    fn ranked(
+        &self,
+        query: &str,
+        project: &str,
+        days: (&str, &str),
+        limit: usize,
+        said_only: bool,
+    ) -> Result<Option<Vec<Hit>>, String> {
         let words: Vec<String> = query
             .split(|c: char| !(c.is_alphanumeric() || c == '_'))
             .filter(|w| w.chars().count() > 1)
@@ -237,8 +283,16 @@ impl History {
             let rows = index.query(
                 "select key, title, folder, date, who, snippet(c, 6, '', '', ' ... ', 60), sid from c \
                  where c match ? and folder like ? and substr(date, 1, 10) between ? and ? \
+                 and (? = 0 or who != 'tool') \
                  order by bm25(c), rowid desc limit ?",
-                &[match_.into(), (&like).into(), days.0.into(), days.1.into(), POOL.into()],
+                &[
+                    match_.into(),
+                    (&like).into(),
+                    days.0.into(),
+                    days.1.into(),
+                    i64::from(said_only).into(),
+                    POOL.into(),
+                ],
             )?;
             Ok(rows
                 .iter()
@@ -258,8 +312,11 @@ impl History {
         // Records with all the words, from either history, come before any with only some.
         for join in [" AND ", " OR "] {
             let match_ = words.join(join);
-            let mut lists =
-                [opencode(&match_)?, self.claude.search(&match_, project, days, POOL)?].map(|hits| hits.into_iter());
+            let mut lists = [
+                opencode(&match_)?,
+                self.claude.ranked(&match_, project, days, POOL, said_only)?,
+            ]
+            .map(|hits| hits.into_iter());
             let (mut first, mut again) = (Vec::new(), Vec::new());
             for _ in 0..lists.iter().map(|l| l.len()).max().unwrap_or(0) {
                 for hit in lists.iter_mut().filter_map(Iterator::next) {
