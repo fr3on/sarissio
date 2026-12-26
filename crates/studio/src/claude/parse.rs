@@ -106,7 +106,7 @@ pub(super) fn records(entry: &Json) -> Vec<(usize, &str, String)> {
             "tool_use" => {
                 let name = text(block, "name");
                 let args = block.get("input").unwrap_or(&Json::Null);
-                if name.starts_with("mcp__history") {
+                if name.starts_with("mcp__history") || name.starts_with("mcp__sarissio__memory") {
                     continue;
                 }
                 let said = match name {

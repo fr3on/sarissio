@@ -246,16 +246,16 @@ fn the_search_tool_over_stdio() {
     let calls = [
         r#""method":"initialize","params":{}"#.to_owned(),
         r#""method":"tools/list""#.to_owned(),
-        tool("search", r#"{"query":"footer links"}"#),
-        tool("search", r##"{"query":"href=\"#\""}"##),
-        tool("search", r#"{"query":"الروابط"}"#),
-        tool("search", r#"{"query":"secretthought selfcall"}"#),
-        tool("search", r#"{"query":"Module not found"}"#),
-        tool("read", r#"{"id":"u.0.0"}"#),
-        tool("read", r#"{"id":"nope"}"#),
-        tool("search", r##"{"query":"#"}"##),
-        tool("search", r#"{"query":"zyxq"}"#),
-        tool("search", r#"{"query":"deploy pem"}"#),
+        tool("memory_search", r#"{"query":"footer links"}"#),
+        tool("memory_search", r##"{"query":"href=\"#\""}"##),
+        tool("memory_search", r#"{"query":"الروابط"}"#),
+        tool("memory_search", r#"{"query":"secretthought selfcall"}"#),
+        tool("memory_search", r#"{"query":"Module not found"}"#),
+        tool("memory_read", r#"{"id":"u.0.0"}"#),
+        tool("memory_read", r#"{"id":"nope"}"#),
+        tool("memory_search", r##"{"query":"#"}"##),
+        tool("memory_search", r#"{"query":"zyxq"}"#),
+        tool("memory_search", r#"{"query":"deploy pem"}"#),
     ];
     let mut input = String::from("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
     for (i, call) in calls.iter().enumerate() {
@@ -344,7 +344,7 @@ fn repeats_are_merged_and_dates_bound_the_search() {
 
     let search = |args: &str| {
         let input = format!(
-            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"search","arguments":{args}}}}}"#
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"memory_search","arguments":{args}}}}}"#
         );
         let mut child = Command::new(env!("CARGO_BIN_EXE_sarissio"))
             .arg("mcp")

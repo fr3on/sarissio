@@ -264,6 +264,18 @@ impl Store {
 
     /// Best first. `match_` is an FTS5 query; `days` are the first and last day wanted.
     pub fn search(&self, match_: &str, folder: &str, days: (&str, &str), limit: i64) -> Result<Vec<Hit>, String> {
+        self.ranked(match_, folder, days, limit, false)
+    }
+
+    /// As `search`, leaving out tool calls and their output when `said_only`.
+    pub(crate) fn ranked(
+        &self,
+        match_: &str,
+        folder: &str,
+        days: (&str, &str),
+        limit: i64,
+        said_only: bool,
+    ) -> Result<Vec<Hit>, String> {
         if !self.db.exists() {
             return Ok(Vec::new());
         }
@@ -272,12 +284,15 @@ impl Store {
             "select m.id, m.title, m.folder, m.date, m.who, snippet(msg_fts, 0, '', '', ' ... ', 60), m.file \
              from msg_fts join msg m on m.id = msg_fts.rowid \
              where msg_fts match ? and coalesce(m.folder, '') like ? \
-             and substr(coalesce(m.date, ''), 1, 10) between ? and ? order by bm25(msg_fts) limit ?",
+             and substr(coalesce(m.date, ''), 1, 10) between ? and ? \
+             and (? = 0 or m.who not in ('tool', 'error', 'subagent tool', 'subagent error')) \
+             order by bm25(msg_fts) limit ?",
             &[
                 match_.into(),
                 (&like).into(),
                 days.0.into(),
                 days.1.into(),
+                i64::from(said_only).into(),
                 limit.into(),
             ],
         )?;
