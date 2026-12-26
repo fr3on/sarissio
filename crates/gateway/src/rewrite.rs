@@ -125,6 +125,36 @@ pub struct Report {
     pub hints: usize,
 }
 
+/// Claude Code's tool search answers with `tool_reference` blocks, which the engine
+/// refuses. Each becomes the same line of text on every request, so the prefix holds.
+fn name_references(messages: &mut [Json]) {
+    for message in messages {
+        let Some(blocks) = field_mut(message, "content") else {
+            continue;
+        };
+        let Json::Array(blocks) = blocks else { continue };
+        for block in blocks.iter_mut().filter(|b| kind(b) == "tool_result") {
+            let Some(Json::Array(parts)) = field_mut(block, "content") else {
+                continue;
+            };
+            for part in parts.iter_mut().filter(|p| kind(p) == "tool_reference") {
+                let name = part.get("tool_name").and_then(Json::as_str).unwrap_or("");
+                *part = Json::Object(vec![
+                    ("type".into(), Json::String("text".into())),
+                    ("text".into(), Json::String(format!("Tool loaded: {name}"))),
+                ]);
+            }
+        }
+    }
+}
+
+fn field_mut<'a>(value: &'a mut Json, key: &str) -> Option<&'a mut Json> {
+    match value {
+        Json::Object(fields) => fields.iter_mut().find(|f| f.0 == key).map(|f| &mut f.1),
+        _ => None,
+    }
+}
+
 fn text_of(content: Option<&Json>) -> String {
     match content {
         Some(Json::String(s)) => s.clone(),
@@ -523,6 +553,9 @@ impl Rewriter {
         }
 
         let mut noted = messages.to_vec();
+        if api == Api::Anthropic {
+            name_references(&mut noted);
+        }
         let loops = note_loops(api, &mut noted);
         let hinted = if options.hints { note_hints(api, &mut noted) } else { 0 };
         let messages = &noted;
@@ -573,6 +606,22 @@ mod tests {
             pin_effort: true,
             hints: false,
         }
+    }
+
+    #[test]
+    fn tool_references_become_text() {
+        let body = r#"{"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"a",
+            "content":[{"type":"tool_reference","tool_name":"WebSearch"}]}]}]}"#;
+        let mut json = Json::parse(body).unwrap();
+        Rewriter::default()
+            .apply(Api::Anthropic, &mut json, &options(100_000))
+            .unwrap();
+        let mut out = String::new();
+        json.write(&mut out);
+        assert!(
+            out.contains("Tool loaded: WebSearch") && !out.contains("tool_reference"),
+            "{out}"
+        );
     }
 
     #[test]
