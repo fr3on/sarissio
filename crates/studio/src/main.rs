@@ -10,6 +10,7 @@ const USAGE: &str = "usage: sarissio app [--ssh user@server] [--ssh-key file] [-
        sarissio open claude [--model name]    Claude Code on your own server
        sarissio config [set name value]       what `open` remembers: server, model, key, ca
        sarissio bench [--server url] [--compare url]   how fast a server reads and writes
+       sarissio update [--install]   on the server: look for a new version
        sarissio reset-account   forgotten password: run on the machine with the app
        sarissio mcp [--web]   history search for agents over stdin and stdout; with --web also
                               error search on Stack Overflow and GitHub";
@@ -25,6 +26,7 @@ fn main() {
         Some("bench") => sarissio::bench::run(&args[1..]),
         Some("open") => sarissio::open::run(&args[1..]),
         Some("config") => sarissio::open::config(&args[1..]),
+        Some("update") => sarissio::update::run(&args[1..]),
         Some("sync-admin") => sarissio::app::sync_admin(&args[1..]),
         Some("reset-account") => sarissio::app::reset_account(),
         Some("mcp") if args[1..].iter().all(|a| a == "--web") => {
