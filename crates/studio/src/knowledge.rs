@@ -137,6 +137,27 @@ fn is_shared(db: &Db, project: &str) -> Result<bool, String> {
     Ok(rows.first().is_some_and(|r| r.int(0) != 0))
 }
 
+/// For the list of projects: how many facts each has kept and waiting, and whether it is shared.
+pub(crate) fn counts(store: &Store) -> Result<Json, String> {
+    let db = open(store)?;
+    let rows = db.query(
+        "select f.project, sum(f.state='kept'), sum(f.state='pending'), coalesce(max(s.on_), 0), \
+         (select body from fact a where a.project = f.project and a.state='kept' and a.grp='what' order by pinned desc, id desc limit 1) \
+         from fact f left join shared s on s.project = f.project group by f.project",
+        &[],
+    )?;
+    let one = |r: &Row| {
+        jv::obj([
+            ("name", jv::s(r.text(0))),
+            ("kept", jv::n(r.int(1))),
+            ("waiting", jv::n(r.int(2))),
+            ("shared", Json::Bool(r.int(3) != 0)),
+            ("about", jv::s(r.text(4))),
+        ])
+    };
+    Ok(jv::obj([("projects", Json::Array(rows.iter().map(one).collect()))]))
+}
+
 /// Exactly what an agent is given at the start: kept facts that are always sent.
 fn sent(db: &Db, project: &str) -> Result<String, String> {
     let rows = db.query(

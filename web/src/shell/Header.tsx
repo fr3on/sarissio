@@ -33,7 +33,13 @@ export function Header({ name, page, arg, now, canStart, dark, toggleTheme, home
           </button>
           <nav aria-label="Breadcrumb" className="hidden sm:flex items-center gap-2 min-w-0 text-[13px]">
             <span style={{ color: "var(--line-strong)" }}>/</span>
-            {page === "models" && arg ? (
+            {page === "projects" && arg ? (
+              <>
+                <a href="/projects" className="hover:underline" style={{ color: "var(--ink-mut)" }}>Projects</a>
+                <span style={{ color: "var(--line-strong)" }}>/</span>
+                <span className="font-medium truncate">{arg}</span>
+              </>
+            ) : page === "models" && arg ? (
               <>
                 <a href="/models" className="hover:underline" style={{ color: "var(--ink-mut)" }}>Models</a>
                 <span style={{ color: "var(--line-strong)" }}>/</span>
