@@ -16,6 +16,10 @@ const TOOLS: &str = r#"[
     "from": {"type": "string", "description": "Optional: first day, YYYY-MM-DD"},
     "to": {"type": "string", "description": "Optional: last day, YYYY-MM-DD. With from or to, results are listed oldest first"},
     "limit": {"type": "integer", "description": "Results to return (1-12, default 10)"}}}},
+ {"name": "project_knowledge",
+  "description": "What is known about a project from earlier chats and was checked by the user: decisions, traps, where things are, how to run it.",
+  "inputSchema": {"type": "object", "required": ["project"], "properties": {
+    "project": {"type": "string", "description": "The name of the folder you are working in"}}}},
  {"name": "memory_read",
   "description": "Show the text around one search result, by its id.",
   "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}}
@@ -71,6 +75,7 @@ impl History {
                         arg("limit").parse().unwrap_or(10),
                     ),
                     "memory_read" | "read" => self.read(&arg("id")),
+                    "project_knowledge" => crate::knowledge::told(&self.claude, &arg("project")),
                     "error_search" if web => errors::search(&arg("error"), &arg("repo")),
                     _ => Err("unknown tool".into()),
                 };

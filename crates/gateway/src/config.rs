@@ -14,6 +14,7 @@ sarissio-gateway --upstream HOST:PORT [options]
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)
   --hints              add a line of advice under errors agents often repeat
+  --knowledge DIR      tell an agent what is known about the project it works in
   --hold               keep risky shell commands and secret files from the agent
   --review             have the writing model look again at doubted commands
   --no-pin-effort      pass reasoning_effort through unchanged
@@ -59,6 +60,8 @@ pub struct Config {
     pub named: Option<PathBuf>,
     /// Where the history is kept, if at all.
     pub history: Option<PathBuf>,
+    /// Where each shared project's knowledge is, to tell agents. Off without it.
+    pub knowledge: Option<PathBuf>,
     /// Keep risky tool calls from the agent, not only mark them.
     pub hold: bool,
     /// Have the writing model look again at what the decision model doubts.
@@ -83,6 +86,7 @@ impl Config {
             key: None,
             named: None,
             history: None,
+            knowledge: None,
             hold: false,
             review: false,
             tls: None,
@@ -112,6 +116,7 @@ impl Config {
                         .ok_or("--threshold needs a number above 0, up to 1")?;
                 }
                 "--hints" => config.options.hints = true,
+                "--knowledge" => config.knowledge = Some(value()?.into()),
                 "--hold" => config.hold = true,
                 "--review" => config.review = true,
                 "--no-pin-effort" => config.options.pin_effort = false,
