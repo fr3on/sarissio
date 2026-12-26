@@ -13,6 +13,7 @@ const GROUPS: [(&str, &[(&str, &str)]); 3] = [
             ("open <agent>", "claude, codex, opencode, aider"),
             ("config", "server, model, key"),
             ("sync", "send this computer's chats"),
+            ("import claude", "bring a chat here from the server"),
             ("mcp", "chat history for agents"),
         ],
     ),
@@ -115,6 +116,8 @@ const HELP: [(&str, &[(&str, &str)]); 3] = [
                 "what `open` remembers: server, model, key, ca",
             ),
             ("sync --server url", "send this computer's chats; --once, --new-key"),
+            ("sync --full [folder]", "whole chats of one project; --no-full stops"),
+            ("import claude [id | --all]", "list full chats, or add them; --slim"),
             ("sync --install", "keep sending in the background, from login on"),
             ("sync --status | --uninstall", "the background sync"),
             ("mcp [--web]", "chat history for agents; --web adds error search"),
@@ -150,7 +153,8 @@ pub fn help() {
     say("");
 }
 
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 14] = [
+    "import",
     "serve",
     "show",
     "open",

@@ -17,9 +17,9 @@ const OPEN: &str = "usage: sarissio open AGENT [--model NAME] [--server url] [--
        AGENT is claude, codex, opencode or aider";
 const AGENTS: [&str; 4] = ["claude", "codex", "opencode", "aider"];
 const CONFIG: &str = "usage: sarissio config                      show what is saved
-       sarissio config set NAME VALUE       NAME is server, model, key or ca
+       sarissio config set NAME VALUE       NAME is server, model, key, ca, app or history-key
        sarissio config unset NAME";
-const NAMES: [&str; 4] = ["server", "model", "key", "ca"];
+const NAMES: [&str; 6] = ["server", "model", "key", "ca", "app", "history-key"];
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
@@ -64,6 +64,16 @@ fn save(saved: &[(String, String)]) -> Result<(), String> {
     out.write_all(text.as_bytes()).map_err(failed)
 }
 
+pub(crate) fn remember(name: &str, value: &str) -> Result<(), String> {
+    let mut saved = saved();
+    if get(&saved, name).as_deref() == Some(value) {
+        return Ok(());
+    }
+    saved.retain(|s| s.0 != name);
+    saved.push((name.to_owned(), value.to_owned()));
+    save(&saved)
+}
+
 /// The key from the environment, or the saved one.
 pub(crate) fn key(saved: &[(String, String)]) -> Option<String> {
     let set = std::env::var("SARISSIO_API_KEY").ok().filter(|k| !k.trim().is_empty());
@@ -87,7 +97,7 @@ pub fn config(args: &[String]) -> Result<(), String> {
                 .iter()
                 .map(|name| {
                     let value = match get(&saved, name) {
-                        Some(_) if *name == "key" => "saved".to_owned(),
+                        Some(_) if name.ends_with("key") => "saved".to_owned(),
                         Some(value) => value,
                         None => {
                             let auto = found.as_ref().and_then(|f| match *name {
@@ -106,7 +116,7 @@ pub fn config(args: &[String]) -> Result<(), String> {
                     (*name, value)
                 })
                 .collect();
-            ui::rows(paint, 8, &rows);
+            ui::rows(paint, 13, &rows);
             say(&format!(
                 "\n  {}",
                 paint.dim("change: sarissio config set <name> <value>")

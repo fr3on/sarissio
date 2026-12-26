@@ -17,6 +17,7 @@ use super::screen::{chats as counted, Screen};
 use super::service;
 use super::sources::{ClaudeCode, Opencode, Source};
 use super::store::number;
+use super::upload;
 use crate::history::History;
 use crate::jv::{self, list, text, Json};
 
@@ -33,13 +34,16 @@ struct Agent {
     key: String,
     computer: String,
     history: History,
+    /// Lists the projects whose whole session files are sent too.
+    full: PathBuf,
 }
 
 impl Agent {
     fn send(&self, mut fields: Vec<(&str, Json)>) -> Result<Json, String> {
         fields.push(("computer", jv::s(self.computer.clone())));
         let message = Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
-        let answer = post(&self.server, self.tls.as_ref(), &self.key, &jv::out(&message))?;
+        let body = jv::out(&message);
+        let answer = call(&self.server, self.tls.as_ref(), &self.key, "POST", "/api/agent", &body)?;
         let answer = Json::parse(&answer).ok_or("the server's answer was not understood")?;
         match text(&answer, "error") {
             "" => Ok(answer),
@@ -92,6 +96,20 @@ impl Agent {
         if !batch.is_empty() {
             self.send(vec![("chats", Json::Array(batch))])?;
         }
+        let named = std::fs::read_to_string(&self.full).unwrap_or_default();
+        if !named.is_empty() {
+            let held = answer
+                .get("files")
+                .ok_or("The server is too old for full chats. Update it, or run with --no-full.")?;
+            let enabled: Vec<String> = list(&answer, "enabled")
+                .iter()
+                .filter(|e| text(e, "tool") == "claude" && named.lines().any(|n| n == text(e, "project")))
+                .map(|e| text(e, "project").to_owned())
+                .collect();
+            upload::send(&self.history.claude.projects, &enabled, held, skip, |file| {
+                self.send(vec![("file", file)]).map(|_| ())
+            })?;
+        }
         Ok((total, projects))
     }
 }
@@ -113,7 +131,7 @@ impl<T: Read + Write> Wire for T {}
 /// The certificate an https:// server is checked against: the one named, else the one kept
 /// from before, else where the app's "Get certificate" saves it. A copy is kept, so the
 /// background program needs none of them again.
-fn authority(folder: &Path, home: &str, named: Option<&str>) -> Result<Arc<ClientConfig>, String> {
+pub(super) fn authority(folder: &Path, home: &str, named: Option<&str>) -> Result<Arc<ClientConfig>, String> {
     let kept = folder.join("ca.pem");
     let downloaded = Path::new(home).join("Downloads/sarissio-ca.pem");
     let from = match named {
@@ -138,8 +156,15 @@ fn newer(file: &Path, than: &Path) -> bool {
     changed(file) > changed(than)
 }
 
-/// One call to the web app.
-fn post(server: &str, tls: Option<&Arc<ClientConfig>>, key: &str, body: &str) -> Result<String, String> {
+/// One call to the web app; returns what it answered.
+pub(super) fn call(
+    server: &str,
+    tls: Option<&Arc<ClientConfig>>,
+    key: &str,
+    method: &str,
+    path: &str,
+    body: &str,
+) -> Result<String, String> {
     let cannot = |e: std::io::Error| format!("Cannot reach {server}: {e}");
     let stream = TcpStream::connect(server).map_err(cannot)?;
     stream
@@ -159,18 +184,21 @@ fn post(server: &str, tls: Option<&Arc<ClientConfig>>, key: &str, body: &str) ->
     };
     write!(
         stream,
-        "POST /api/agent HTTP/1.1\r\nHost: {server}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\n\
+        "{method} {path} HTTP/1.1\r\nHost: {server}\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .map_err(cannot)?;
     let mut reply = Vec::new();
-    stream.take(64 << 20).read_to_end(&mut reply).map_err(cannot)?;
+    stream.take(512 << 20).read_to_end(&mut reply).map_err(cannot)?;
     let reply = String::from_utf8_lossy(&reply);
     let (head, body) = reply.split_once("\r\n\r\n").ok_or(format!("{server} did not answer"))?;
     match head.split_whitespace().nth(1) {
         Some("200") => Ok(body.to_owned()),
-        Some("401") => Err("The sync key is not right. Make a new one in the app, then run with --new-key.".into()),
+        Some("401") if path == "/api/agent" => {
+            Err("The sync key is not right. Make a new one in the app, then run with --new-key.".into())
+        }
+        Some("401") => Err("The history key is not right. Make a new one in the app.".into()),
         _ => Err(format!("{server} said: {}", head.lines().next().unwrap_or(""))),
     }
 }
@@ -225,6 +253,16 @@ fn save_key(folder: &std::path::Path, key: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Claude Code's name for a folder's chats.
+fn project(folder: &str) -> Result<String, String> {
+    let folder = std::fs::canonicalize(folder).map_err(|e| format!("{folder}: {e}"))?;
+    let folder = folder.to_str().ok_or("that folder's name is not text")?;
+    Ok(folder
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect())
+}
+
 /// `sarissio sync --server http[s]://host:port [--ca FILE] [--new-key] [--once | --install]`, or
 /// `sarissio sync --status | --uninstall`; how often is set in the app.
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -236,13 +274,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let (mut server, mut fresh, mut once, mut install) = (String::new(), false, false, false);
     let mut json = false;
     let mut ca = None;
-    let mut args = args.iter();
+    let (mut full, mut no_full) = (Vec::new(), false);
+    let mut args = args.iter().peekable();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--server" => server = args.next().cloned().ok_or("--server needs a value")?,
             "--new-key" => fresh = true,
             "--ca" => ca = Some(args.next().cloned().ok_or("--ca needs a value")?),
             "--once" => once = true,
+            // A project's folder, or this one.
+            "--full" => {
+                let folder = args.next_if(|a| !a.starts_with("--"));
+                full.push(project(folder.map_or(".", String::as_str))?);
+            }
+            "--no-full" => no_full = true,
             "--install" => install = true,
             // For the menu bar app, which also ends this program by closing its input.
             "--json" => json = true,
@@ -269,6 +314,28 @@ pub fn run(args: &[String]) -> Result<(), String> {
         true => Some(authority(&folder, &home, ca.as_deref())?),
         false => None,
     };
+    // Kept as a file, so the background program follows it too.
+    let marker = folder.join("sync-full");
+    if no_full {
+        let _ = std::fs::remove_file(&marker);
+    }
+    if !full.is_empty() {
+        let mut named: Vec<String> = std::fs::read_to_string(&marker)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        named.append(&mut full);
+        named.sort();
+        named.dedup();
+        std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(&marker, named.join("\n")))
+            .map_err(|e| e.to_string())?;
+        eprintln!(
+            "Whole chats are sent for these, when switched on in the app:\n  {}",
+            named.join("\n  ")
+        );
+    }
     let key = sync_key(&folder, fresh)?;
     let agent = Agent {
         server,
@@ -276,6 +343,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         key,
         computer: computer_name(),
         history,
+        full: marker,
     };
     if install {
         // The background program reads the key from its file, and has nobody to tell of a wrong one.
