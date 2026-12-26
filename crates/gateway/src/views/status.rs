@@ -33,7 +33,7 @@ fn number(label: &str, value: &str) -> String {
 }
 
 /// The strip: what the model server does now, then how much has been asked of the gateway.
-fn strip(facts: &[(&str, String)], chats: u64) -> String {
+fn strip(facts: &[(&str, String)], chats: u64, hints: u64) -> String {
     let fact = |name: &str| facts.iter().find(|f| f.0 == name).map(|f| escape(&f.1));
     let mut out = String::from("<section class=strip>");
     if let (Some(running), Some(waiting)) = (fact("Requests running"), fact("Requests waiting")) {
@@ -48,6 +48,9 @@ fn strip(facts: &[(&str, String)], chats: u64) -> String {
         }
     }
     out += &number("Chat requests since start", &chats.to_string());
+    if hints > 0 {
+        out += &number("Hints given on errors", &hints.to_string());
+    }
     out + "</section>"
 }
 
@@ -120,7 +123,7 @@ pub fn render(stats: &Mutex<Stats>, upstream: &str) -> String {
         None => "<i></i>Model server is up".to_owned(),
     };
     let mut body = format!("<p class=pill>{pill}</p>");
-    body += &strip(&facts, stats.chats);
+    body += &strip(&facts, stats.chats, stats.hints);
     body += &now(&stats);
     body += &latest(&stats);
     body += "<footer><a href=/health>Health</a><span>Reloads every 5 s</span></footer>";
