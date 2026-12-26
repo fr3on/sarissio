@@ -179,7 +179,9 @@ fn numbers(tag: &str) -> Option<[u32; 3]> {
 /// The newest published release, and whether it is newer than what runs here.
 fn check_release(paths: &Paths) -> Result<Json> {
     let done = Command::new("curl")
-        .args(["-fsS", "-m", "20", "-H", "User-Agent: sarissio", LATEST])
+        // GitHub sometimes does not answer the first time.
+        .args(["-fsS", "-m", "10", "--connect-timeout", "5", "--retry", "2"])
+        .args(["-H", "User-Agent: sarissio", LATEST])
         .output()
         .map_err(|e| format!("curl: {e}"))?;
     if !done.status.success() {

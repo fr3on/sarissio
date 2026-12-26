@@ -9,6 +9,8 @@ mod knowledge;
 pub mod mcp;
 pub mod open;
 pub mod pull;
+pub mod ui;
+pub mod update;
 pub use sarissio_common::redact;
 pub use sarissio_common::{jv, sqlite};
 pub mod studio;
