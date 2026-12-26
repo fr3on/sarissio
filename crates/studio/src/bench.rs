@@ -133,7 +133,7 @@ impl Server {
         Ok(Box::new(BufReader::new(Body { from, chunked, left: 0 })))
     }
 
-    /// The first model the server lists.
+    /// The loaded model, or the first the server lists.
     fn first_model(&self) -> Result<String, String> {
         let mut said = String::new();
         self.request("GET", "/v1/models", "")?
@@ -141,7 +141,11 @@ impl Server {
             .read_to_string(&mut said)
             .map_err(|e| e.to_string())?;
         let said = Json::parse(&said).ok_or("the list of models was not understood")?;
-        let first = jv::list(&said, "data").first().map(|m| jv::text(m, "id").to_owned());
+        let data = jv::list(&said, "data");
+        // A gateway says which model is loaded. Without that, the first is the safe one: there
+        // it stands for whatever is loaded, where another name could load a different model.
+        let loaded = data.iter().find(|m| matches!(m.get("loaded"), Some(Json::Bool(true))));
+        let first = loaded.or(data.first()).map(|m| jv::text(m, "id").to_owned());
         first
             .filter(|id| !id.is_empty())
             .ok_or(format!("{} serves no model", self.address))
