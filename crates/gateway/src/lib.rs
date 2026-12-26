@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 pub mod engine;
 pub mod engine_log;
+mod hints;
 mod hold;
 pub mod http;
 pub mod rewrite;

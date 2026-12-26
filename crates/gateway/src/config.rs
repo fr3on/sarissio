@@ -13,6 +13,7 @@ sarissio-gateway --upstream HOST:PORT [options]
   --control PATH       sarissio-control, to load the model a request names
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)
+  --hints              add a line of advice under errors agents often repeat
   --hold               keep risky shell commands and secret files from the agent
   --review             have the writing model look again at doubted commands
   --no-pin-effort      pass reasoning_effort through unchanged
@@ -76,6 +77,7 @@ impl Config {
                 context: 262_144,
                 threshold: 0.6,
                 pin_effort: true,
+                hints: false,
             },
             limits: Limits::default(),
             key: None,
@@ -109,6 +111,7 @@ impl Config {
                         .filter(|&t| t > 0.0 && t <= 1.0)
                         .ok_or("--threshold needs a number above 0, up to 1")?;
                 }
+                "--hints" => config.options.hints = true,
                 "--hold" => config.hold = true,
                 "--review" => config.review = true,
                 "--no-pin-effort" => config.options.pin_effort = false,

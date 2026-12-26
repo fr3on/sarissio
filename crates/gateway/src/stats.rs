@@ -32,6 +32,8 @@ pub struct Stats {
     pub(crate) active: BTreeMap<u64, Active>,
     started: u64,
     pub(crate) chats: u64,
+    /// Advice added under errors since the start.
+    pub(crate) hints: u64,
     pub(crate) recent: VecDeque<Chat>,
     /// Questions for the decision model: how many now, how many in all, and the last answer.
     pub(crate) deciding: u64,
@@ -101,6 +103,7 @@ impl Stats {
 
     pub fn record(&mut self, report: Report, first_byte: Option<Duration>, total: Duration, ok: bool) {
         self.chats += 1;
+        self.hints += report.hints as u64;
         self.recent.truncate(KEPT - 1);
         self.recent.push_front(Chat {
             at: Instant::now(),

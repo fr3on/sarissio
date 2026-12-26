@@ -19,6 +19,8 @@ use std::hash::{Hash, Hasher};
 
 use sarissio_common::json::Json;
 
+use crate::hints;
+
 /// Rough size of an image in tokens; its base64 text says nothing about it.
 const IMAGE_TOKENS: usize = 1500;
 /// Shorter repeated outputs are not worth replacing.
@@ -87,6 +89,8 @@ pub struct Options {
     /// Prune when the estimate passes this share of the context.
     pub threshold: f64,
     pub pin_effort: bool,
+    /// Add a line of advice under errors agents were seen to repeat.
+    pub hints: bool,
 }
 
 /// Conversations remembered at once; the least recently used goes first.
@@ -117,6 +121,8 @@ pub struct Report {
     pub effort_pinned: bool,
     /// Results that were told the agent is going round in circles.
     pub loops: usize,
+    /// Advice added under results the agent has just brought back.
+    pub hints: usize,
 }
 
 fn text_of(content: Option<&Json>) -> String {
@@ -274,15 +280,15 @@ fn pruned(api: Api, messages: &[Json], cut: usize) -> (Vec<Json>, Report) {
 }
 
 /// Add the note to a result's text, in whichever shape it is.
-fn add_note(api: Api, holder: &mut Json, field: &str) {
+fn add_note(api: Api, holder: &mut Json, field: &str, text_added: &str) {
     let note = match holder.get(field) {
-        Some(Json::String(text)) => Json::String(format!("{text}\n\n{LOOPING}")),
+        Some(Json::String(text)) => Json::String(format!("{text}\n\n{text_added}")),
         Some(Json::Array(parts)) => {
             let kind = if api == Api::Responses { "input_text" } else { "text" };
             let mut parts = parts.clone();
             parts.push(Json::Object(vec![
                 ("type".into(), Json::String(kind.into())),
-                ("text".into(), Json::String(LOOPING.into())),
+                ("text".into(), Json::String(text_added.into())),
             ]));
             Json::Array(parts)
         }
@@ -345,7 +351,7 @@ fn note_loops(api: Api, messages: &mut [Json]) -> usize {
                     }
                 }
                 if role(message) == "tool" && looping(&calls, message.get("tool_call_id"), message.get("content")) {
-                    add_note(api, message, "content");
+                    add_note(api, message, "content", LOOPING);
                     noted += 1;
                 }
             }
@@ -360,7 +366,7 @@ fn note_loops(api: Api, messages: &mut [Json]) -> usize {
                     } else if kind(block) == "tool_result"
                         && looping(&calls, block.get("tool_use_id"), block.get("content"))
                     {
-                        add_note(api, block, "content");
+                        add_note(api, block, "content", LOOPING);
                         noted += 1;
                     }
                 }
@@ -378,13 +384,51 @@ fn note_loops(api: Api, messages: &mut [Json]) -> usize {
                 } else if kind(message) == "function_call_output"
                     && looping(&calls, message.get("call_id"), message.get("output"))
                 {
-                    add_note(api, message, "output");
+                    add_note(api, message, "output", LOOPING);
                     noted += 1;
                 }
             }
         }
     }
     noted
+}
+
+/// Advise under one result; whether anything was added.
+fn hint(api: Api, holder: &mut Json, field: &str) -> bool {
+    let Some(line) = hints::for_result(&text_of(holder.get(field))) else {
+        return false;
+    };
+    add_note(api, holder, field, &line);
+    true
+}
+
+/// Add advice under known errors, in the whole history so that it reads the same every time.
+/// Counts those in the results that came after the model last spoke, so each is counted once.
+fn note_hints(api: Api, messages: &mut [Json]) -> usize {
+    let mut new = 0;
+    for message in messages.iter_mut() {
+        if role(message) == "assistant" || kind(message) == "function_call" {
+            new = 0;
+        }
+        match api {
+            Api::Chat if role(message) == "tool" => new += usize::from(hint(api, message, "content")),
+            Api::Responses if kind(message) == "function_call_output" => {
+                new += usize::from(hint(api, message, "output"));
+            }
+            Api::Anthropic => {
+                let Some(Json::Array(content)) = message.get("content") else {
+                    continue;
+                };
+                let mut content = content.clone();
+                for block in content.iter_mut().filter(|b| kind(b) == "tool_result") {
+                    new += usize::from(hint(api, block, "content"));
+                }
+                message.set("content", Json::Array(content));
+            }
+            _ => {}
+        }
+    }
+    new
 }
 
 /// Stop thinking from using up the whole reply: leave a quarter of it for the answer. A budget
@@ -480,6 +524,7 @@ impl Rewriter {
 
         let mut noted = messages.to_vec();
         let loops = note_loops(api, &mut noted);
+        let hinted = if options.hints { note_hints(api, &mut noted) } else { 0 };
         let messages = &noted;
         let (mut out, mut report) = pruned(api, messages, conversation.cut);
         let limit = (options.context as f64 * options.threshold) as usize;
@@ -510,6 +555,7 @@ impl Rewriter {
             }
         }
         report.loops = loops;
+        report.hints = hinted;
         request.set(api.history(), Json::Array(out));
         cap_thinking(api, request);
         Some(report)
@@ -525,7 +571,27 @@ mod tests {
             context,
             threshold: 0.5,
             pin_effort: true,
+            hints: false,
         }
+    }
+
+    #[test]
+    fn hints_go_under_known_errors_and_are_counted_once() {
+        let body = r#"{"messages":[{"role":"user","content":"go"},
+            {"role":"assistant","content":""},{"role":"tool","content":"zsh: command not found: timeout"},
+            {"role":"assistant","content":""},{"role":"tool","content":"fatal: not a git repository"}]}"#;
+        let mut on = options(100_000);
+        on.hints = true;
+        let mut json = Json::parse(body).unwrap();
+        let report = Rewriter::default().apply(Api::Chat, &mut json, &on).unwrap();
+        let mut out = String::new();
+        json.write(&mut out);
+        assert_eq!((report.hints, out.matches("[sarissio:").count()), (1, 2));
+        let mut json = Json::parse(body).unwrap();
+        Rewriter::default()
+            .apply(Api::Chat, &mut json, &options(100_000))
+            .unwrap();
+        assert_eq!(json, Json::parse(body).unwrap(), "off unless asked for");
     }
 
     fn request(effort: &str, turns: usize) -> Json {
