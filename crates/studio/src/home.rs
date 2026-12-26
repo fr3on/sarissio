@@ -10,7 +10,7 @@ const GROUPS: [(&str, &[(&str, &str)]); 3] = [
     (
         "Use",
         &[
-            ("open claude", "Claude Code on this server"),
+            ("open <agent>", "claude, codex, opencode, aider"),
             ("config", "server, model, key"),
             ("sync", "send this computer's chats"),
             ("mcp", "chat history for agents"),
@@ -109,7 +109,7 @@ const HELP: [(&str, &[(&str, &str)]); 3] = [
     (
         "Use",
         &[
-            ("open claude [--model name]", "Claude Code on your server"),
+            ("open <agent> [--model name]", "claude, codex, opencode or aider"),
             (
                 "config [set name value]",
                 "what `open` remembers: server, model, key, ca",
