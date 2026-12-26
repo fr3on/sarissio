@@ -371,6 +371,10 @@
         font-weight: 600;
       }
       #mobile-nav { display: block; }
+      /* With nothing to save, the bar only hides the page. */
+      .save-bar.idle { display: none !important; }
+      /* It stops above the bottom bar: paint the gap so the page does not show in it. */
+      .save-bar { box-shadow: 0 84px 0 var(--bg-canvas); }
       .mob-bar {
         position: fixed;
         left: 14px;

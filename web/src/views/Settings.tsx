@@ -409,7 +409,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
       </div>
 
       {(changed.length > 0 || rehearse || ["engine", "memory", "network"].includes(section)) && (
-        <div className="sticky bottom-0 px-7 py-3 b-t flex items-center justify-between gap-4 flex-wrap" style={{ background: "var(--bg-canvas)" }}>
+        <div className={`save-bar ${changed.length || rehearse ? "" : "idle"} sticky bottom-0 px-7 py-3 b-t flex items-center justify-between gap-4 flex-wrap`} style={{ background: "var(--bg-canvas)" }}>
           <span className="flex items-center gap-3 flex-wrap">
             <label className="flex items-center gap-2 text-[12px] cursor-pointer" style={{ color: "var(--ink-sec)" }}>
               <input type="checkbox" checked={rehearse} onChange={(e) => setRehearse(e.target.checked)} />
