@@ -66,6 +66,8 @@ fn nothing_is_open_without_a_session() {
         "search",
         "map",
         "read",
+        "asks",
+        "turn",
         "projects",
         "import",
         "progress",
@@ -170,6 +172,11 @@ fn nothing_is_open_without_a_session() {
         .unwrap();
     let signed = format!("{token}Cookie: {cookie}\r\n");
     assert!(ask("/api/map", &signed, "{}").starts_with("HTTP/1.1 200"));
+    // Signed in, each of the history's lookups is really answered.
+    for path in ["/api/search", "/api/map", "/api/read", "/api/asks", "/api/turn"] {
+        let answer = ask(path, &signed, r#"{"query":"x","id":"cc:1","ids":[]}"#);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{path}: {answer}");
+    }
     assert!(
         !ask("/api/session", token, "{}").contains("\"me\""),
         "the name is told to strangers"

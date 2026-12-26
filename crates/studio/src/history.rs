@@ -438,6 +438,61 @@ impl History {
         Ok(Some((hit.text(2).into(), records)))
     }
 
+    /// The records with these ids, each cut to its start: what a list of prompts shows.
+    pub fn starts(&self, ids: &[&str]) -> Result<Vec<Record>, String> {
+        let (claude, open): (Vec<&str>, Vec<&str>) = ids.iter().partition(|id| id.starts_with("cc:"));
+        let numbers: Vec<i64> = claude.iter().filter_map(|id| id[3..].parse().ok()).collect();
+        let mut found = self.claude.starts(&numbers)?;
+        if !open.is_empty() {
+            let index = self.index()?;
+            let marks = vec!["?"; open.len()].join(",");
+            let values: Vec<_> = open.iter().map(|id| (*id).into()).collect();
+            let sql = format!("select key, date, who, substr(body, 1, 300) from c where key in ({marks})");
+            found.extend(index.query(&sql, &values)?.iter().map(|r| Record {
+                id: r.text(0).into(),
+                date: r.text(1).into(),
+                who: r.text(2).into(),
+                body: r.text(3).into(),
+            }));
+        }
+        Ok(found)
+    }
+
+    /// The chat title and one exchange: the record, then everything up to the next prompt.
+    pub fn turn(&self, id: &str) -> Result<Option<(String, Vec<Record>)>, String> {
+        if let Some(number) = id.strip_prefix("cc:") {
+            return match number.parse() {
+                Ok(number) => self.claude.turn(number),
+                Err(_) => Ok(None),
+            };
+        }
+        let index = self.index()?;
+        let hit = index.query("select rowid, sid, title from c where key=?", &[id.into()])?;
+        let Some(hit) = hit.first() else { return Ok(None) };
+        let rows = index.query(
+            "select key, date, who, body from c where rowid >= ? and sid=? order by rowid",
+            &[hit.int(0).into(), hit.text(1).into()],
+        )?;
+        // A long record is stored in pieces: put each one back together.
+        let mut records: Vec<Record> = Vec::new();
+        for r in &rows {
+            let (key, who) = (r.text(0), r.text(2));
+            let stem = key.rsplit_once('.').map_or(key, |(stem, _)| stem);
+            match records.last_mut() {
+                Some(last) if last.id.rsplit_once('.').is_some_and(|(s, _)| s == stem) => last.body.push_str(r.text(3)),
+                // The next prompt: one said after something else. A run of prompts is one.
+                Some(last) if who == "user" && last.who != "user" => break,
+                _ => records.push(Record {
+                    id: key.into(),
+                    date: r.text(1).into(),
+                    who: who.into(),
+                    body: r.text(3).into(),
+                }),
+            }
+        }
+        Ok(Some((hit.text(2).into(), shorten(records))))
+    }
+
     pub fn read(&self, id: &str) -> Result<String, String> {
         let Some((title, rows)) = self.window(id, 3)? else {
             return Ok("No record with that id.".into());
@@ -466,4 +521,15 @@ impl History {
             body.join("\n\n")
         ))
     }
+}
+
+/// The most records of one exchange a page is sent.
+const TURN: usize = 400;
+
+/// A very long exchange keeps its start and its end, where the answer is.
+pub(crate) fn shorten(mut records: Vec<Record>) -> Vec<Record> {
+    if records.len() > TURN {
+        records.drain(TURN / 2..records.len() - TURN / 2);
+    }
+    records
 }

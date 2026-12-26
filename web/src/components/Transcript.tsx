@@ -4,7 +4,7 @@ import { Markdown } from "@/components/Markdown"
 import type { Row } from "@/lib/api"
 import type { Chat, Kind } from "@/lib/chats"
 
-const failed = (r: Row) => r.who.endsWith("error") || r.text.includes("\nfailed: ")
+export const failed = (r: Row) => r.who.endsWith("error") || r.text.includes("\nfailed: ")
 const isStep = (r: Row) => r.who.endsWith("tool") || r.who.endsWith("error")
 
 /** What kind of step a tool record is, read from how history writes it. */

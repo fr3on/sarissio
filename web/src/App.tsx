@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { Empty } from "@/components/bits"
 import { Confirm, type Ask } from "@/components/Confirm"
 import { Jobs } from "@/components/Jobs"
-import { useChats, nameOf, projectOf } from "@/lib/chats"
+import { useChats, chatOf, nameOf, projectOf } from "@/lib/chats"
 import { navigate, to, useRoute } from "@/lib/router"
 import { useStatus, type Settings as Values, type Status } from "@/lib/studio"
 import { call, copyText, type Session } from "@/lib/api"
@@ -24,6 +24,7 @@ import { ModelDetail } from "@/views/ModelDetail"
 import { Overview } from "@/views/Overview"
 import { Pool } from "@/views/Pool"
 import { Project } from "@/views/Project"
+import { ProjectChat } from "@/views/ProjectChat"
 import { Projects } from "@/views/Projects"
 import { Requests } from "@/views/Requests"
 import { Search } from "@/views/Search"
@@ -112,7 +113,11 @@ export default function App({ name, session, reloadSession }: { name: string; se
     restart: () => confirm("restart"),
     confirm: setAsk,
     settings: (s) => navigate(to("settings", s === "engine" ? "" : s)),
-    openChat: setRecord,
+    openChat: (id) => {
+      const chat = chatOf(chats.chats, id)
+      if (chat) navigate(to("project", projectOf(chat), id))
+      else setRecord(id)
+    },
     inspect: (title, data) => setDrawer({ title, data }),
     copy: (text, note = "Copied") => copyText(text).then(() => setToast(note), () => setToast("Could not copy")),
     toast: setToast,
@@ -170,7 +175,8 @@ export default function App({ name, session, reloadSession }: { name: string; se
           {status && !wizard && page !== "models" && <DownloadLine status={status} apply={(changes, title) => ui.apply(changes, title)} />}
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
           {page === "projects" && !opened && <Projects chats={chats.chats} />}
-          {opened && <Project key={opened} name={opened} chats={chats.chats} ui={ui} />}
+          {opened && route.sub && <ProjectChat key={opened} name={opened} chats={chats.chats} at={route.sub} />}
+          {opened && !route.sub && <Project key={opened} name={opened} chats={chats.chats} ui={ui} />}
           {page === "pool" && !opened && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
           {page === "logs" && <Logs ui={ui} view={(["raw", "engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "requests"} />}

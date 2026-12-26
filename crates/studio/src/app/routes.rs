@@ -14,7 +14,7 @@ use crate::studio::Remote;
 use crate::sync;
 
 /// What the app on your computer passes to the server, and the command that answers it there.
-pub(crate) const SYNC_ACTIONS: [&str; 8] = [
+pub(crate) const SYNC_ACTIONS: [&str; 10] = [
     "sync",
     "sync-set",
     "sync-options",
@@ -23,6 +23,8 @@ pub(crate) const SYNC_ACTIONS: [&str; 8] = [
     "map",
     "search",
     "read",
+    "asks",
+    "turn",
 ];
 
 /// Make or remove the key agents read the history with, or say whether there is one.
@@ -64,7 +66,9 @@ impl App {
                 Some(remote) => remote.call(text(body, "action"), body.get("args")),
                 None => jv::error("Start the app with --ssh to manage the server."),
             }),
-            "/api/search" | "/api/map" | "/api/read" => pool(&self.history, path.trim_start_matches("/api/"), body),
+            "/api/search" | "/api/map" | "/api/read" | "/api/asks" | "/api/turn" => {
+                pool(&self.history, path.trim_start_matches("/api/"), body)
+            }
             "/api/known" => knowledge::counts(&self.history.claude),
             "/api/project" => knowledge::page(&self.history.claude, text(body, "project")),
             "/api/fact" => knowledge::change(&self.history.claude, text(body, "project"), body),

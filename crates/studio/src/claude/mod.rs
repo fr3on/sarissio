@@ -342,6 +342,60 @@ impl Store {
             .collect();
         Ok(Some((hit.text(1).into(), records)))
     }
+
+    /// The records with these numbers, each cut to its start.
+    pub fn starts(&self, numbers: &[i64]) -> Result<Vec<Record>, String> {
+        if numbers.is_empty() || !self.db.exists() {
+            return Ok(Vec::new());
+        }
+        let marks = vec!["?"; numbers.len()].join(",");
+        let values: Vec<_> = numbers.iter().map(|n| (*n).into()).collect();
+        let sql = format!("select id, date, who, substr(body, 1, 300) from msg where id in ({marks})");
+        Ok(self
+            .connect()?
+            .query(&sql, &values)?
+            .iter()
+            .map(|r| Record {
+                id: format!("cc:{}", r.int(0)),
+                date: r.text(1).into(),
+                who: r.text(2).into(),
+                body: r.text(3).into(),
+            })
+            .collect())
+    }
+
+    /// One exchange: the record and what follows it in its file, up to the next prompt.
+    pub fn turn(&self, number: i64) -> Result<Option<(String, Vec<Record>)>, String> {
+        if !self.db.exists() {
+            return Ok(None);
+        }
+        let db = self.connect()?;
+        let hit = db.query("select file, title from msg where id=?", &[number.into()])?;
+        let Some(hit) = hit.first() else { return Ok(None) };
+        let rows = db.query(
+            "select id, date, who, body, uid from msg where file=?1 and id>=?2 and id < coalesce(\
+             (select min(id) from msg where file=?1 and who like '%user' and id > \
+             (select min(id) from msg where file=?1 and id>?2 and who not like '%user')), 9223372036854775807) order by id",
+            &[hit.text(0).into(), number.into()],
+        )?;
+        // A long record is stored in pieces, `uuid.n.0`, `uuid.n.1`…: put each one back together.
+        let mut records: Vec<Record> = Vec::new();
+        let mut before = "";
+        for r in &rows {
+            let stem = r.text(4).rsplit_once('.').map_or(r.text(4), |(stem, _)| stem);
+            match records.last_mut() {
+                Some(last) if stem == before => last.body.push_str(r.text(3)),
+                _ => records.push(Record {
+                    id: format!("cc:{}", r.int(0)),
+                    date: r.text(1).into(),
+                    who: r.text(2).into(),
+                    body: r.text(3).into(),
+                }),
+            }
+            before = stem;
+        }
+        Ok(Some((hit.text(1).into(), crate::history::shorten(records))))
+    }
 }
 
 /// Add one log file's records. Lines already stored (also from a resumed copy) are skipped.

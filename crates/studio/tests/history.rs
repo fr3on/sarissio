@@ -392,3 +392,78 @@ fn repeats_are_merged_and_dates_bound_the_search() {
     assert!(search(r#"{"query":"astrolabe","from":"last week"}"#).starts_with("Write dates"));
     fs::remove_dir_all(&tmp).unwrap();
 }
+
+#[test]
+fn one_exchange_is_read_whole_and_ends_at_the_next_prompt() {
+    let tmp = folder("turn");
+    let project = tmp.join("projects/-p-cube");
+    fs::create_dir_all(&project).unwrap();
+    let long = "word ".repeat(2000); // stored in several pieces
+    let mut chat = vec![
+        line("1", "user", jv::s(long.as_str()), None),
+        line(
+            "2",
+            "assistant",
+            blocks(r#"[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]"#),
+            None,
+        ),
+    ];
+    for n in 0..30 {
+        let step = r#"[{"type":"tool_use","name":"Bash","input":{"command":"echo"}}]"#;
+        chat.push(line(&format!("s{n}"), "assistant", blocks(step), None));
+    }
+    chat.push(line(
+        "3",
+        "assistant",
+        blocks(&format!(r#"[{{"type":"text","text":"{long}end"}}]"#)),
+        None,
+    ));
+    chat.push(line("4", "user", jv::s("the next prompt"), None));
+    fs::write(project.join("s1.jsonl"), chat.join("\n") + "\n").unwrap();
+
+    let store = Store {
+        projects: tmp.join("projects"),
+        db: tmp.join("history.db"),
+    };
+    store.import(&["-p-cube".into()], |_, _| {}).unwrap();
+    let history = History {
+        opencode: tmp.join("none.db"),
+        claude: store,
+    };
+    let chats = history.chats().unwrap();
+    let (_, rows) = history.turn(&chats[0].id).unwrap().unwrap();
+    assert_eq!(
+        rows.len(),
+        33,
+        "prompt, 31 steps, answer: none cut short, the next prompt left out"
+    );
+    assert_eq!(rows[0].body, long.trim());
+    assert!(rows[32].body.ends_with("end"));
+    let starts = history.starts(&[&chats[0].id]).unwrap();
+    assert_eq!(starts[0].body.chars().count(), 300);
+    assert!(history.turn("cc:999999").unwrap().is_none());
+
+    // Chats sent by another computer are stored with its name before each record's id.
+    let db = Db::open(&tmp.join("history.db")).unwrap();
+    for (uid, who, body) in [
+        ("opencode/mac/s9#msg1.0.0", "user", "what failed?"),
+        ("opencode/mac/s9#msg2.0.0", "tool", "ran: ls\nfailed: boom"),
+        ("opencode/mac/s9#msg2.1.0", "assistant", "first half, "),
+        ("opencode/mac/s9#msg2.1.1", "assistant", "second half"),
+    ] {
+        let values = [uid.into(), "opencode/mac/s9".into(), who.into(), body.into()];
+        db.query("insert into msg(uid, file, who, body) values (?1, ?2, ?3, ?4)", &values)
+            .unwrap();
+    }
+    let first = db
+        .query("select min(id) from msg where file='opencode/mac/s9'", &[])
+        .unwrap()[0]
+        .int(0);
+    let (_, rows) = history.turn(&format!("cc:{first}")).unwrap().unwrap();
+    let said: Vec<&str> = rows.iter().map(|r| r.body.as_str()).collect();
+    assert_eq!(
+        said,
+        ["what failed?", "ran: ls\nfailed: boom", "first half, second half"]
+    );
+    fs::remove_dir_all(&tmp).unwrap();
+}

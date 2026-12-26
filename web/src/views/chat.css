@@ -1,0 +1,24 @@
+.ask-head { padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 10px; }
+.ask-head a { font-size: 17px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ask-list { flex: 1; overflow: auto; padding: 0 8px 20px; }
+.ask-group { display: flex; justify-content: space-between; gap: 8px; padding: 16px 10px 6px; font-size: 11px; color: var(--ink-mut); }
+.ask-group b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask-group span { flex-shrink: 0; font-family: var(--font-mono); }
+.ask { display: block; width: 100%; text-align: start; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; font: inherit; font-size: 13px; color: var(--ink); }
+.ask:hover { background: var(--bg-hover); }
+.ask[aria-current="true"] { background: var(--bg-canvas); border-color: var(--line); }
+.ask span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ask small { font-family: var(--font-mono); font-size: 11px; color: var(--ink-mut); }
+.ask small.bad, .ask-did .bad { color: var(--err); }
+.ask-page { max-width: 720px; margin: 0 auto; padding: 44px 28px 72px; }
+.ask-meta { font-family: var(--font-mono); font-size: 11px; color: var(--ink-mut); }
+.ask-page h1 { margin: 10px 0 26px; font-size: 22px; line-height: 1.4; font-weight: 600; letter-spacing: -0.015em; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+.ask-page h1.long { font-size: 15px; font-weight: 500; padding: 14px 16px; background: var(--bg-subtle); border-radius: 8px; }
+.ask-answer { font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.ask-did { margin-top: 34px; border-top: 1px solid var(--line); padding-top: 14px; }
+.ask-did > summary { cursor: pointer; font-size: 12.5px; color: var(--ink-sec); margin-bottom: 14px; }
+.ask-move { display: flex; justify-content: space-between; margin-top: 44px; border-top: 1px solid var(--line); padding-top: 14px; }
+.ask-move button { border: 0; background: transparent; cursor: pointer; font: inherit; color: var(--ink-sec); }
+.ask-move button:disabled { visibility: hidden; }
+/* On a narrow screen the list keeps to the top, so the answer is in sight. */
+@media (max-width: 900px) { .ask-split aside { height: 45vh; } }
