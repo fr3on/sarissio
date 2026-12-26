@@ -1,4 +1,4 @@
-import { Activity, Box, List, Network, Search, Settings, SquareTerminal, Waypoints } from "lucide-react"
+import { Activity, Box, FolderOpen, List, Network, Search, Settings, SquareTerminal, Waypoints } from "lucide-react"
 
 /** Every page, in the order of the menu and of the number keys. */
 export const PAGES = [
@@ -6,6 +6,7 @@ export const PAGES = [
   ["requests", "Requests", List],
   ["logs", "Logs", SquareTerminal],
   ["search", "Search", Search],
+  ["projects", "Projects", FolderOpen],
   ["pool", "Shared Pool", Network],
   ["map", "Graph Map", Waypoints],
   ["models", "Models", Box],

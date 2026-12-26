@@ -4,6 +4,7 @@ import { call } from "@/lib/api"
 import { GENERAL, nameOf, projectOf, type Chat } from "@/lib/chats"
 import { count } from "@/lib/format"
 import type { Ui } from "@/App"
+import { Pager } from "@/views/Pager"
 
 type Fact = {
   id: number
@@ -22,6 +23,7 @@ type Job = { running: boolean; done: number; total: number; added: number; error
 
 const GROUPS: [string, string][] = [["what", "What it is"], ["decisions", "Decisions"], ["gotchas", "Gotchas"], ["where", "Where things are"], ["run", "How to run"], ["open", "Still open"]]
 const SHOWN = 4
+const SIZE = 12
 
 /** Text with `code` between backticks. */
 const rich = (text: string): ReactNode => text.split(/`([^`]+)`/g).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
@@ -48,6 +50,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
   const [preview, setPreview] = useState(false)
   const [editing, setEditing] = useState<number | null>(null)
   const [open, setOpen] = useState<string[]>([])
+  const [page, setPage] = useState(0)
 
   const load = useCallback(async () => {
     const r = await call<Data>("project", { project: name })
@@ -86,6 +89,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
   const waiting = facts.filter((f) => f.state === "pending")
   const kept = facts.filter((f) => f.state === "kept")
   const always = kept.filter((f) => f.tier === "core").length
+  const at = Math.min(page, Math.max(0, Math.ceil(mine.length / SIZE) - 1))
   const failed = mine.reduce((n, c) => n + c.errors, 0)
   const tools = [...Map.groupBy(mine, (c) => c.source)]
   const general = name === GENERAL
@@ -212,7 +216,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
           <table>
             <thead><tr><th>Title</th><th>Tool</th><th>Activity</th><th className="right">Records</th><th className="right">Date</th></tr></thead>
             <tbody>
-              {mine.slice(0, 12).map((c) => (
+              {mine.slice(at * SIZE, (at + 1) * SIZE).map((c) => (
                 <tr key={c.id} onClick={() => ui.openChat(c.id)}>
                   <td><span className="sess-title">{nameOf(c)}{!!c.errors && <span className="sess-fail">{c.errors} failed</span>}</span></td>
                   <td className="mono">{c.source}</td>
@@ -224,6 +228,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
             </tbody>
           </table>
         </div>
+        <Pager page={at} size={SIZE} total={mine.length} go={setPage} />
       </section>
 
       {preview && (

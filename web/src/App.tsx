@@ -24,6 +24,7 @@ import { ModelDetail } from "@/views/ModelDetail"
 import { Overview } from "@/views/Overview"
 import { Pool } from "@/views/Pool"
 import { Project } from "@/views/Project"
+import { Projects } from "@/views/Projects"
 import { Requests } from "@/views/Requests"
 import { Search } from "@/views/Search"
 import { Settings, type Section } from "@/views/Settings"
@@ -60,7 +61,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   // Until the first setup is finished, it is the only thing shown.
   const wizard = route.page === "setup" || !session.set_up
   const opened = !wizard && route.page === "project" ? route.arg : ""
-  const page: Page = wizard ? "settings" : opened ? "pool" : (PAGES.find(([id]) => id === route.page)?.[0] ?? "overview")
+  const page: Page = wizard ? "settings" : opened ? "projects" : (PAGES.find(([id]) => id === route.page)?.[0] ?? "overview")
   const setPage = (next: Page) => navigate(to(next))
   const { theme, setTheme, dark } = useTheme()
   const [ask, setAsk] = useState<Ask | null>(null)
@@ -73,7 +74,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const setRecord = (id: string) => navigate(to("search", id))
   const setProject = (name: string) => navigate(to("pool", name === "all" ? "" : name))
   const { status, error, samples, reload } = useStatus()
-  const chats = useChats(["pool", "map", "search", "project"].includes(route.page))
+  const chats = useChats(["pool", "map", "search", "project", "projects"].includes(route.page))
   const now = stateOf(status, error)
 
   useEffect(() => {
@@ -96,7 +97,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         setPalette(null)
         setDrawer(null)
         if (session.set_up && location.pathname.startsWith("/setup")) navigate("/settings")
-      } else if (!e.metaKey && !e.ctrlKey && /^[1-7]$/.test(e.key) && !(e.target as HTMLElement).closest("input,select,textarea")) navigate(to(MENU[Number(e.key) - 1][0]))
+      } else if (!e.metaKey && !e.ctrlKey && /^[1-8]$/.test(e.key) && !(e.target as HTMLElement).closest("input,select,textarea")) navigate(to(MENU[Number(e.key) - 1][0]))
     }
     addEventListener("keydown", keys)
     return () => removeEventListener("keydown", keys)
@@ -168,11 +169,12 @@ export default function App({ name, session, reloadSession }: { name: string; se
         <main id="canvas" className="min-w-0 min-h-0 overflow-auto" style={{ background: "var(--bg-canvas)" }}>
           {status && !wizard && page !== "models" && <DownloadLine status={status} apply={(changes, title) => ui.apply(changes, title)} />}
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
+          {page === "projects" && !opened && <Projects chats={chats.chats} />}
           {opened && <Project key={opened} name={opened} chats={chats.chats} ui={ui} />}
           {page === "pool" && !opened && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
           {page === "logs" && <Logs ui={ui} view={(["raw", "engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "requests"} />}
-          {!status && !["search", "pool", "map", "logs"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
+          {!status && !["search", "pool", "map", "logs", "projects"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
           {status && page === "models" && (route.arg ? <ModelDetail file={route.arg} status={status} ui={ui} /> : <Models status={status} ui={ui} />)}
