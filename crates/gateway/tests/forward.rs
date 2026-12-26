@@ -542,6 +542,38 @@ fn the_model_list_does_not_tell_where_the_files_are() {
 }
 
 #[test]
+fn claude_code_is_given_names_it_will_list_and_can_use_them() {
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = upstream.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let (mut stream, _) = upstream.accept().unwrap();
+        take(&stream);
+        let body = r#"{"object":"list","data":[{"id":"qwen4"}]}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    let (control, _) = fake_control("claude-list", LOADS);
+    let mut config = Config::new(address);
+    config.control = Some(control);
+    let reply = ask(
+        start(config),
+        "GET /v1/models?limit=1000 HTTP/1.1\r\nUser-Agent: claude-code/2.1.352",
+    );
+    for id in ["sarissio", "one", "two"] {
+        assert!(reply.contains(&format!(r#""id":"claude-sarissio-{id}""#)), "{reply}");
+    }
+
+    let (control, folder) = fake_control("claude-pick", LOADS);
+    let reply = post(switching(control), "/v1/messages", r#"{"model":"claude-sarissio-two"}"#);
+    assert!(reply.contains(r#"{"model":"qwen4"}"#), "{reply}");
+    assert_eq!(loads(&folder), 1);
+}
+
+#[test]
 fn agents_own_model_names_reach_the_served_model_and_decisions_keep_theirs() {
     for (path, sent, arrives) in [
         ("/v1/messages", r#"{"model":"claude-haiku"}"#, r#"{"model":"qwen4"}"#),
