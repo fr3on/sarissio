@@ -4,6 +4,7 @@
 //! Only the actions and values listed in `command` are possible.
 
 mod apply;
+mod arch;
 mod certificate;
 mod client;
 mod engine;

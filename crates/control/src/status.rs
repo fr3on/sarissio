@@ -68,6 +68,7 @@ pub fn status(paths: &Paths) -> Result<Json> {
             ("base", about("base", s(base))),
             ("file", s(file)),
             ("bytes", n(bytes)),
+            ("arch", crate::arch::of(&path)),
             ("note", s(note)),
             ("from", s(from)),
             ("path", s(path.display().to_string())),

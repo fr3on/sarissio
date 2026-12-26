@@ -1,6 +1,7 @@
 import { scheme } from "@/lib/scheme"
 import { ChevronLeft } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
+import { Architecture } from "@/components/Architecture"
 import { Seg } from "@/components/bits"
 import { Markdown, frontMatter } from "@/components/Markdown"
 import { ModelTags } from "@/components/ModelTags"
@@ -230,6 +231,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
         {/* Wide: what the model's card says. A file with no published card has its usage here instead. */}
         <div className="xl:col-span-8 min-w-0 b-r order-2 xl:order-1 px-6 md:px-8 py-6">
           {repo ? <section aria-label="Model card"><Card card={card} /></section> : usage}
+          {m.arch && <div className="mt-6"><Architecture arch={m.arch} served={settings.context} guess={loaded ? settings.guess : undefined} /></div>}
         </div>
 
         {/* Narrow: how to connect, then what this server says about the file. The rest is folded. */}
