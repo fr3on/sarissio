@@ -1,7 +1,7 @@
 import { useCard } from "@/lib/card"
 import { Search as SearchIcon } from "lucide-react"
 import { useState } from "react"
-import { projectOf, type Chat } from "@/lib/chats"
+import { projectOf, GENERAL, type Chat } from "@/lib/chats"
 import { k, count } from "@/lib/format"
 import { to } from "@/lib/router"
 import type { Status } from "@/lib/studio"
@@ -31,7 +31,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
     else groups.set(projectOf(chat), [chat])
   }
   const latest = (list: Chat[]) => list.reduce((date, c) => (c.date > date ? c.date : date), "")
-  const projects = [...groups].sort((a, b) => latest(b[1]).localeCompare(latest(a[1])) || a[0].localeCompare(b[0]))
+  const projects = [...groups].sort((a, b) => Number(a[0] === GENERAL) - Number(b[0] === GENERAL) || latest(b[1]).localeCompare(latest(a[1])) || a[0].localeCompare(b[0]))
   const shown = projects.filter(([name]) => name.toLowerCase().includes(filter.trim().toLowerCase()))
   const badge = (id: Page) => (id === "requests" && status?.gateway?.active.length ? <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{status.gateway.active.length}</span> : null)
   const gpu = status?.gpu

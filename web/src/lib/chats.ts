@@ -24,7 +24,12 @@ export const KINDS: [Kind, string, string][] = [
 ]
 export const colorOf = (source: string) => (source === "opencode" ? "var(--accent)" : "var(--warn)")
 export const nameOf = (c: Chat) => c.title || "Untitled chat"
-export const projectOf = (c: Chat) => folderName(c.project)
+/** Quick chats started without a folder of their own are one group. */
+export const GENERAL = "General"
+export const projectOf = (c: Chat) => {
+  const name = folderName(c.project)
+  return /^scratch-\d{4}-\d\d-\d\d/.test(name) || name === "Default Project" ? GENERAL : name
+}
 
 /** `watch`: a page that shows the chats is open, so keep asking: the sync program adds more. */
 export function useChats(watch: boolean) {

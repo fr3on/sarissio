@@ -1,7 +1,7 @@
 import "./project.css"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { call } from "@/lib/api"
-import { nameOf, projectOf, type Chat } from "@/lib/chats"
+import { GENERAL, nameOf, projectOf, type Chat } from "@/lib/chats"
 import { count } from "@/lib/format"
 import type { Ui } from "@/App"
 
@@ -88,7 +88,8 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
   const always = kept.filter((f) => f.tier === "core").length
   const failed = mine.reduce((n, c) => n + c.errors, 0)
   const tools = [...Map.groupBy(mine, (c) => c.source)]
-  const folder = mine[0]?.project ?? ""
+  const general = name === GENERAL
+  const folder = general ? "" : (mine[0]?.project ?? "")
   const source = (f: Fact) => f.chat && <button className="chat-link" onClick={() => ui.openChat(f.chat)}>{f.chat_title || "Untitled chat"}</button>
 
   return (
@@ -97,7 +98,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
         <div>
           <h1 className="proj-title">{name}</h1>
           <div className="proj-meta">
-            <button className="path-btn" onClick={() => ui.copy(folder, "Copied folder path")} title="Copy folder path">{folder}</button>
+            {general ? <span className="note">Quick chats started without a project folder</span> : <button className="path-btn" onClick={() => ui.copy(folder, "Copied folder path")} title="Copy folder path">{folder}</button>}
             {tools.map(([tool, list]) => <span key={tool} className="tool-tag">{tool} · {list.length}</span>)}
           </div>
         </div>
@@ -109,15 +110,17 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
 
       {error && <p className="note bad">{error}</p>}
 
-      <div className="share-bar">
-        <div>
-          <strong>Share knowledge with agents in this project</strong>
-          <div className="note">{data?.share ? `On: ${always} kept facts are sent at the start, ${kept.length - always} more when asked.` : "Off: agents get nothing from here."}</div>
+      {!general && (
+        <div className="share-bar">
+          <div>
+            <strong>Share knowledge with agents in this project</strong>
+            <div className="note">{data?.share ? `On: ${always} kept facts are sent at the start, ${kept.length - always} more when asked.` : "Off: agents get nothing from here."}</div>
+          </div>
+          <button className="switch-btn" role="switch" aria-checked={!!data?.share} onClick={() => change({ do: "share", on: !data?.share })}>
+            <span>{data?.share ? "On" : "Off"}</span><span className="switch-track" />
+          </button>
         </div>
-        <button className="switch-btn" role="switch" aria-checked={!!data?.share} onClick={() => change({ do: "share", on: !data?.share })}>
-          <span>{data?.share ? "On" : "Off"}</span><span className="switch-track" />
-        </button>
-      </div>
+      )}
 
       <div className="kpi-strip">
         <div><div className="kpi-k">Sessions</div><div className="kpi-v">{mine.length}</div></div>
