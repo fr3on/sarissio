@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { call } from "@/lib/api"
 import { GENERAL, nameOf, projectOf, type Chat } from "@/lib/chats"
 import { count } from "@/lib/format"
+import { to } from "@/lib/router"
 import type { Ui } from "@/App"
 import { Pager } from "@/views/Pager"
 
@@ -107,6 +108,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
           </div>
         </div>
         <div className="head-actions">
+          <a className="btn btn-primary" href={to("project", name, "chat")}>Read chats</a>
           <button className="btn" onClick={study} disabled={job?.running}>{job?.running ? `Reading chat ${Math.min(job.done + 1, job.total || 1)} of ${job.total || "…"}` : "Read new chats"}</button>
           <button className="btn" onClick={() => setPreview(true)}>Preview what agents get</button>
         </div>

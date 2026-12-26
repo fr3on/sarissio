@@ -24,7 +24,7 @@ pub fn sync_admin(args: &[String]) -> Result<(), String> {
     let history = History::from_env();
     let store = &history.claude;
     let answer = match args.first().map(String::as_str) {
-        Some(action @ ("map" | "search" | "read")) => pool(&history, action, &body),
+        Some(action @ ("map" | "search" | "read" | "asks" | "turn")) => pool(&history, action, &body),
         Some("sync") => sync::overview(store),
         Some("sync-set") => sync::choose(store, &body),
         Some("sync-options") => sync::options(store, &body),

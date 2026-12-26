@@ -161,7 +161,8 @@ impl App {
                 // Every page of the app has its own address; they all start from the same file.
                 let mut parts = path.strip_prefix('/').unwrap_or("-").split('/');
                 let page = parts.next().unwrap_or("-");
-                let ours = path == "/" || (PAGES.contains(&page) && parts.count() <= 1);
+                let ours =
+                    path == "/" || (PAGES.contains(&page) && parts.count() <= if page == "project" { 2 } else { 1 });
                 if !ours {
                     return plain("404 Not Found", "not found");
                 }

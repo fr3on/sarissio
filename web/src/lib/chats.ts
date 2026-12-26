@@ -22,6 +22,8 @@ export const KINDS: [Kind, string, string][] = [
   ["c", "read", "var(--dna-ctx)"],
   ["e", "error", "var(--dna-err)"],
 ]
+/** The chat a record belongs to: its own id, or one on its timeline. */
+export const chatOf = (chats: Chat[], id: string) => chats.find((c) => c.id === id || c.dna.some((m) => m[2] === id))
 export const colorOf = (source: string) => (source === "opencode" ? "var(--accent)" : "var(--warn)")
 export const nameOf = (c: Chat) => c.title || "Untitled chat"
 /** Quick chats started without a folder of their own are one group. */

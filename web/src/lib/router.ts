@@ -10,21 +10,23 @@ export function navigate(path: string) {
   changed()
 }
 
-export const to = (page: string, arg = "") => (page === "overview" ? "/" : `/${page}${arg && `/${encodeURIComponent(arg)}`}`)
+export const to = (page: string, arg = "", sub = "") => (page === "overview" ? "/" : `/${page}${[arg, sub].map((p) => p && `/${encodeURIComponent(p)}`).join("")}`)
+
+function decode(part: string) {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part // a mistyped address: use it as it is
+  }
+}
 
 export function useRoute() {
   const path = useSyncExternalStore(
     (f) => (listeners.add(f), () => void listeners.delete(f)),
     () => location.pathname,
   )
-  const [page = "", arg = ""] = path.slice(1).split("/")
-  let value = arg
-  try {
-    value = decodeURIComponent(arg)
-  } catch {
-    /* a mistyped address: use it as it is */
-  }
-  return { page: page || "overview", arg: value }
+  const [page = "", arg = "", sub = ""] = path.slice(1).split("/")
+  return { page: page || "overview", arg: decode(arg), sub: decode(sub) }
 }
 
 // Plain links to the app's own pages change the page without loading it again.
