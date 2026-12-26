@@ -36,6 +36,9 @@ use routes::Route;
 use stats::Stats;
 use switch::{Hold, Models};
 
+/// Claude Code lists only models with "claude" in their id, so ours are given to it behind this.
+const FOR_CLAUDE: &str = "claude-sarissio-";
+
 pub struct Gateway {
     config: Config,
     rewriter: Mutex<Rewriter>,
@@ -124,7 +127,12 @@ impl Gateway {
                     && request.path.split('?').next() == Some("/v1/models")
                     && self.models.is_some() =>
             {
-                self.list_models(client);
+                // Claude Code asks under this name when it fills its model picker.
+                let claude = request
+                    .headers
+                    .iter()
+                    .any(|h| h.to_ascii_lowercase().starts_with("user-agent: claude-code/"));
+                self.list_models(client, claude);
             }
             Route::Engine => self.pass_on(client, request, who),
             Route::WrongMethod => {
@@ -147,7 +155,7 @@ impl Gateway {
 
     /// The engine's own list, then the models that naming one of loads. The engine's `root`
     /// is left out: it is the model's full path on the server, with the user's name in it.
-    fn list_models(&self, client: &Conn) {
+    fn list_models(&self, client: &Conn, claude: bool) {
         let answer = engine::get(&self.config.upstream, "/v1/models").and_then(|body| Json::parse(&body));
         let Some(mut list) = answer else {
             return http::respond_error(client, "502 Bad Gateway", "the model server did not answer");
@@ -199,6 +207,10 @@ impl Gateway {
                     (Some(first), true) => Some(first.clone()),
                     _ => local.as_ref().and_then(|l| l.capabilities(name)),
                 };
+                // So that a client can show this name instead of the one that stands for it.
+                if Some(name) == loaded {
+                    entry.set("loaded", Json::Bool(true));
+                }
                 if let Some(can) = can {
                     entry.set("capabilities", can);
                 }
@@ -206,6 +218,23 @@ impl Gateway {
             }
             for entry in &mut data {
                 describe(entry);
+            }
+            if claude {
+                // The name for whatever is loaded only repeats one of the files below it.
+                if local.is_some() {
+                    data.retain(|e| e.get("id").and_then(Json::as_str) != Some(switch::LISTED));
+                }
+                for entry in &mut data {
+                    let Some(id) = entry.get("id").and_then(Json::as_str).map(str::to_owned) else {
+                        continue;
+                    };
+                    entry.set("id", Json::String(format!("{FOR_CLAUDE}{id}")));
+                    entry.set("display_name", Json::String(id));
+                    // Shown beside the name, where it would otherwise say "From gateway".
+                    let loaded = matches!(entry.get("loaded"), Some(Json::Bool(true)));
+                    let said = if loaded { "Sarissio · loaded now" } else { "Sarissio" };
+                    entry.set("description", Json::String(said.into()));
+                }
             }
             list.set("data", Json::Array(data));
         }
@@ -228,7 +257,8 @@ impl Gateway {
             "/v1/chat/completions" | "/v1/completions" | "/v1/messages" | "/v1/responses"
         );
         let mut json = std::str::from_utf8(&request.body).ok().and_then(Json::parse);
-        let name = json.as_ref().and_then(|j| j.get("model")).and_then(Json::as_str);
+        let given = json.as_ref().and_then(|j| j.get("model")).and_then(Json::as_str);
+        let name = given.map(|n| n.strip_prefix(FOR_CLAUDE).unwrap_or(n));
         let file = match name {
             // A helper that fails must not stop agents that send names of their own.
             Some(name) if name != switch::SERVED => models.local().ok().and_then(|l| l.file(name).map(str::to_owned)),

@@ -1,8 +1,8 @@
 //! `sarissio bench`: how fast a server reads a prompt and writes an answer.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
-use std::path::PathBuf;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -82,7 +82,15 @@ impl Server {
     fn request(&self, method: &str, path: &str, body: &str) -> Result<Box<dyn BufRead>, String> {
         let address = &self.address;
         let cannot = |e: std::io::Error| format!("Cannot reach {address}: {e}");
-        let stream = TcpStream::connect(address).map_err(cannot)?;
+        // A server that is not there should be said so in seconds, not minutes.
+        let mut stream = Err(std::io::Error::other("no such address"));
+        for found in address.to_socket_addrs().map_err(cannot)? {
+            stream = TcpStream::connect_timeout(&found, Duration::from_secs(5));
+            if stream.is_ok() {
+                break;
+            }
+        }
+        let stream = stream.map_err(cannot)?;
         stream
             .set_read_timeout(Some(Duration::from_secs(600)))
             .map_err(cannot)?;
@@ -125,7 +133,7 @@ impl Server {
         Ok(Box::new(BufReader::new(Body { from, chunked, left: 0 })))
     }
 
-    /// The first model the server lists.
+    /// The loaded model, or the first the server lists.
     fn first_model(&self) -> Result<String, String> {
         let mut said = String::new();
         self.request("GET", "/v1/models", "")?
@@ -133,7 +141,11 @@ impl Server {
             .read_to_string(&mut said)
             .map_err(|e| e.to_string())?;
         let said = Json::parse(&said).ok_or("the list of models was not understood")?;
-        let first = jv::list(&said, "data").first().map(|m| jv::text(m, "id").to_owned());
+        let data = jv::list(&said, "data");
+        // A gateway says which model is loaded. Without that, the first is the safe one: there
+        // it stands for whatever is loaded, where another name could load a different model.
+        let loaded = data.iter().find(|m| matches!(m.get("loaded"), Some(Json::Bool(true))));
+        let first = loaded.or(data.first()).map(|m| jv::text(m, "id").to_owned());
         first
             .filter(|id| !id.is_empty())
             .ok_or(format!("{} serves no model", self.address))
@@ -318,6 +330,53 @@ fn here(settings: &str) -> String {
 
 /// The server at `url`, with the certificate it is checked against when it speaks HTTPS.
 fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
+    with_key(url, ca, std::env::var("SARISSIO_API_KEY").ok()).map(|found| found.0)
+}
+
+/// What an agent needs to be pointed at a server.
+pub(crate) struct Found {
+    pub url: String,
+    /// The certificate it is checked against, when it speaks HTTPS.
+    pub ca: Option<PathBuf>,
+    /// The first model it lists.
+    pub model: String,
+}
+
+/// A page of the server, such as its status.
+pub(crate) fn read(url: &str, ca: Option<&Path>, key: Option<&str>, path: &str) -> Result<String, String> {
+    let (server, _) = with_key(url, ca.and_then(Path::to_str), key.map(str::to_owned))?;
+    let mut said = String::new();
+    server
+        .request("GET", path, "")?
+        .take(1 << 20)
+        .read_to_string(&mut said)
+        .map_err(|e| e.to_string())?;
+    Ok(said)
+}
+
+/// The server at `url`, or the one installed on this computer. It must answer.
+pub(crate) fn find(url: Option<&str>, ca: Option<&str>, key: Option<&str>) -> Result<Found, String> {
+    let key = key.map(str::to_owned);
+    let ask = |url: &str| {
+        let (server, ca) = with_key(url, ca, key.clone())?;
+        let scheme = if ca.is_some() { "https" } else { "http" };
+        Ok(Found {
+            url: format!("{scheme}://{}", server.address),
+            ca,
+            model: server.model,
+        })
+    };
+    if let Some(url) = url {
+        return ask(url);
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let settings = std::fs::read_to_string(home.join(".config/sarissio/sarissio-gateway.env")).unwrap_or_default();
+    let plain = here(&settings);
+    // HTTPS first, so that a key is not sent in the clear to a server that has it.
+    ask(&plain.replacen("http://", "https://", 1)).or_else(|_| ask(&plain))
+}
+
+fn with_key(url: &str, ca: Option<&str>, key: Option<String>) -> Result<(Server, Option<PathBuf>), String> {
     let secure = url.starts_with("https://");
     let address = url
         .strip_prefix(if secure { "https://" } else { "http://" })
@@ -328,6 +387,7 @@ fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
     if !address.contains(':') || !address.chars().all(|c| c.is_alphanumeric() || ".-_:[]".contains(c)) {
         return Err(format!("not an address and port: {url}"));
     }
+    let mut trusted = None;
     let tls = if secure {
         // On the server itself, its own authority; elsewhere, the downloaded one.
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
@@ -341,12 +401,13 @@ fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
             .find(|f| f.is_file())
             .unwrap_or_else(|| home.join("Downloads/sarissio-ca.pem"))
         });
-        Some(tls::client(&file).map_err(|e| format!("{}: {e}", file.display()))?)
+        let config = tls::client(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        trusted = Some(file);
+        Some(config)
     } else {
         None
     };
-    let key = std::env::var("SARISSIO_API_KEY")
-        .ok()
+    let key = key
         .map(|k| k.trim().to_owned())
         .filter(|k| !k.is_empty() && !k.contains(['\r', '\n']));
     let mut server = Server {
@@ -356,7 +417,7 @@ fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
         model: String::new(),
     };
     server.model = server.first_model()?;
-    Ok(server)
+    Ok((server, trusted))
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

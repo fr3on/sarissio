@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use super::full;
 use crate::claude::Store;
 use crate::jv::{self, list, text, truthy, Json};
 use crate::redact::redact;
@@ -186,6 +187,12 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
             &[(&key).into(), (&name).into(), text(chat, "stamp").into()],
         )?;
     }
+    if let Some(file @ Json::Object(_)) = message.get("file") {
+        // Switched off since the computer asked: not stored.
+        if enabled.iter().any(|e| e.0 == "claude" && e.1 == text(file, "project")) {
+            full::receive(store, computer, file)?;
+        }
+    }
     let mut stamps = Vec::new();
     let prefix = format!("{computer}/");
     for r in db.query("select path, stamp, project from file", &[])? {
@@ -205,6 +212,7 @@ pub fn receive(store: &Store, message: &Json) -> Result<Json, String> {
     let mut answer = vec![
         ("enabled", Json::Array(enabled)),
         ("stamps", Json::Object(stamps.into_iter().collect())),
+        ("files", full::stamps(store, computer)),
     ];
     answer.extend(plan);
     Ok(Json::Object(
@@ -278,6 +286,9 @@ pub fn choose(store: &Store, body: &Json) -> Result<Json, String> {
         let name = index_name(computer, tool, project);
         db.query("delete from msg where project = ?", &[(&name).into()])?;
         db.query("delete from file where project = ?", &[(&name).into()])?;
+        if tool == "claude" {
+            full::forget(store, computer, project)?;
+        }
     }
     if enabled {
         ask_for_sync(&db)?;
