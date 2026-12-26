@@ -10,6 +10,7 @@ pub mod engine_log;
 mod hints;
 mod hold;
 pub mod http;
+mod knowledge;
 pub mod rewrite;
 pub mod routes;
 mod sampler;
@@ -427,6 +428,9 @@ impl Gateway {
     fn rewrite(&self, api: rewrite::Api, body: &mut Vec<u8>) -> Option<Report> {
         let mut json = std::str::from_utf8(body).ok().and_then(Json::parse)?;
         let r = lock(&self.rewriter).apply(api, &mut json, &self.config.options)?;
+        if let Some(folder) = &self.config.knowledge {
+            knowledge::add(api, &mut json, folder);
+        }
         // Counts only: message text is never logged.
         eprintln!(
             "chat: {} messages, ~{}k tokens, pruned before {}: {} thoughts, {} repeats{}{}",

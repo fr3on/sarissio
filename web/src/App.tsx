@@ -23,6 +23,7 @@ import { Models } from "@/views/Models"
 import { ModelDetail } from "@/views/ModelDetail"
 import { Overview } from "@/views/Overview"
 import { Pool } from "@/views/Pool"
+import { Project } from "@/views/Project"
 import { Requests } from "@/views/Requests"
 import { Search } from "@/views/Search"
 import { Settings, type Section } from "@/views/Settings"
@@ -58,7 +59,8 @@ export default function App({ name, session, reloadSession }: { name: string; se
   // "/setup" is the wizard, over the settings page.
   // Until the first setup is finished, it is the only thing shown.
   const wizard = route.page === "setup" || !session.set_up
-  const page: Page = wizard ? "settings" : (PAGES.find(([id]) => id === route.page)?.[0] ?? "overview")
+  const opened = !wizard && route.page === "project" ? route.arg : ""
+  const page: Page = wizard ? "settings" : opened ? "pool" : (PAGES.find(([id]) => id === route.page)?.[0] ?? "overview")
   const setPage = (next: Page) => navigate(to(next))
   const { theme, setTheme, dark } = useTheme()
   const [ask, setAsk] = useState<Ask | null>(null)
@@ -71,7 +73,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const setRecord = (id: string) => navigate(to("search", id))
   const setProject = (name: string) => navigate(to("pool", name === "all" ? "" : name))
   const { status, error, samples, reload } = useStatus()
-  const chats = useChats(["pool", "map", "search"].includes(route.page))
+  const chats = useChats(["pool", "map", "search", "project"].includes(route.page))
   const now = stateOf(status, error)
 
   useEffect(() => {
@@ -161,12 +163,13 @@ export default function App({ name, session, reloadSession }: { name: string; se
       )}
 
       <div className="app-body">
-        <Rail page={page} project={project} chats={chats.chats} status={status} now={now} search={() => setPalette("")} go={setPage} setProject={setProject} />
+        <Rail page={page} project={opened || project} chats={chats.chats} status={status} now={now} search={() => setPalette("")} go={setPage} setProject={(name) => navigate(to("project", name))} />
 
         <main id="canvas" className="min-w-0 min-h-0 overflow-auto" style={{ background: "var(--bg-canvas)" }}>
           {status && !wizard && page !== "models" && <DownloadLine status={status} apply={(changes, title) => ui.apply(changes, title)} />}
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
-          {page === "pool" && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
+          {opened && <Project key={opened} name={opened} chats={chats.chats} ui={ui} />}
+          {page === "pool" && !opened && <Pool chats={chats.chats} error={chats.error} project={project} setProject={setProject} ui={ui} />}
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
           {page === "logs" && <Logs ui={ui} view={(["raw", "engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "requests"} />}
           {!status && !["search", "pool", "map", "logs"].includes(page) && <Empty title={error || "Connecting to the server…"} />}

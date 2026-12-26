@@ -280,7 +280,7 @@ fn the_search_tool_over_stdio() {
         .iter()
         .map(|r| jv::text(&jv::list(r, "content")[0], "text"))
         .collect();
-    assert_eq!(jv::list(&replies[1], "tools").len(), 2);
+    assert_eq!(jv::list(&replies[1], "tools").len(), 3);
     assert!(said[0].contains("Footer work"));
     assert!(said[1].contains("soon"));
     assert!(said[2].contains("قررنا"));

@@ -5,6 +5,7 @@ pub mod bench;
 pub mod claude;
 pub mod errors;
 pub mod history;
+mod knowledge;
 pub mod mcp;
 pub mod pull;
 pub use sarissio_common::redact;

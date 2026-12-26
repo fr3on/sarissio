@@ -158,6 +158,39 @@ impl App {
         now
     }
 
+    /// Read a project's new chats in the background; `/api/progress` says how far it is.
+    pub(crate) fn start_study(&self, body: &Json) -> Json {
+        let project = crate::jv::text(body, "project").to_owned();
+        let now = {
+            let mut job = lock(&self.job);
+            if job.running {
+                return jv::error("Something is already running.");
+            }
+            *job = Job {
+                running: true,
+                ..Job::default()
+            };
+            job.json()
+        };
+        let (job, store) = (self.job.clone(), self.history.claude.clone());
+        std::thread::spawn(move || {
+            let done = std::panic::catch_unwind(|| {
+                crate::knowledge::study(&store, &project, |done, total| {
+                    let mut job = lock(&job);
+                    (job.done, job.total) = (done, total);
+                })
+            });
+            let mut job = lock(&job);
+            match done {
+                Ok(Ok(added)) => job.added = added,
+                Ok(Err(e)) => job.error = e,
+                Err(_) => job.error = "reading the chats stopped unexpectedly".into(),
+            }
+            job.running = false;
+        });
+        now
+    }
+
     /// Forget a finished change, so that it stays closed after a reload.
     pub(crate) fn close_job(&self, body: &Json) -> Json {
         let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());

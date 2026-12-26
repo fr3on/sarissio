@@ -9,6 +9,7 @@ use super::pool::pool;
 use super::App;
 use crate::auth::Auth;
 use crate::jv::{self, text, Json};
+use crate::knowledge;
 use crate::studio::Remote;
 use crate::sync;
 
@@ -64,6 +65,9 @@ impl App {
                 None => jv::error("Start the app with --ssh to manage the server."),
             }),
             "/api/search" | "/api/map" | "/api/read" => pool(&self.history, path.trim_start_matches("/api/"), body),
+            "/api/project" => knowledge::page(&self.history.claude, text(body, "project")),
+            "/api/fact" => knowledge::change(&self.history.claude, text(body, "project"), body),
+            "/api/study" => Ok(self.start_study(body)),
             "/api/projects" => self
                 .history
                 .claude
