@@ -5,12 +5,17 @@
 //! web app's API with a sync key made in the app. `store` is the server's side.
 
 mod agent;
+mod fetch;
+mod full;
 mod screen;
 mod service;
 mod sources;
 mod store;
+mod upload;
 
 pub use agent::run;
+pub use fetch::run as import;
+pub use full::{list as full_chats, read as full_chat};
 pub use store::{choose, options, overview, receive};
 
 #[cfg(test)]

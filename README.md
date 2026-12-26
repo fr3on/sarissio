@@ -151,6 +151,20 @@ server is told to it for that run. It finds an installed gateway on the same com
 another one, save the address once with `sarissio config set server https://SERVER:25601`
 (and `key`, if the server asks for one). Other arguments go to the agent, such as `--resume`.
 
+## Carry a chat to another computer
+
+```sh
+sarissio sync --server https://SERVER:25600 --full ~/code/app   # on the computer that has it
+sarissio import claude --server https://SERVER:25600             # on the other one: list
+sarissio import claude ID
+```
+
+`--full` also sends the whole Claude Code session files of that folder's project (the current
+folder if none is named), when the project is switched on in the app. `--no-full` stops it. Listing and importing need the history key from the app. Keys
+and passwords are removed by pattern, and patterns miss things: a password written on its own
+in a reply stays. Switching a project off removes its sessions from the server.
+`import claude --all` adds every one, a folder a project under `~/chats`. `--slim` shortens long command output.
+
 ## Use it from Codex
 
 The gateway passes on the Responses API. In `~/.codex/config.toml`:

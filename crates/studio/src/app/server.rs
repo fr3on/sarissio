@@ -114,6 +114,20 @@ impl App {
                 None => reply(stream, "202 Accepted", "text/plain", b""),
             };
         }
+        // `sarissio import`: whole chats, for the same key that reads the history.
+        if method == "GET" && (route == "/api/chats" || route.starts_with("/api/chats/")) {
+            if !self.server || origin.is_some() || !self.auth.history_key_is(&bearer) {
+                return plain("401 Unauthorized", "that history key is not right");
+            }
+            let Some(id) = route.strip_prefix("/api/chats/") else {
+                let chats = jv::out(&sync::full_chats(&self.history.claude));
+                return reply(stream, "200 OK", "application/json", chats.as_bytes());
+            };
+            return match sync::full_chat(&self.history.claude, id) {
+                Some(chat) => reply(stream, "200 OK", "application/jsonl", &chat),
+                None => plain("404 Not Found", "not found"),
+            };
+        }
         match method.as_str() {
             "GET" => {
                 let path = target.split('?').next().unwrap_or("");

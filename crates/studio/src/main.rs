@@ -8,6 +8,7 @@ fn main() {
         Some("show") => sarissio::pull::show(&args[1..]),
         Some("serve") => sarissio::app::serve(&args[1..]),
         Some("sync") => sarissio::sync::run(&args[1..]),
+        Some("import") => sarissio::sync::import(&args[1..]),
         Some("bench") => sarissio::bench::run(&args[1..]),
         Some("open") => sarissio::open::run(&args[1..]),
         Some("config") => sarissio::open::config(&args[1..]),
