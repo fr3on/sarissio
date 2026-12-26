@@ -318,6 +318,41 @@ fn here(settings: &str) -> String {
 
 /// The server at `url`, with the certificate it is checked against when it speaks HTTPS.
 fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
+    with_key(url, ca, std::env::var("SARISSIO_API_KEY").ok()).map(|found| found.0)
+}
+
+/// What an agent needs to be pointed at a server.
+pub(crate) struct Found {
+    pub url: String,
+    /// The certificate it is checked against, when it speaks HTTPS.
+    pub ca: Option<PathBuf>,
+    /// The first model it lists.
+    pub model: String,
+}
+
+/// The server at `url`, or the one installed on this computer. It must answer.
+pub(crate) fn find(url: Option<&str>, ca: Option<&str>, key: Option<&str>) -> Result<Found, String> {
+    let key = key.map(str::to_owned);
+    let ask = |url: &str| {
+        let (server, ca) = with_key(url, ca, key.clone())?;
+        let scheme = if ca.is_some() { "https" } else { "http" };
+        Ok(Found {
+            url: format!("{scheme}://{}", server.address),
+            ca,
+            model: server.model,
+        })
+    };
+    if let Some(url) = url {
+        return ask(url);
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let settings = std::fs::read_to_string(home.join(".config/sarissio/sarissio-gateway.env")).unwrap_or_default();
+    let plain = here(&settings);
+    // An installed gateway may speak HTTPS only.
+    ask(&plain).or_else(|first: String| ask(&plain.replacen("http://", "https://", 1)).map_err(|_| first))
+}
+
+fn with_key(url: &str, ca: Option<&str>, key: Option<String>) -> Result<(Server, Option<PathBuf>), String> {
     let secure = url.starts_with("https://");
     let address = url
         .strip_prefix(if secure { "https://" } else { "http://" })
@@ -328,6 +363,7 @@ fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
     if !address.contains(':') || !address.chars().all(|c| c.is_alphanumeric() || ".-_:[]".contains(c)) {
         return Err(format!("not an address and port: {url}"));
     }
+    let mut trusted = None;
     let tls = if secure {
         // On the server itself, its own authority; elsewhere, the downloaded one.
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
@@ -341,12 +377,13 @@ fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
             .find(|f| f.is_file())
             .unwrap_or_else(|| home.join("Downloads/sarissio-ca.pem"))
         });
-        Some(tls::client(&file).map_err(|e| format!("{}: {e}", file.display()))?)
+        let config = tls::client(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        trusted = Some(file);
+        Some(config)
     } else {
         None
     };
-    let key = std::env::var("SARISSIO_API_KEY")
-        .ok()
+    let key = key
         .map(|k| k.trim().to_owned())
         .filter(|k| !k.is_empty() && !k.contains(['\r', '\n']));
     let mut server = Server {
@@ -356,7 +393,7 @@ fn server(url: &str, ca: Option<&str>) -> Result<Server, String> {
         model: String::new(),
     };
     server.model = server.first_model()?;
-    Ok(server)
+    Ok((server, trusted))
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
