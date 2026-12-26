@@ -56,7 +56,11 @@ fn parse(path: &Path) -> Option<Json> {
         }
         let key = text(&mut file, table, at(row, 0))?;
         // A drafter packed beside the model, such as DFlash, is described under `draft.`.
-        let name = if key == "draft.num_hidden_layers" { "drafter" } else { key.rsplit('.').next().unwrap_or_default() };
+        let name = if key == "draft.num_hidden_layers" {
+            "drafter"
+        } else {
+            key.rsplit('.').next().unwrap_or_default()
+        };
         let slot = match name {
             "drafter" => &mut drafter,
             "n_layers" => &mut layers,
@@ -106,8 +110,12 @@ mod tests {
             strings.push(0);
             offset
         };
-        let (family, layers, every, four) =
-            (add("qwen4exp"), add("n_layers"), add("qwen4exp.full_attention_interval"), add("4"));
+        let (family, layers, every, four) = (
+            add("qwen4exp"),
+            add("n_layers"),
+            add("qwen4exp.full_attention_interval"),
+            add("4"),
+        );
         let mut rows = Vec::new();
         for (key, kind, value) in [(layers, INT, 40u64), (every, STR, four)] {
             rows.extend_from_slice(&key.to_le_bytes());
