@@ -563,7 +563,9 @@ fn claude_code_is_given_names_it_will_list_and_can_use_them() {
         start(config),
         "GET /v1/models?limit=1000 HTTP/1.1\r\nUser-Agent: claude-code/2.1.352",
     );
-    for id in ["sarissio", "one", "two"] {
+    assert!(!reply.contains("claude-sarissio-sarissio"), "{reply}");
+    assert!(reply.contains(r#""description":"Sarissio"#), "{reply}");
+    for id in ["one", "two"] {
         assert!(reply.contains(&format!(r#""id":"claude-sarissio-{id}""#)), "{reply}");
     }
 

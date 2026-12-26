@@ -207,6 +207,10 @@ impl Gateway {
                     (Some(first), true) => Some(first.clone()),
                     _ => local.as_ref().and_then(|l| l.capabilities(name)),
                 };
+                // So that a client can show this name instead of the one that stands for it.
+                if Some(name) == loaded {
+                    entry.set("loaded", Json::Bool(true));
+                }
                 if let Some(can) = can {
                     entry.set("capabilities", can);
                 }
@@ -216,12 +220,20 @@ impl Gateway {
                 describe(entry);
             }
             if claude {
+                // The name for whatever is loaded only repeats one of the files below it.
+                if local.is_some() {
+                    data.retain(|e| e.get("id").and_then(Json::as_str) != Some(switch::LISTED));
+                }
                 for entry in &mut data {
                     let Some(id) = entry.get("id").and_then(Json::as_str).map(str::to_owned) else {
                         continue;
                     };
                     entry.set("id", Json::String(format!("{FOR_CLAUDE}{id}")));
                     entry.set("display_name", Json::String(id));
+                    // Shown beside the name, where it would otherwise say "From gateway".
+                    let loaded = matches!(entry.get("loaded"), Some(Json::Bool(true)));
+                    let said = if loaded { "Sarissio · loaded now" } else { "Sarissio" };
+                    entry.set("description", Json::String(said.into()));
                 }
             }
             list.set("data", Json::Array(data));
