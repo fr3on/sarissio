@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use crate::bench;
+use crate::ui::{self, say, Paint};
 
 const OPEN: &str = "usage: sarissio open claude [--model NAME] [--server url] [--ca file] [arguments for claude]";
 const CONFIG: &str = "usage: sarissio config                      show what is saved
@@ -32,11 +33,11 @@ fn read(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn saved() -> Vec<(String, String)> {
+pub(crate) fn saved() -> Vec<(String, String)> {
     read(&std::fs::read_to_string(file()).unwrap_or_default())
 }
 
-fn get(saved: &[(String, String)], name: &str) -> Option<String> {
+pub(crate) fn get(saved: &[(String, String)], name: &str) -> Option<String> {
     saved.iter().find(|s| s.0 == name).map(|s| s.1.clone())
 }
 
@@ -58,15 +59,53 @@ fn save(saved: &[(String, String)]) -> Result<(), String> {
     out.write_all(text.as_bytes()).map_err(failed)
 }
 
+/// The key from the environment, or the saved one.
+pub(crate) fn key(saved: &[(String, String)]) -> Option<String> {
+    let set = std::env::var("SARISSIO_API_KEY").ok().filter(|k| !k.trim().is_empty());
+    set.or_else(|| get(saved, "key"))
+}
+
 pub fn config(args: &[String]) -> Result<(), String> {
     let mut saved = saved();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] | ["show"] => {
-            for (name, value) in &saved {
-                let value = if name == "key" { "(saved)" } else { value };
-                println!("{name}={value}");
-            }
-            println!("# {}", file().display());
+            let paint = Paint::out();
+            say("");
+            // What is not saved is found when it is needed, so show what that would be.
+            let found = bench::find(
+                get(&saved, "server").as_deref(),
+                get(&saved, "ca").as_deref(),
+                key(&saved).as_deref(),
+            )
+            .ok();
+            let rows: Vec<(&str, String)> = NAMES
+                .iter()
+                .map(|name| {
+                    let value = match get(&saved, name) {
+                        Some(_) if *name == "key" => "saved".to_owned(),
+                        Some(value) => value,
+                        None => {
+                            let auto = found.as_ref().and_then(|f| match *name {
+                                "server" => Some(f.url.clone()),
+                                "model" => Some(f.model.clone()),
+                                "ca" => f.ca.as_ref().map(|c| c.display().to_string()),
+                                _ => None,
+                            });
+                            match auto {
+                                Some(auto) => format!("{auto}  {}", paint.dim("(automatic)")),
+                                None => paint.dim("not set"),
+                            }
+                        }
+                    };
+                    (*name, value)
+                })
+                .collect();
+            ui::rows(paint, 8, &rows);
+            say(&format!(
+                "\n  {}",
+                paint.dim("change: sarissio config set <name> <value>")
+            ));
+            say(&format!("  {}\n", paint.dim(&format!("file:   {}", file().display()))));
             Ok(())
         }
         ["set", name, value] if NAMES.contains(&name) && !value.is_empty() && !value.contains(['\r', '\n']) => {
@@ -99,11 +138,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => rest.push(arg.clone()),
         }
     }
-    let key = std::env::var("SARISSIO_API_KEY")
-        .ok()
-        .filter(|k| !k.trim().is_empty())
-        .or_else(|| get(&saved, "key"));
+    let key = key(&saved);
     let server = bench::find(url.as_deref(), ca.as_deref(), key.as_deref())?;
+
+    let model = model.unwrap_or(server.model);
+    // To the error output, so that `open claude -p` prints the answer alone.
+    let paint = Paint::err();
+    eprintln!("  {} server  {}", paint.good("✓"), paint.dim(&server.url));
+    eprintln!("  {} model   {model}", paint.good("✓"));
 
     let mut claude = Command::new("claude");
     claude
@@ -111,7 +153,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .env("ANTHROPIC_BASE_URL", &server.url)
         // Without a key on the server any word will do, but Claude Code wants one.
         .env("ANTHROPIC_AUTH_TOKEN", key.as_deref().map_or("local", str::trim))
-        .env("ANTHROPIC_MODEL", model.unwrap_or(server.model))
+        .env("ANTHROPIC_MODEL", model)
         .env("CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY", "1")
         .env_remove("ANTHROPIC_API_KEY");
     if let Some(ca) = server.ca {

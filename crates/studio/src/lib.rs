@@ -5,6 +5,7 @@ pub mod bench;
 pub mod claude;
 pub mod errors;
 pub mod history;
+pub mod home;
 mod knowledge;
 pub mod mcp;
 pub mod open;
