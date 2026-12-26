@@ -14,7 +14,9 @@ export type Request = {
   ok: boolean
 }
 export type Active = { agent?: string; seconds: number; messages: number; context: number; writing: boolean; removed?: number }
-export type Model = { file: string; bytes: number; note: string; from: string; vision: boolean; reasoning: boolean; task: string; base: string; path: string; modified: number }
+export type Model = { file: string; bytes: number; note: string; from: string; vision: boolean; reasoning: boolean; task: string; base: string; path: string; modified: number; arch?: Arch | null }
+/** As the model file records it; 0 where it does not say. */
+export type Arch = { family: string; layers: number; width: number; heads: number; experts: number; used: number; context: number; attention_every: number; streams: number; draft_layers: number; drafter_layers: number; lookup_layer: number }
 export type Status = {
   gpu: { used: number; total: number; busy: number; temp: number; watts: number } | null
   cards?: number
