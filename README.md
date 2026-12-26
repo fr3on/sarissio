@@ -137,15 +137,19 @@ sarissio bench
 
 It prints how long the first token takes, how fast prompts are read and answers written, using made-up text so nothing comes from a cache. It finds the gateway on the server by itself; from another computer give `--server`. `--agents 4` writes with four at once, and `--compare http://127.0.0.1:8080` gives a second OpenAI-compatible server, such as `llama-server`, the same prompts. If the server asks for a key, set `SARISSIO_API_KEY`.
 
-## Open Claude Code on your server
+## Open a coding agent on your server
 
 ```sh
 sarissio open claude --model qwen4
+sarissio open codex
+sarissio open opencode
+sarissio open aider
 ```
 
-It finds an installed gateway on the same computer. From another one, save the address once
-with `sarissio config set server https://SERVER:25601` (and `key`, if the server asks for
-one). Other arguments go to Claude Code, such as `--resume`.
+The agent must be installed where you run this. Nothing in its own settings changes: the
+server is told to it for that run. It finds an installed gateway on the same computer. From
+another one, save the address once with `sarissio config set server https://SERVER:25601`
+(and `key`, if the server asks for one). Other arguments go to the agent, such as `--resume`.
 
 ## Use it from Codex
 
