@@ -1,8 +1,9 @@
 //! The settings: reading them, checking a change, writing it.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Read as _;
 use std::net::{SocketAddr, TcpListener};
+use std::path::Path;
 
 use sarissio_common::gpu;
 use sarissio_common::json::Json;
@@ -95,9 +96,22 @@ impl Settings {
 }
 
 /// Radiance was never set up here: neither its settings file nor its folder. The server's
-/// engine, such as SGLang, is run by hand.
+/// engine, such as SGLang, is run by hand. On an NVIDIA server a folder holding only downloaded
+/// models is not Radiance's set up.
 pub fn external(paths: &Paths) -> bool {
-    !crate::sglang::used(paths) && !paths.yaml.exists() && !paths.engine_dir.exists()
+    !crate::sglang::used(paths)
+        && !paths.yaml.exists()
+        && (!paths.engine_dir.exists() || gpu::nvidia_only() && only_downloads(&paths.engine_dir))
+}
+
+/// Whether a folder holds nothing but model files and their cards.
+fn only_downloads(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|entries| {
+        entries.flatten().all(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with('.') || [".rad", ".json", ".part"].iter().any(|end| name.ends_with(end))
+        })
+    })
 }
 
 /// What is known without Radiance's file: the gateway's own settings. The rest is left empty.

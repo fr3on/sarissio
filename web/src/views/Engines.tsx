@@ -85,6 +85,7 @@ export function Engines({ children, started }: { children?: ReactNode; started: 
             </div>
           ))}
         </div>
+        {installing && <div role="status" className="px-5 py-3 text-[12px]" style={muted}>Installing. This takes several minutes, and carries on if you leave this page.</div>}
         {ask && <div className="px-5 py-4 text-[12px]" style={muted}>{ASKS[ask.what][1]}</div>}
         {(said || working === "use") && <div role="status" className="px-5 py-3 text-[12px]" style={{ color: "var(--warn)" }}>{working === "use" ? "Switching the engine. This takes a few minutes; leave the server on." : said}</div>}
         {children}

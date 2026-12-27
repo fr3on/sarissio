@@ -21,6 +21,14 @@ fn key(name: &str) -> String {
     name.strip_suffix("-rad").unwrap_or(name).to_owned()
 }
 
+/// One name for a model on either card: a build for NVIDIA also answers to it without the
+/// quantization's name.
+fn folder_key(repo: &str) -> String {
+    let name = key(repo);
+    let short = ["-w4a16", "-awq", "-fp8"].iter().find_map(|end| name.strip_suffix(end));
+    short.map_or_else(|| name.clone(), str::to_owned)
+}
+
 fn num(value: &Json, key: &str) -> f64 {
     match value.get(key) {
         Some(Json::Number(n)) => n.parse().unwrap_or(0.0),
@@ -78,10 +86,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let published = ask("list")?;
     let models = list(&published, "models");
+    // Models for NVIDIA cards are whole folders, listed apart.
+    let folders = ask("nvidia");
     let Some(wanted) = args.first() else {
-        table(models);
+        let folders = folders.as_ref().map_or(&[][..], |f| list(f, "models"));
+        table(&[models, folders].concat());
         return Ok(());
     };
+    if let Ok(folders) = &folders {
+        let all = list(folders, "models");
+        // The full name is taken anywhere; the short one only where the folder can run.
+        let full = all.iter().find(|m| key(text(m, "repo")) == key(wanted));
+        let short = || {
+            let here = sarissio_common::gpu::nvidia_only();
+            all.iter().find(|m| here && folder_key(text(m, "repo")) == key(wanted))
+        };
+        if let Some(model) = full.or_else(short) {
+            return folder(model);
+        }
+    }
     let found: Vec<&Json> = models
         .iter()
         .filter(|m| key(text(m, "repo")) == key(wanted) || key(text(m, "file")) == key(wanted))
@@ -95,17 +118,30 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     };
     let file = text(model, "file");
+    let start = obj([
+        ("do", s("download")),
+        ("repo", s(text(model, "repo"))),
+        ("file", s(file)),
+    ]);
+    fetch(model, file, &start)
+}
+
+/// A model for NVIDIA cards: every file of its repository, into the models folder.
+fn folder(model: &Json) -> Result<(), String> {
+    let repo = text(model, "repo");
+    let name = repo.split_once('/').map_or(repo, |r| r.1);
+    fetch(model, name, &obj([("do", s("download-model")), ("repo", s(repo))]))
+}
+
+/// Start a download, or join the one already running for this, and wait for it.
+fn fetch(model: &Json, file: &str, start: &Json) -> Result<(), String> {
     if jv::truthy(model.get("installed")) {
         println!("{file} is already on the server.");
         return Ok(());
     }
     let now = ask("state")?;
     if text(&now, "state") != "running" {
-        hub(&obj([
-            ("do", s("download")),
-            ("repo", s(text(model, "repo"))),
-            ("file", s(file)),
-        ]))?;
+        hub(start)?;
     } else if text(&now, "file") != file {
         return Err(format!("{} is downloading; one at a time.", text(&now, "file")));
     }
@@ -231,7 +267,15 @@ fn follow() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::key;
+    use super::{folder_key, key};
+
+    #[test]
+    fn an_nvidia_build_answers_to_the_short_name() {
+        assert_eq!(
+            folder_key("sarissio/Qwen4-35B-A3B-W4A16"),
+            key("sarissio/Qwen4-35B-A3B-RAD")
+        );
+    }
 
     #[test]
     fn a_model_is_found_by_any_of_its_names() {

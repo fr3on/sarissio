@@ -17,9 +17,20 @@ export type Active = { agent?: string; seconds: number; messages: number; contex
 export type Model = { file: string; bytes: number; note: string; from: string; vision: boolean; reasoning: boolean; task: string; base: string; path: string; modified: number; arch?: Arch | null }
 /** As the model file records it; 0 where it does not say. */
 export type Arch = { family: string; layers: number; width: number; heads: number; experts: number; used: number; context: number; attention_every: number; streams: number; draft_layers: number; drafter_layers: number; lookup_layer: number }
+/** Why a Radiance model cannot be loaded on an NVIDIA server. */
+export const AMD_ONLY = "Not supported on NVIDIA. This model is for Radiance, which runs on AMD cards only."
+
+/** An NVIDIA server on which no engine has been set up or is answering. */
+export const noEngine = (status: Status) => !!status.external && !!status.nvidia_only && status.services.engine.state !== "active"
+
 export type Status = {
   gpu: { used: number; total: number; busy: number; temp: number; watts: number } | null
   cards?: number
+  nvidia_only?: boolean
+  /** Why the model server keeps dying, when it does. */
+  crash?: string | null
+  /** Where SGLang is in starting, until it says it is ready. */
+  boot?: { seconds: number; weights: boolean; compiling: boolean; built: number } | null
   host?: { cpu: number | null; used: number; total: number } | null
   engine: {
     running: number

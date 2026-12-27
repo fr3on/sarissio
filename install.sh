@@ -48,20 +48,32 @@ for tool in $tools; do
 done
 systemctl --user show-environment >/dev/null 2>&1 || die "no systemd user session here"
 
-if [ -z "$engine_dir" ]; then
+# radiance is 0 where this script does not run the engine: SGLang is in use, or this is an
+# NVIDIA machine with no Radiance, where the engine is installed from the app.
+radiance=1
+if [ -f "$conf/sglang.json" ]; then radiance=0
+elif [ -z "$engine_dir" ]; then
   if [ -e "$link" ]; then engine_dir=$(readlink -f "$link")
   else
     for dir in "$HOME/sarissio" "$HOME/engine_trials" "$HOME"; do
       if [ -x "$dir/radiance/build/bin/radiance" ]; then engine_dir=$dir; break; fi
     done
-    [ -n "$engine_dir" ] || die "no Radiance build found; say where it is: ./install.sh --engine-dir DIR"
+    if [ -z "$engine_dir" ]; then
+      command -v nvidia-smi >/dev/null || die "no Radiance build found; say where it is: ./install.sh --engine-dir DIR"
+      radiance=0
+    fi
   fi
 fi
-[ -x "$engine_dir/radiance/build/bin/radiance" ] ||
-  die "no Radiance build in $engine_dir/radiance (https://codeberg.org/StillDeadcode/radiance)"
-engine_dir=$(cd "$engine_dir" && pwd -P)
-[ -f "$conf/sarissio-engine.yaml" ] ||
-  die "write $conf/sarissio-engine.yaml first (start from deploy/sarissio-engine.example.yaml)"
+if [ "$radiance" = 1 ]; then
+  [ -x "$engine_dir/radiance/build/bin/radiance" ] ||
+    die "no Radiance build in $engine_dir/radiance (https://codeberg.org/StillDeadcode/radiance)"
+  engine_dir=$(cd "$engine_dir" && pwd -P)
+  [ -f "$conf/sarissio-engine.yaml" ] ||
+    die "write $conf/sarissio-engine.yaml first (start from deploy/sarissio-engine.example.yaml)"
+else
+  # The engine's service, if any, is the app's: it is left alone.
+  services="sarissio-gateway sarissio-web"
+fi
 
 if [ "$prebuilt" = 1 ]; then
   built=bin
@@ -161,7 +173,7 @@ cp deploy/update-release.sh "$data/update-release.sh.new"
 mv "$data/update-release.sh.new" "$data/update-release.sh"
 cp deploy/radiance-update.sh "$data/radiance-update.sh.new"
 mv "$data/radiance-update.sh.new" "$data/radiance-update.sh"
-ln -sfn "$engine_dir" "$link"
+if [ "$radiance" = 1 ]; then ln -sfn "$engine_dir" "$link"; fi
 
 say "Installing services"
 for name in $old; do
@@ -179,15 +191,17 @@ elif [ "$first" = 1 ]; then
   systemctl --user enable --quiet $services
 fi
 
-say "Starting Radiance (loading a model takes a few minutes)"
-if [ "$restart_engine" = 1 ]; then systemctl --user stop sarissio-engine; fi
-systemctl --user start sarissio-engine
-up=0
-for _ in $(seq "${WAIT_TRIES:-450}"); do
-  if curl -s -m 2 http://127.0.0.1:25603/metrics | grep '^radiance:' >/dev/null; then up=1; break; fi
-  sleep 2
-done
-[ "$up" = 1 ] || die "Radiance did not come up; see: journalctl --user -u sarissio-engine"
+if [ "$radiance" = 1 ]; then
+  say "Starting Radiance (loading a model takes a few minutes)"
+  if [ "$restart_engine" = 1 ]; then systemctl --user stop sarissio-engine; fi
+  systemctl --user start sarissio-engine
+  up=0
+  for _ in $(seq "${WAIT_TRIES:-450}"); do
+    if curl -s -m 2 http://127.0.0.1:25603/metrics | grep '^radiance:' >/dev/null; then up=1; break; fi
+    sleep 2
+  done
+  [ "$up" = 1 ] || die "Radiance did not come up; see: journalctl --user -u sarissio-engine"
+fi
 
 say "Starting the gateway and the web app"
 answers() {
@@ -198,7 +212,9 @@ answers() {
   return 1
 }
 systemctl --user restart sarissio-gateway
-answers "http://$gateway_at/health" || die "the gateway did not answer; see: journalctl --user -u sarissio-gateway"
+# Without a model behind it the gateway has no health to report, only itself running.
+if [ "$radiance" = 1 ]; then answers "http://$gateway_at/health"
+else sleep 2 && systemctl --user is-active --quiet sarissio-gateway; fi || die "the gateway did not answer; see: journalctl --user -u sarissio-gateway"
 systemctl --user restart sarissio-web
 answers "http://$web_at/" || die "the web app did not answer; see: journalctl --user -u sarissio-web"
 done_ok=1
@@ -215,6 +231,7 @@ fi
 echo
 echo "Web app:  http://$web_at/"
 echo "Models:   http://$gateway_at/v1"
+if [ "$radiance" = 0 ] && [ ! -f "$conf/sglang.json" ]; then echo "No engine yet: install SGLang on the app's Engine page."; fi
 if [ -n "$old" ]; then echo "Replaced the old services:$old. Their unit files are kept as *.replaced in $units."; fi
 if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" = no ]; then
   echo "To start at boot without signing in: loginctl enable-linger $(id -un)"

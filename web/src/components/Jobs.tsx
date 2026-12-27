@@ -25,7 +25,7 @@ function Steps({ job, status, at, dropped }: { job: Job; status: Status | null; 
         {STEPS.map((name, i) => (
           <li key={name} className="flex items-center gap-2.5 py-1" style={{ color: i > at ? "var(--ink-mut)" : "var(--ink)", fontWeight: i === at ? 600 : 400 }}>
             <span className={`w-3.5 text-center ${i === at ? "animate-pulse" : ""}`} style={{ color: i < at ? "var(--ok)" : i === at ? "var(--accent)" : "var(--ink-mut)" }}>{i < at ? "✓" : i === at ? "●" : "○"}</span>
-            {name}
+            {i === 2 && status?.boot?.compiling ? `Compiling GPU code · ${status.boot.built} done` : name}
             {i === 2 && at === 2 && gpu && <span className="mono text-[11px] ml-auto font-normal">{(gpu.used / 2 ** 30).toFixed(1)} of {(gpu.total / 2 ** 30).toFixed(1)} GB</span>}
           </li>
         ))}
@@ -46,7 +46,7 @@ export function Jobs({ jobs, status, retry }: { jobs: Job[]; status: Status | nu
   // The decision model as it was before anything now running.
   const before = useRef("")
   const engine = status?.services.engine.state
-  const loaded = !!status?.engine
+  const loaded = !!status?.engine && !status?.boot
   const second = status?.settings.second ?? ""
   if (!jobs.some((j) => j.state === "running")) before.current = second
   for (const j of jobs) if (j.state === "running" && !loaded) restarted.current.add(j.id)

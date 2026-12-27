@@ -41,16 +41,36 @@ if curl -fL -C - --retry 5 -sS "$@" -o "$out.part" "$url"; then
 fi
 echo failed >"$state""#;
 
+/// As `FETCH`, for a model folder: the folder being filled, where it goes, the list of files
+/// (checksum or `-`, address, name) and the result file. A file already whole is not asked
+/// for again, and the folder gets its real name only when every file is in it.
+const FETCH_MODEL: &str = r#"dir=$1 out=$2 list=$3 state=$4; shift 4
+while read -r sum url name; do
+  if [ "$sum" = - ]; then rm -f -- "$dir/$name"
+  elif echo "$sum  $dir/$name" | sha256sum -c --status 2>/dev/null; then continue
+  fi
+  curl -fL -C - --retry 5 -sS "$@" -o "$dir/$name" "$url" </dev/null || { echo failed >"$state"; exit; }
+  if [ "$sum" != - ] && ! echo "$sum  $dir/$name" | sha256sum -c --status; then
+    rm -f -- "$dir/$name"; echo failed >"$state"; exit
+  fi
+done <"$list"
+mv -- "$dir" "$out" && echo ok >"$state""#;
+
 pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
         "list" => published(paths, keep(args)),
         "nvidia" => nvidia(paths, keep(args)),
         "sync" => sync(paths),
-        // The catalogue holds Radiance's files, which another engine cannot load.
-        "download" if crate::settings::external(paths) || crate::sglang::used(paths) => {
+        // The catalogue holds Radiance's files, which another engine cannot load. On an NVIDIA
+        // server they can still be fetched; the app says they will not run there.
+        "download"
+            if (crate::settings::external(paths) || crate::sglang::used(paths))
+                && !sarissio_common::gpu::nvidia_only() =>
+        {
             Err("This server's model engine is not managed by Sarissio.".into())
         }
         "download" => download(paths, text(args, "repo"), text(args, "file")),
+        "download-model" => download_model(paths, text(args, "repo")),
         "card" => readme(paths, text(args, "repo"), keep(args)),
         "logo" => logo(paths, text(args, "org")),
         "remove" => remove(paths, text(args, "file")),
@@ -365,6 +385,11 @@ fn listed(paths: &Paths, repo: &str, age: Duration) -> Result<Json> {
     row.set("repo", s(repo));
     row.set("bytes", n(bytes));
     row.set("context", n(context));
+    row.set("fit", crate::fit::of(Some(&config), bytes));
+    let there = repo
+        .split_once('/')
+        .map(|(_, name)| crate::sglang::folder(paths).join(name).join("config.json"));
+    row.set("installed", Json::Bool(there.is_some_and(|c| c.is_file())));
     Ok(row)
 }
 
@@ -458,6 +483,7 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
         .into_iter()
         .find(|f| f.name == name)
         .ok_or("That file is not in the repository.")?;
+    fs::create_dir_all(&paths.engine_dir).map_err(|e| e.to_string())?;
     let target = paths.engine_dir.join(&file.name);
     if target.exists() {
         return Err("A model file with that name is already on the server.".into());
@@ -510,6 +536,95 @@ fn download(paths: &Paths, repo: &str, name: &str) -> Result<Json> {
     Ok(obj([("started", Json::Bool(true))]))
 }
 
+/// Fetches one of our SGLang repositories into the models folder, in the download's unit.
+fn download_model(paths: &Paths, repo: &str) -> Result<Json> {
+    let name = repo.split_once('/').filter(|_| ours(repo)).map(|(_, name)| name);
+    let name = name.ok_or_else(|| format!("Only models under {AUTHOR} can be downloaded."))?;
+    if running()? {
+        return Err("A download is already running.".into());
+    }
+    if !sglang_repos(paths, Duration::ZERO)?.iter().any(|r| r == repo) {
+        return Err("That is not one of our SGLang models.".into());
+    }
+    let models = crate::sglang::folder(paths);
+    let target = models.join(name);
+    if target.exists() {
+        return Err("A model folder with that name is already on the server.".into());
+    }
+    let tree = ask(paths, &format!("{HUB}/api/models/{repo}/tree/main"))?;
+    let (mut wanted, mut bytes) = (String::new(), 0u64);
+    // The files at the top of the repository; a model folder for SGLang has no others.
+    for entry in items(&tree) {
+        let file = text(entry, "path");
+        if text(entry, "type") != "file" || !plain(file) {
+            continue;
+        }
+        let sum = entry.get("lfs").map_or("", |lfs| text(lfs, "oid"));
+        let sum = if sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit()) {
+            sum
+        } else {
+            "-"
+        };
+        bytes += entry.get("size").and_then(number).unwrap_or(0);
+        wanted.push_str(&format!("{sum} {HUB}/{repo}/resolve/main/{file} {file}\n"));
+    }
+    if !wanted.contains(" config.json\n") {
+        return Err("That repository holds no model folder.".into());
+    }
+    // A name starting with a dot is not counted as a model, so a half one is never loaded.
+    let partial = models.join(format!(".{name}.part"));
+    fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
+    if let Some(Json::Number(free)) = disk(&models).get("free") {
+        let needed = bytes.saturating_sub(held(&partial)).saturating_add(SPARE);
+        if free.parse::<u64>().is_ok_and(|free| free < needed) {
+            return Err("There is not enough free space on the disk.".into());
+        }
+    }
+    fs::create_dir_all(&paths.data).map_err(|e| e.to_string())?;
+    let list = paths.data.join("download.list");
+    put(&list, &wanted)?;
+    let mut asked = String::new();
+    obj([("file", s(name)), ("bytes", n(bytes)), ("folder", Json::Bool(true))]).write(&mut asked);
+    put(&paths.data.join("download.json"), &asked)?;
+    let state = paths.data.join("download.state");
+    put(&state, "running\n")?;
+    let unit = format!("--unit={UNIT}");
+    let (partial, target) = (partial.display().to_string(), target.display().to_string());
+    let (list, result) = (list.display().to_string(), state.display().to_string());
+    let mut args = vec![
+        "--user",
+        "--collect",
+        "--quiet",
+        &unit,
+        "bash",
+        "-c",
+        FETCH_MODEL,
+        "fetch",
+        &partial,
+        &target,
+        &list,
+        &result,
+    ];
+    let header = curl_args(paths);
+    args.extend(header.iter().map(String::as_str));
+    if let Err(e) = run_checked("systemd-run", &args) {
+        put(&state, "failed\n")?;
+        return Err(format!("Could not start the download: {e}"));
+    }
+    Ok(obj([("started", Json::Bool(true))]))
+}
+
+/// The bytes in the files of a folder.
+fn held(folder: &std::path::Path) -> u64 {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum()
+}
+
 /// The download that is running, or how the last one ended.
 fn state(paths: &Paths) -> Result<Json> {
     let asked = fs::read_to_string(paths.data.join("download.json")).unwrap_or_default();
@@ -520,7 +635,13 @@ fn state(paths: &Paths) -> Result<Json> {
     let running = running()?;
     let ended = fs::read_to_string(paths.data.join("download.state")).unwrap_or_default();
     let partial = paths.engine_dir.join(format!("{name}.part"));
-    let got = fs::metadata(partial).map_or(0, |m| m.len());
+    let got = if matches!(asked.get("folder"), Some(Json::Bool(true))) {
+        let models = crate::sglang::folder(paths);
+        // Under its real name once it is whole.
+        held(&models.join(format!(".{name}.part"))).max(held(&models.join(&name)))
+    } else {
+        fs::metadata(partial).map_or(0, |m| m.len())
+    };
     let result = match ended.trim() {
         _ if running => "running",
         "ok" => "ok",
@@ -570,6 +691,38 @@ mod tests {
         assert_eq!(ask(Duration::from_nanos(1), Box::new(down)).unwrap(), "two");
         assert!(ask(Duration::ZERO, Box::new(down)).is_err());
         std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_model_folder_gets_its_name_only_when_every_file_is_right() {
+        let root = std::env::temp_dir().join(format!("sarissio-hub-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("part")).unwrap();
+        std::fs::write(root.join("source"), "hello").unwrap();
+        // The script is run as the unit runs it, fetching from a file.
+        let fetch = |sum: &str| {
+            let list = format!("{sum} file://{} weights\n", root.join("source").display());
+            std::fs::write(root.join("list"), list).unwrap();
+            std::process::Command::new("bash")
+                .args(["-c", super::FETCH_MODEL, "fetch"])
+                .args(["part", "whole", "list", "state"].map(|f| root.join(f)))
+                .status()
+                .unwrap();
+            std::fs::read_to_string(root.join("state")).unwrap()
+        };
+        // The servers have GNU's sha256sum; a Mac's takes other options.
+        let version = std::process::Command::new("sha256sum").arg("--version").output();
+        if !version.is_ok_and(|v| String::from_utf8_lossy(&v.stdout).contains("GNU")) {
+            return;
+        }
+        assert_eq!(fetch(&"0".repeat(64)), "failed\n");
+        assert!(!root.join("whole").exists() && !root.join("part/weights").exists());
+        assert_eq!(
+            fetch("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"),
+            "ok\n"
+        );
+        assert_eq!(std::fs::read_to_string(root.join("whole/weights")).unwrap(), "hello");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { Activity, Inbox } from "lucide-react"
 import { scheme } from "@/lib/scheme"
 import { useState } from "react"
 import { navigate } from "@/lib/router"
@@ -111,7 +112,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
 
       {tab === "live" ? (
         <div className="flex-1 overflow-auto">
-          {ui.blocked ?? (!live.length ? <Empty title="Idle">Listening on <span className="mono">{scheme(status)}://{status.address}/v1</span>.</Empty> : (
+          {ui.blocked ?? (!live.length ? <Empty title="Idle" icon={<Activity size={20} />}>Listening on <span className="mono">{scheme(status)}://{status.address}/v1</span>.</Empty> : (
             <div>
               {live.map((r, i) => <Line key={i} n={active.indexOf(r) + 1} r={r} limit={status.settings.context} onClick={() => ui.inspect(`Request ${active.indexOf(r) + 1}`, r)} />)}
             </div>
@@ -121,7 +122,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
         <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-12">
           <div className={`${chosen ? "xl:col-span-8" : "xl:col-span-12"} overflow-auto min-h-0`}>
             {!past ? <Empty title="Loading…">Reading the server's history.</Empty> : past.error ? <Empty title="No history" tone="var(--err)">{past.error}</Empty> : !done.length ? (
-              <Empty title="Nothing here">No recorded request matches this range and filter.</Empty>
+              <Empty title="Nothing here" icon={<Inbox size={20} />}>No recorded request matches this range and filter.</Empty>
             ) : (
               <Table head={[["Time"], ["API"], ["Agent"], ["Msgs", true], ["Tools", true], ["Context", true], ["Cached", true], ["Output", true], ["tok/s", true], ["TTFT", true], ["Total", true], ["Ended", true]]}>
                 {done.map((r, i) => (

@@ -19,7 +19,11 @@ echo "$*" >>"$LOG"
 S
 cat >"$T/stub/curl" <<'S'
 #!/bin/sh
-for a; do u=$a; done
+for a; do
+  # The unit tests fetch from a file, and need the real thing for it.
+  case $a in file://*) exec /usr/bin/curl "$@" ;; esac
+  u=$a
+done
 case $u in
   */metrics) echo 'radiance:x 1'; echo 'vllm:num_requests_running{m="q"} 0.0' ;;
   */health) [ ! -f "$FAIL" ] ;;
@@ -66,6 +70,20 @@ touch "$FAIL"
 check "reports failure" not run "$T/src"
 rm "${T:?}/fail"
 check "previous program is back" grep -qx marker "$HOME/.local/bin/sarissio"
+
+echo "an NVIDIA machine without Radiance"
+server nvidia
+rm -rf "${HOME:?}/engine_trials" "${conf:?}/sarissio-engine.yaml"
+mkdir "$T/nvidia-stub"
+printf '#!/bin/sh\n' >"$T/nvidia-stub/nvidia-smi"
+chmod +x "$T/nvidia-stub/nvidia-smi"
+check "installs" env PATH="$T/nvidia-stub:$PATH" bash -c ": >'$LOG'; '$T/src/install.sh' >'$T/out' 2>&1"
+check "leaves the engine to the app" not grep -q sarissio-engine "$LOG"
+check "no engine service" test ! -e "$units/sarissio-engine.service"
+echo '{}' >"$conf/sglang.json"
+echo theirs >"$units/sarissio-engine.service"
+check "updates with SGLang in use" run "$T/src"
+check "SGLang's service is kept" grep -qx theirs "$units/sarissio-engine.service"
 
 echo "move from the old service names"
 old() {

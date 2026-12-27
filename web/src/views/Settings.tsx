@@ -236,7 +236,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             <h1 className="text-[20px] font-semibold tracking-[-0.025em] m-0">Settings</h1>
             {!status.external && <p className="text-[12.5px] mt-0.5 mb-0" style={{ color: "var(--ink-mut)" }}>Applying an engine change restarts it for about a minute, and undoes it if the model cannot answer.</p>}
           </div>
-          {!status.external && !status.sglang && <a href="/setup" className="btn btn-sm">Setup wizard</a>}
+          {((!status.external && !status.sglang) || status.nvidia_only) && <a href="/setup" className="btn btn-sm">Setup wizard</a>}
         </div>
         <nav className="flex items-center gap-1 overflow-x-auto" aria-label="Settings sections">
           {SECTIONS.map(([id, name]) => (
