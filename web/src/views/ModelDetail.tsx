@@ -11,7 +11,7 @@ import { navigate, to } from "@/lib/router"
 import { remote, type Status } from "@/lib/studio"
 import type { Ui } from "@/App"
 import { Fetch, useCatalog } from "./Catalog"
-import { gigabytes, modelName, vision } from "./Models"
+import { CopyDownload, gigabytes, modelName, useNvidia, vision, type Nvidia } from "./Models"
 
 const TABS: [Snippet, string][] = [["openai", "OpenAI"], ["opencode", "opencode"], ["anthropic", "Anthropic"], ["claude", "Claude Code"]]
 
@@ -42,8 +42,13 @@ function useCard(repo?: string) {
   return card
 }
 
+/** Other makers' cards carry raw HTML, badges and pictures from other sites, which cannot be shown here. */
+const readable = (text: string) =>
+  text.replace(/<!--[\s\S]*?-->/g, "").replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/<\/?[a-zA-Z][^>\n]*>/g, "").replace(/^>\s*\[!\w+\]\s*$/gm, "").replace(/\n{3,}/g, "\n\n")
+
 function Card({ card }: { card: ReturnType<typeof useCard> }) {
-  return card.readme ? <Markdown text={frontMatter(card.readme).body} /> : (
+  return card.readme ? <Markdown text={readable(frontMatter(card.readme).body)} /> : (
     <div className="text-[12.5px]" style={{ color: "var(--ink-mut)" }} role="status">{card.error ?? "Reading the model card…"}</div>
   )
 }
@@ -123,6 +128,65 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
   )
 }
 
+/** A listed NVIDIA model that is not on the server: what it is, its saved card, and how to get it. */
+function Listed({ m, status, back }: { m: Nvidia; status: Status; back: ReactNode }) {
+  const card = useCard(m.repo)
+  const url = `https://huggingface.co/${m.repo}`
+  const [owner, name] = m.repo.split("/")
+  const { fields } = frontMatter(card.readme ?? "")
+  const free = status.disk?.free
+  const facts: [string, ReactNode][] = [
+    ["Download", gigabytes(m.bytes)],
+    ["Model context", m.context ? k(m.context) : "not stated"],
+    ["Modality", m.vision ? "Text + Vision" : "Text only"],
+    ["Licence", fields.license ?? "see the card"],
+  ]
+  return (
+    <div className="flex flex-col min-h-full" style={{ background: "var(--bg-canvas)" }}>
+      <div className="px-6 md:px-8 pt-6 pb-6 b-b">
+        {back}
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="min-w-0">
+            <div className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{owner} · NVIDIA · SGLang</div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0 break-all">{name}</h1>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ color: "var(--ink-sec)", background: "var(--bg-hover)" }}>Not downloaded</span>
+            </div>
+            <ModelTags model={m} />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <a href={url} target="_blank" rel="noreferrer" className="btn">Open on Hugging Face</a>
+            {status.sglang ? <CopyDownload repo={m.repo} primary /> : <span className="text-[12px]" style={{ color: "var(--ink-mut)" }}>Needs an NVIDIA card</span>}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 mt-5 pt-5 b-t gap-y-4 gap-x-6">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <div className="text-[11px]" style={{ color: "var(--ink-mut)" }}>{label}</div>
+              <div className="mono text-[15px] font-semibold mt-0.5">{value}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
+        <section className="xl:col-span-8 min-w-0 b-r px-6 md:px-8 py-6" aria-label="Model card">
+          <Card card={card} />
+        </section>
+        <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7" style={{ background: "var(--bg-subtle)" }}>
+          <div>
+            <Title>On this server</Title>
+            <Facts rows={[["Size", gigabytes(m.bytes)], ["Free on disk", free === undefined ? "unknown" : gigabytes(free)]]} />
+          </div>
+          <div>
+            <Title>Source</Title>
+            <Facts rows={[["Converted from", m.base || "unknown"], ["Repository", <a href={url} target="_blank" rel="noreferrer">{m.repo}</a>]]} />
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
+}
+
 const BOX = "rounded-[8px] p-3 min-w-0"
 const SURFACE = { background: "var(--bg-canvas)", border: "1px solid var(--line)" }
 
@@ -140,7 +204,9 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
   const loaded = m?.file === (decides ? status.settings.second : status.settings.model)
   const catalog = useCatalog()
   const published = catalog.models?.find((x) => x.file === file)
-  const repo = published?.repo
+  const nvidia = useNvidia()
+  const listed = nvidia.models?.find((x) => x.repo.split("/")[1] === file)
+  const repo = published?.repo ?? listed?.repo
   const card = useCard(repo)
 
   // The engine's log names models by their served name, so only the loaded file has lines.
@@ -157,6 +223,8 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
       <ChevronLeft size={13} />Back to Models
     </a>
   )
+  if (!m && listed) return <Listed m={listed} status={status} back={back} />
+  if (!m && !file.endsWith(".rad") && !nvidia.models && !nvidia.error) return <div className="px-8 pt-6">{back}<div className="text-[13px]" role="status">Asking Hugging Face…</div></div>
   if (!m) return <Offered file={file} status={status} back={back} />
 
   const { gpu, engine, settings } = status
