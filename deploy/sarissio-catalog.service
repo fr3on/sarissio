@@ -1,0 +1,6 @@
+[Unit]
+Description=Sarissio: save the model lists from Hugging Face for offline use
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo \'{"do":"sync"}\' | %h/.local/bin/sarissio-control hub'

@@ -21,6 +21,17 @@ use crate::Result;
 const AUTHOR: &str = "sarissio";
 const HUB: &str = "https://huggingface.co";
 const UNIT: &str = "sarissio-download";
+
+/// Models SGLang can run on an NVIDIA card, and whether we have run them on one. Only their
+/// names, sizes and cards are asked for; the files are not fetched.
+const NVIDIA: [(&str, bool); 6] = [
+    ("Qwen/Qwen3.6-35B-A3B-FP8", true),
+    ("Qwen/Qwen3.6-27B-FP8", false),
+    ("Qwen/Qwen3.6-35B-A3B", false),
+    ("openai/gpt-oss-20b", false),
+    ("google/gemma-4-26B-A4B-it", false),
+    ("openai/gpt-oss-120b", false),
+];
 /// Left free on the disk after a download.
 const SPARE: u64 = 2_000_000_000;
 /// How long an answer about the published models is used again. Refresh asks sooner.
@@ -42,6 +53,8 @@ echo failed >"$state""#;
 pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
         "list" => published(paths, keep(args)),
+        "nvidia" => nvidia(paths, keep(args)),
+        "sync" => sync(paths),
         // The catalogue holds Radiance's files, which another engine cannot load.
         "download" if crate::settings::external(paths) || crate::sglang::used(paths) => {
             Err("This server's model engine is not managed by Sarissio.".into())
@@ -158,8 +171,8 @@ fn items(value: &Json) -> &[Json] {
 
 /// A model's card as written, for the app to show. Only our own repositories, and only so much.
 fn readme(paths: &Paths, repo: &str, age: Duration) -> Result<Json> {
-    if !ours(repo) {
-        return Err(format!("Only models under {AUTHOR} can be shown."));
+    if !ours(repo) && !NVIDIA.iter().any(|(listed, _)| *listed == repo) {
+        return Err("Only the listed models can be shown.".into());
     }
     let name = format!("card-{}", repo.replace('/', "-"));
     let card = kept(paths, &name, age, || {
@@ -326,6 +339,117 @@ fn published(paths: &Paths, age: Duration) -> Result<Json> {
         }
     }
     Ok(obj([("models", Json::Array(rows))]))
+}
+
+/// Size and context of one listed model, from what is kept or from Hugging Face.
+fn listed(paths: &Paths, repo: &str, age: Duration) -> Result<Json> {
+    let short = repo.replace('/', "-");
+    let about = ask_kept(
+        paths,
+        &format!("nv-{short}"),
+        age,
+        &format!("{HUB}/api/models/{repo}?blobs=true"),
+    )?;
+    // The weights: the .safetensors files at the top of the repository.
+    let bytes: u64 = list(&about, "siblings")
+        .iter()
+        .filter(|f| {
+            let name = text(f, "rfilename");
+            name.ends_with(".safetensors") && !name.contains('/')
+        })
+        .filter_map(|f| number(f.get("size")?))
+        .sum();
+    let config = ask_kept(
+        paths,
+        &format!("config-{short}"),
+        age,
+        &format!("{HUB}/{repo}/raw/main/config.json"),
+    )?;
+    let context = config
+        .get("max_position_embeddings")
+        .or_else(|| config.get("text_config")?.get("max_position_embeddings"))
+        .and_then(number)
+        .unwrap_or(0);
+    let mut row = card(&about);
+    row.set("base", s(repo));
+    row.set("repo", s(repo));
+    row.set("bytes", n(bytes));
+    row.set("context", n(context));
+    Ok(row)
+}
+
+fn number(value: &Json) -> Option<u64> {
+    match value {
+        Json::Number(digits) => digits.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The NVIDIA list, and when the oldest answer in it was fetched. A model that cannot be asked
+/// about and was never saved is left out.
+fn nvidia(paths: &Paths, age: Duration) -> Result<Json> {
+    let mut rows = Vec::new();
+    let mut saved: Option<u64> = None;
+    let mut failed = None;
+    for (repo, tested) in NVIDIA {
+        match listed(paths, repo, age) {
+            Ok(mut row) => {
+                row.set("tested", Json::Bool(tested));
+                rows.push(row);
+                let file = paths
+                    .data
+                    .join("hub-cache")
+                    .join(format!("nv-{}", repo.replace('/', "-")));
+                let at = fs::metadata(file)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|at| at.as_secs());
+                saved = at.into_iter().chain(saved).min();
+            }
+            Err(e) => failed = Some(e),
+        }
+    }
+    match failed {
+        Some(e) if rows.is_empty() => Err(e),
+        _ => Ok(obj([
+            ("models", Json::Array(rows)),
+            ("saved", saved.map_or(Json::Null, n)),
+        ])),
+    }
+}
+
+/// Fetches both lists, the cards and the pictures again, so that they are there without a
+/// network. What cannot be fetched keeps what was saved before.
+fn sync(paths: &Paths) -> Result<Json> {
+    let age = Duration::ZERO;
+    let (mut done, mut failed) = (0u64, 0u64);
+    let mut count = |ok: bool| if ok { done += 1 } else { failed += 1 };
+    let mut repos: Vec<String> = Vec::new();
+    match models(paths, age) {
+        Ok(ours) => {
+            for (repo, _) in ours {
+                count(files(paths, &repo, age).is_ok());
+                repos.push(repo);
+            }
+        }
+        Err(_) => count(false),
+    }
+    for (repo, _) in NVIDIA {
+        count(listed(paths, repo, age).is_ok());
+        repos.push(repo.to_owned());
+    }
+    for repo in repos {
+        count(readme(paths, &repo, age).is_ok());
+        if let Some((org, _)) = repo.split_once('/') {
+            // Kept once; not every account has a picture.
+            let _ = logo(paths, org);
+        }
+    }
+    if done == 0 {
+        return Err("Hugging Face did not answer; what was saved before is kept.".into());
+    }
+    Ok(obj([("saved", n(done)), ("failed", n(failed))]))
 }
 
 fn running() -> Result<bool> {
