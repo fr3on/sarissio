@@ -22,6 +22,8 @@ const clock = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString([
 const gb = (bytes: number) => `${bytes} MiB`
 const SETTING: Record<string, (v: unknown) => string> = {
   seqs: (v) => `Agents at once set to ${v}`,
+  share: (v) => (v ? `GPU memory share set to ${v}%` : "GPU memory share set to automatic"),
+  tp: (v) => `Cards for the model set to ${v}`,
   context: (v) => `Largest request set to ${Math.round(Number(v) / 1024)}k`,
   cache: (v) => `Cache precision set to ${v}`,
   guess: (v) => (v === 0 ? "Guess-ahead turned off" : `Guess-ahead set to ${v}`),
@@ -96,7 +98,7 @@ export function Extras({ status, past }: { status: Status; past: Past | null }) 
       </Block>
 
       <Block title="Cache & latency" link="History" href="/requests/finished">
-        {line("Prefix cache hit", <span style={{ color: "var(--ok)" }}>{engine ? `${Math.round(100 * engine.prefix_hit_rate)}%` : "—"}</span>)}
+        {line("Prefix cache hit", <span style={{ color: "var(--ok)" }}>{Number.isFinite(engine?.prefix_hit_rate) ? `${Math.round(100 * engine!.prefix_hit_rate)}%` : "—"}</span>)}
         {line("Median / max TTFT", firsts.length ? <>{firsts[Math.floor(firsts.length / 2)].toFixed(2)}s <span style={{ color: "var(--ink-mut)" }}>/ {firsts.at(-1)!.toFixed(2)}s</span></> : "—")}
         {line("Avg total time", average === null ? "—" : `${average.toFixed(1)}s`)}
         {line(`Last ${recent.length} requests`, <><span style={{ color: "var(--ok)" }}>{recent.length - failed} ok</span> · <span style={{ color: failed ? "var(--err)" : "var(--ink-mut)" }}>{failed} failed</span></>)}

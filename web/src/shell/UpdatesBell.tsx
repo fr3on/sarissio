@@ -102,13 +102,13 @@ export function UpdatesBell() {
             <span className="text-[11.5px]" style={muted}>{running ? "installing" : items.length ? `${items.length} available` : ""}</span>
           </div>
           {running ? (
-            <a href="/settings/versions" className="block row-hover">
+            <a href="/settings" className="block row-hover">
               <Line icon={<RefreshCw size={14} className="animate-spin" />} title={engine ? "Radiance" : "Sarissio"} sub={build ? `Building · ${build.left || `step ${build.done} of ${build.total}`}` : "Installing"} />
               {build && <div className="h-[3px] mx-3.5 mb-3 rounded-full overflow-hidden" style={{ background: "var(--bg-hover)" }}><div className="h-full" style={{ width: `${(build.done / build.total) * 100}%`, background: "var(--accent)" }} /></div>}
             </a>
           ) : items.length ? items.map((i) => (
             <Line key={i.name} icon={<ArrowUp size={14} />} title={`${i.name}${i.latest ? ` ${i.latest}` : ""}`} sub={`${i.name === "Radiance" ? "Engine" : "App"}${have(i.name) ? ` · you have ${have(i.name)}` : ""}`}>
-              <a className="btn btn-sm btn-primary" href="/settings/versions">View</a>
+              <a className="btn btn-sm btn-primary" href="/settings">View</a>
             </Line>
           )) : <div className="px-3.5 py-4 text-[12px] text-center" style={muted}>{checking ? "Checking…" : "Everything is up to date."}</div>}
           <div className="px-3.5 py-2 b-t text-center text-[11.5px]" style={muted}>

@@ -42,6 +42,10 @@ echo failed >"$state""#;
 pub fn hub(paths: &Paths, args: &Json) -> Result<Json> {
     match args.get("do").and_then(Json::as_str).unwrap_or("state") {
         "list" => published(paths, keep(args)),
+        // The catalogue holds Radiance's files, which another engine cannot load.
+        "download" if crate::settings::external(paths) || crate::sglang::used(paths) => {
+            Err("This server's model engine is not managed by Sarissio.".into())
+        }
         "download" => download(paths, text(args, "repo"), text(args, "file")),
         "card" => readme(paths, text(args, "repo"), keep(args)),
         "logo" => logo(paths, text(args, "org")),

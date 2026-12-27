@@ -17,11 +17,12 @@ mod sampler;
 mod server;
 pub mod stats;
 mod switch;
+mod usage;
 mod views;
 mod watch;
 
 use std::io;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
 use sarissio_common::history;
@@ -44,6 +45,8 @@ pub struct Gateway {
     rewriter: Mutex<Rewriter>,
     stats: Mutex<Stats>,
     models: Option<Models>,
+    /// Whether the model server is SGLang, once it has answered.
+    sglang: OnceLock<bool>,
 }
 
 /// A thread that panicked must not take the others down with it.
@@ -58,6 +61,7 @@ impl Gateway {
             config,
             rewriter: Mutex::default(),
             stats: Mutex::default(),
+            sglang: OnceLock::new(),
         })
     }
 
@@ -269,7 +273,11 @@ impl Gateway {
         // those, so all but a question for the decision model goes to the served one.
         let other = path != "/v1/systemone" && name != Some(switch::SERVED);
         if let (true, Some(json @ Json::Object(_))) = (other, &mut json) {
-            json.set("model", Json::String(switch::SERVED.into()));
+            // SGLang refuses a name it does not serve on this one API.
+            let served = (path == "/v1/responses")
+                .then(|| engine::sglang_model(&self.config.upstream))
+                .flatten();
+            json.set("model", Json::String(served.unwrap_or_else(|| switch::SERVED.into())));
             let mut out = String::with_capacity(request.body.len());
             json.write(&mut out);
             request.body = out.into_bytes();
@@ -321,11 +329,13 @@ impl Gateway {
             && reply.is_some()
             && !context.asked.to_lowercase().contains("sarissio allow");
         let gate = |body: &str| self.gate(body, &context);
+        let mut usage = usage::Usage::default();
         let outcome = http::forward(
             client,
             &self.config.upstream,
             &request,
             reply.as_mut(),
+            &mut usage,
             &|| {
                 if let Some(id) = id {
                     lock(&self.stats).writing(id);
@@ -350,6 +360,8 @@ impl Gateway {
         if let (Some(folder), Some(path)) = (&self.config.history, asked) {
             if !path.ends_with("tokens") {
                 let mut entry = stats::entry(&path, report.as_ref(), outcome.first_byte, start.elapsed(), ok);
+                usage.end();
+                stats::counted(&mut entry, &usage, outcome.first_byte, start.elapsed());
                 entry.push(("agent", Json::String(stats::agent(&request.headers))));
                 if let Some(who) = who {
                     entry.push(("who", Json::String(who)));
@@ -454,10 +466,28 @@ impl Gateway {
         }
     }
 
+    /// Asked until the model server answers, then remembered.
+    fn is_sglang(&self) -> bool {
+        if let Some(&known) = self.sglang.get() {
+            return known;
+        }
+        match engine::is_sglang(&self.config.upstream) {
+            Some(answer) => *self.sglang.get_or_init(|| answer),
+            None => false,
+        }
+    }
+
     /// A body that cannot be understood is passed on as it is.
     fn rewrite(&self, api: rewrite::Api, body: &mut Vec<u8>) -> Option<Report> {
         let mut json = std::str::from_utf8(body).ok().and_then(Json::parse)?;
-        let r = lock(&self.rewriter).apply(api, &mut json, &self.config.options)?;
+        // Only adaptive thinking is treated differently, so only then is the server asked.
+        let adaptive = json.get("thinking").and_then(|t| t.get("type")?.as_str()) == Some("adaptive");
+        let sglang = adaptive && self.is_sglang();
+        let r = {
+            let mut rewriter = lock(&self.rewriter);
+            rewriter.sglang = sglang;
+            rewriter.apply(api, &mut json, &self.config.options)?
+        };
         if let Some(folder) = &self.config.knowledge {
             knowledge::add(api, &mut json, folder);
         }

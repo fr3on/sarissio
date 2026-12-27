@@ -159,6 +159,12 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
     // A second apply waits its turn, so it never saves unproven files as the good ones.
     let lock = apply_lock(paths)?;
     lock.lock().map_err(|e| format!("lock: {e}"))?;
+    if crate::settings::external(paths) {
+        return Err("This server's model engine is not managed by Sarissio.".into());
+    }
+    if crate::sglang::used(paths) {
+        return crate::sglang::apply(paths, args);
+    }
     let old = settings(paths)?;
     // Asked for by a gateway client: it must not start an engine the owner stopped.
     if args.get("keep_stopped") == Some(&Json::Bool(true)) && service(ENGINE_UNIT)?.state == "inactive" {

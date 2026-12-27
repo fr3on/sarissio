@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use crate::jv::{self, Json};
 
 use sarissio_common::install::HELPER;
-const ACTIONS: [&str; 13] = [
+const ACTIONS: [&str; 14] = [
     "status", "control", "boot", "apply", "logs", "config", "history", "key", "update", "hub", "hardware", "token",
-    "keys",
+    "keys", "engines",
 ];
 
 pub struct Remote {
@@ -90,7 +90,7 @@ impl Remote {
             .map_or_else(|| "{}".into(), jv::out);
         let limit = Duration::from_secs(match action {
             // Cutting an apply short would leave it half done: longer than its own waits.
-            "apply" => 3600,
+            "apply" | "engines" => 3600,
             "update" | "hub" => 60, // both ask another machine, which can be slow
             _ => 30,
         });

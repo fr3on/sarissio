@@ -80,7 +80,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
               </span>
               <span className="mono text-[10.5px]" style={{ color: "var(--ink-mut)" }}>{gpu ? `${gpu.temp}°C · ${gpu.watts}W` : "—"}</span>
             </button>
-            <button className="w-full bg-transparent border-0 p-0 cursor-pointer text-left hover:opacity-80 flex flex-col gap-1.5" onClick={() => go("requests")} title="Open requests">
+            {!status?.external && <button className="w-full bg-transparent border-0 p-0 cursor-pointer text-left hover:opacity-80 flex flex-col gap-1.5" onClick={() => go("requests")} title="Open requests">
               <span className="block h-[3px] w-full rounded-full overflow-hidden" style={{ background: "var(--bg-hover)" }}>
                 <span className="block h-full" style={{ width: `${used}%`, background: "var(--ink-sec)" }} />
               </span>
@@ -88,7 +88,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
                 <span>Context {status?.engine ? `${Math.round(used)}%` : "—"}</span>
                 <span>{status?.engine ? `${k(status.engine.kv_tokens_used)} / ${k(status.engine.kv_tokens_total)}` : "—"}</span>
               </span>
-            </button>
+            </button>}
           </div>
         </aside>
   )

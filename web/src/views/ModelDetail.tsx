@@ -217,7 +217,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
               </>
             ) : (
               <>
-                <button className="btn btn-danger" onClick={remove}>Remove</button>
+                {!status.sglang && <button className="btn btn-danger" onClick={remove}>Remove</button>}
                 {decides
                   ? <button className="btn btn-primary" onClick={() => ui.apply({ second: m.file }, `Add ${m.file} to the mix?`)}>Add to mix</button>
                   : <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load on server</button>}

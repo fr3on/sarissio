@@ -40,6 +40,11 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
   const step = !session.signed_in ? 0 : named >= 0 ? named : 1
   const setStep = (i: number) => navigate(to("setup", STEPS[i][0].toLowerCase()))
   const first = !session.set_up
+  // With an engine run outside Sarissio there is no model or mode to choose: the account is all.
+  const nothingToChoose = !!(status?.external || status?.sglang) && session.signed_in && first
+  useEffect(() => {
+    if (nothingToChoose) onClose?.()
+  }, [nothingToChoose])
   useEffect(() => {
     if (location.pathname !== `/setup/${STEPS[step][0].toLowerCase()}`) {
       history.replaceState(null, "", `/setup/${STEPS[step][0].toLowerCase()}`)

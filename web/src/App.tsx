@@ -60,7 +60,9 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const route = useRoute()
   // "/setup" is the wizard, over the settings page.
   // Until the first setup is finished, it is the only thing shown.
-  const wizard = route.page === "setup" || !session.set_up
+  // The wizard sets up Radiance, so a server with its own engine only makes the account there.
+  const [external, setExternal] = useState(false)
+  const wizard = (route.page === "setup" && !external) || !session.set_up
   const opened = !wizard && route.page === "project" ? route.arg : ""
   const page: Page = wizard ? "settings" : opened ? "projects" : (PAGES.find(([id]) => id === route.page)?.[0] ?? "overview")
   const setPage = (next: Page) => navigate(to(next))
@@ -75,6 +77,8 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const setRecord = (id: string) => navigate(to("search", id))
   const setProject = (name: string) => navigate(to("pool", name === "all" ? "" : name))
   const { status, error, samples, reload } = useStatus()
+  const elsewhere = !!status?.external || !!status?.sglang
+  if (status && elsewhere !== external) setExternal(elsewhere)
   const chats = useChats(["pool", "map", "search", "project", "projects"].includes(route.page))
   const now = stateOf(status, error)
 
@@ -107,7 +111,8 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const { control, confirm } = useControl(status, reload, setAsk, setBanner)
   const { jobs, submit } = useJobs(reload, setBanner)
 
-  const canStart = now.key === "stopped" || now.key === "failed" || now.key === "nogateway"
+  // An engine run outside Sarissio cannot be started or stopped from here.
+  const canStart = !status?.external && (now.key === "stopped" || now.key === "failed" || now.key === "nogateway")
   const ui: Ui = {
     go: setPage,
     restart: () => confirm("restart"),
@@ -152,13 +157,13 @@ export default function App({ name, session, reloadSession }: { name: string; se
 
   const commands: Command[] = [
     ...PAGES.map(([id, label]) => ({ label, hint: "page", run: () => setPage(id) })),
-    ...(canStart ? [{ label: "Start server", hint: "action", run: () => control("start") }] : [{ label: "Restart engine", hint: "action", run: () => confirm("restart") }, { label: "Stop engine", hint: "action", run: () => confirm("stop") }]),
+    ...(canStart ? [{ label: "Start server", hint: "action", run: () => control("start") }] : status?.external ? [] : [{ label: "Restart engine", hint: "action", run: () => confirm("restart") }, { label: "Stop engine", hint: "action", run: () => confirm("stop") }]),
     { label: "Copy server URL", hint: "action", run: () => status && ui.copy(`${scheme(status)}://${status.address}/v1`) },
     ...chats.chats.map((c) => ({ label: nameOf(c), hint: projectOf(c), run: () => ui.openChat(c.id) })),
   ]
   return (
     <div className="flex flex-col h-screen overflow-hidden">
-      <Header name={name} page={page} arg={route.arg} now={now} canStart={canStart} dark={dark} toggleTheme={() => setTheme(dark ? "light" : "dark")}
+      <Header name={name} page={page} arg={route.arg} now={now} canStart={canStart} external={!!status?.external} dark={dark} toggleTheme={() => setTheme(dark ? "light" : "dark")}
         home={() => setPage("overview")} start={() => control("start")} confirm={confirm} session={session} reloadSession={reloadSession} />
 
       {(banner || error) && (
@@ -184,11 +189,11 @@ export default function App({ name, session, reloadSession }: { name: string; se
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
           {status && page === "models" && (route.arg ? <ModelDetail file={route.arg} status={status} ui={ui} /> : <Models status={status} ui={ui} />)}
-          {status && page === "settings" && <Settings samples={samples} session={session} status={status} ui={ui} theme={theme} setTheme={setTheme} section={route.page === "settings" && route.arg ? (route.arg as Section) : "engine"} onImported={chats.reload} />}
+          {status && page === "settings" && <Settings samples={samples} session={session} status={status} ui={ui} theme={theme} setTheme={setTheme} section={route.page === "settings" && route.arg && !["engines", "versions"].includes(route.arg) ? (route.arg as Section) : "engine"} onImported={chats.reload} />}
         </main>
       </div>
 
-      <MobileNav page={page} now={now} canStart={canStart} start={() => control("start")} confirm={confirm} />
+      <MobileNav page={page} now={now} canStart={canStart} external={!!status?.external} start={() => control("start")} confirm={confirm} />
 
       {drawer && <Drawer drawer={drawer} close={() => setDrawer(null)} />}
       {palette !== null && <Palette text={palette} setText={setPalette} all={commands} />}

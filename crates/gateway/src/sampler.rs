@@ -29,7 +29,15 @@ pub fn sample(folder: &Path, upstream: &str) {
             let answer = Json::parse(&engine::get(upstream, path)?)?;
             answer.get("kv_tokens_total").is_some().then_some(answer)
         });
-        let value = |key: &str| stats.as_ref().and_then(|s| s.get(key)).cloned().unwrap_or(Json::Null);
+        // SGLang has no /stats: its metrics give what matters here.
+        let sglang = stats.is_none().then(|| engine::sglang_load(upstream)).flatten();
+        let value = |key: &str| match (sglang, key) {
+            (Some(load), "running") => Json::Number(load.running.round().to_string()),
+            (Some(load), "decode_tps") => Json::Number(load.speed.to_string()),
+            (Some(load), "kv_tokens_used") => Json::Number(load.used.to_string()),
+            (Some(load), "kv_tokens_total") => Json::Number(load.pool.to_string()),
+            _ => stats.as_ref().and_then(|s| s.get(key)).cloned().unwrap_or(Json::Null),
+        };
         let working = matches!(value("running"), Json::Number(n) if n != "0");
         if working || since_last >= 60 {
             let gpu = gpu::read();
@@ -41,7 +49,7 @@ pub fn sample(folder: &Path, upstream: &str) {
                     ("busy", card("busy")),
                     ("temp", card("temp")),
                     ("watts", card("watts")),
-                    ("up", Json::Bool(stats.is_some())),
+                    ("up", Json::Bool(stats.is_some() || sglang.is_some())),
                     ("running", value("running")),
                     (
                         "speed",

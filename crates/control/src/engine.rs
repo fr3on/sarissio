@@ -4,8 +4,11 @@ use std::fs;
 use std::time::Duration;
 
 use sarissio_common::json::Json;
+use sarissio_common::jv::obj;
 
-use crate::client::{fetch, fetch_as};
+use sarissio_common::prom::metric;
+
+use crate::client::{fetch, fetch_as, text};
 use crate::keys::key_in_use;
 use crate::paths::Paths;
 use crate::settings::Settings;
@@ -13,7 +16,9 @@ use crate::settings::Settings;
 pub fn engine_stats(paths: &Paths) -> Option<Json> {
     // With a second model loaded the engine only answers for a model that is named.
     let get = |path| fetch(&paths.engine, path, None, Duration::from_secs(3));
-    let stats = get("/stats").or_else(|| get("/stats?model=qwen4"))?;
+    let Some(stats) = get("/stats").or_else(|| get("/stats?model=qwen4")) else {
+        return sglang_stats(paths);
+    };
     let keys = [
         "running",
         "waiting",
@@ -93,6 +98,28 @@ pub fn gateway_status(paths: &Paths, value: &Settings) -> Option<Json> {
         String::new()
     };
     fetch_as(&value.listen, "/status.json", None, Duration::from_secs(3), key.trim())
+}
+
+/// The same numbers from SGLang, which has only its metrics.
+fn sglang_stats(paths: &Paths) -> Option<Json> {
+    let metrics = text(&paths.engine, "/metrics", None, Duration::from_secs(3), "")?;
+    let running = metric(&metrics, "sglang:num_running_reqs")?;
+    let value = |name| metric(&metrics, name).map_or(Json::Null, |v| Json::Number(v.to_string()));
+    // The speed stays at its last value once the work is done.
+    let speed = if running > 0.0 {
+        value("sglang:gen_throughput")
+    } else {
+        Json::Number("0".into())
+    };
+    Some(obj([
+        ("running", value("sglang:num_running_reqs")),
+        ("waiting", value("sglang:num_queue_reqs")),
+        ("kv_tokens_used", value("sglang:num_used_tokens")),
+        ("kv_tokens_total", value("sglang:max_total_num_tokens")),
+        ("prefix_hit_rate", value("sglang:cache_hit_rate")),
+        ("decode_tps", speed),
+        ("total_requests", value("sglang:num_requests_total")),
+    ]))
 }
 
 /// Requests the model server is answering now.

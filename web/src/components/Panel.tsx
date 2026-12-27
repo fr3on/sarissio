@@ -14,7 +14,7 @@ export function Group({ title, help, footer, children }: { title: string; help?:
   )
 }
 
-export function Row({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
+export function Row({ title, help, children }: { title: ReactNode; help?: string; children: ReactNode }) {
   return (
     <div className="px-5 py-4 flex items-center justify-between gap-4 flex-wrap">
       <div className="min-w-[180px] flex-1">

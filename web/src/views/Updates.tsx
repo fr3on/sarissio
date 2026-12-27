@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Markdown } from "@/components/Markdown"
 import { Group, Mono, Row } from "@/components/Panel"
 import { remote, type Status } from "@/lib/studio"
 import { minutes, progress, type State } from "@/lib/update"
+import { Engines } from "./Engines"
 
 type Found = { behind: number; latest?: string; changes: string[]; blocked: string | null; error?: string }
 
-type Changes = { sarissio: { tag: string; date: string; lines: string[] }[] | null; radiance: { installed: string; newer: string[]; link: string | null } | null; error?: string }
+type Changes = { sarissio: { tag: string; date: string; lines: string[] }[] | null; radiance: { installed: string; newer: string[]; link: string | null } | null; sglang?: { tag: string; date: string; lines: string[] }[] | null; error?: string }
 
 /** Release notes name pull requests and comparisons by bare address: give each a short link. */
 const linked = (lines: string[]) => lines.join("\n")
@@ -18,7 +19,8 @@ const KIND = "update-kind"
 const warn = { color: "var(--warn)" }
 const muted = { color: "var(--ink-mut)" }
 
-export function Updates({ status }: { status: Status }) {
+/** The Engine page: the engine and its updates, then its settings, then Sarissio's own updates. */
+export function Updates({ status, children }: { status: Status; children?: ReactNode }) {
   const [state, setState] = useState<State | null>(null)
   const [found, setFound] = useState<Found | null>(null)
   const [busy, setBusy] = useState<"check" | "start" | "engine" | "">("")
@@ -39,6 +41,7 @@ export function Updates({ status }: { status: Status }) {
   const [reading, setReading] = useState(false)
 
   async function readChanges() {
+    if (changes && !changes.error) return
     setReading(true)
     setChanges(await remote<Changes>("update", { do: "changes" }))
     setReading(false)
@@ -110,15 +113,66 @@ export function Updates({ status }: { status: Status }) {
     setBusy("")
   }
 
+  const name = status.sglang ? "SGLang" : "Radiance"
   const engineReady = !!engine && engine.behind > 0 && !engine.blocked
   const ofEngine = sessionStorage.getItem(KIND) === "engine"
   const build = running && ofEngine && state ? progress(state) : null
   const ready = !!found && found.behind > 0 && !found.blocked
   const result = watched && !running ? state?.last : null
 
+  const available = !!engine && engine.behind > 0
+  const updateRow = (
+    <>
+      <div className="px-5 py-4 flex items-center justify-between gap-3 flex-wrap" style={available ? { background: "var(--bg-subtle)" } : undefined}>
+        <div role="status" className="min-w-[180px] flex-1">
+          <div className="text-[13px] font-medium" style={engineError || engine?.blocked ? warn : undefined}>
+            {running && ofEngine ? status.sglang ? "Installing the new version" : "Building the new version"
+              : engineError || (engine ? engine.blocked ?? (engine.behind ? `${name} ${engine.latest} is available` : `${name} is up to date`) : `${name} updates`)}
+          </div>
+          <div className="text-[12px] mt-0.5" style={muted}>
+            {running && ofEngine ? "The model keeps answering until it is ready." : `The version in use is kept.${state?.lastBuild ? ` The last build here took ${minutes(state.lastBuild)}.` : ""}`}
+          </div>
+        </div>
+        <span className="flex items-center gap-2 flex-wrap">
+          <button className="btn btn-sm" disabled={running || busy !== "" || !state} onClick={checkEngine}>{busy === "engine" ? "Working…" : "Check for updates"}</button>
+          {engineReady && !running && (engineAsking
+            ? <><button className="btn btn-sm" onClick={() => setEngineAsking(false)}>Cancel</button><button className="btn btn-sm btn-primary" onClick={startEngine}>{status.sglang ? "Install and switch" : "Build and switch"}</button></>
+            : <button className="btn btn-sm btn-primary" disabled={busy !== ""} onClick={() => setEngineAsking(true)}>Update engine</button>)}
+        </span>
+      </div>
+        {build && (
+          <div className="px-5 py-4">
+            <div className="flex justify-between gap-3 text-[11.5px]" style={muted}>
+              <span>Build step {build.done} of {build.total}</span>
+              <span>{build.left}</span>
+            </div>
+            <div className="h-[3px] rounded-full overflow-hidden mt-2" style={{ background: "var(--bg-hover)" }}><div className="h-full rounded-full" style={{ width: `${(build.done / build.total) * 100}%`, background: "var(--accent)" }} /></div>
+          </div>
+        )}
+        {engineAsking && <Row title="Before you update" help={status.sglang ? "This downloads several GB from PyPI into a new folder on this server. The model then restarts, so agents wait while it loads. If it does not answer, the previous version comes back." : "This runs Radiance's build scripts on this server. The engine then restarts, so agents wait while the model loads. If the new version does not answer, the previous one comes back."}><Mono>{engine?.latest}</Mono></Row>}
+      <Changed name={name} reading={reading} read={readChanges}>
+        {changes?.error ? <span style={warn}>{changes.error}</span> : changes && (status.sglang
+          ? changes.sglang ? <Releases name="SGLang" list={changes.sglang} /> : <span style={warn}>Could not be read.</span>
+          : !changes.radiance ? <span style={warn}>Could not be read.</span>
+          : !changes.radiance.newer.length ? <span style={muted}>Nothing newer than {changes.radiance.installed}.</span>
+          : <span className="flex items-center gap-3 flex-wrap"><Mono>{changes.radiance.newer.join(", ")}</Mono>{changes.radiance.link && <a className="underline" href={changes.radiance.link} target="_blank" rel="noreferrer">See what changed</a>}</span>)}
+      </Changed>
+    </>
+  )
+
   return (
     <>
-      <Group title="Software update" help={state?.channel === "git" ? "New commits from the branch this server was installed from." : "New releases of Sarissio."}
+      {!status.external && <Engines started={() => { sessionStorage.setItem(KIND, "engine"); watch(); void load() }}>{updateRow}</Engines>}
+      {running || result ? (
+
+        <Group title={running ? "Installing" : result === "ok" ? "Updated" : "The update failed"}
+          help={result === "failed" ? "The previous version is still in place. The log says why." : undefined}
+          footer={result === "ok" && !ofEngine ? <><span style={muted}>Reload to use the new page.</span><button className="btn btn-sm btn-primary" onClick={() => { sessionStorage.removeItem(WATCHED); location.reload() }}>Reload</button></> : undefined}>
+          <pre className="m-0 p-5 mono text-[11px] leading-[1.7] overflow-x-auto" style={{ color: "var(--ink-sec)" }}>{state?.log.join("\n") || "Starting…"}</pre>
+        </Group>
+      ) : null}
+      {children}
+      <Group title="Sarissio" help={state?.channel === "git" ? "This app and the gateway: new commits from the branch they were installed from." : "This app and the gateway."}
         footer={<>
           <span role="status" style={error || (!state && unread) || found?.blocked ? warn : muted}>
             {running && !ofEngine ? "Updating. The app restarts on the way and asks you to sign in again."
@@ -138,65 +192,30 @@ export function Updates({ status }: { status: Status }) {
             <ul className="m-0 p-0 list-none mono text-[11.5px] leading-[1.8]">{found.changes.map((c) => <li key={c}>{c}</li>)}</ul>
           </div>
         )}
+        <Changed name="Sarissio" reading={reading} read={readChanges}>
+          {changes?.error ? <span style={warn}>{changes.error}</span> : changes && (changes.sarissio ? <Releases name="Sarissio" list={changes.sarissio} /> : <span style={warn}>Could not be read.</span>)}
+        </Changed>
       </Group>
 
-      <Group title="Engine update" help="New releases of Radiance. The build in use is kept."
-        footer={<>
-          <span role="status" style={engineError || engine?.blocked ? warn : muted}>
-            {running && ofEngine ? "Updating the engine. It keeps answering while the new version builds."
-              : engineError || (engine ? engine.blocked ?? (engine.behind ? `${engine.latest} is available.` : "Up to date.") : "Checking changes nothing.")}
-          </span>
-          <span className="flex items-center gap-2 flex-wrap">
-            <button className="btn btn-sm" disabled={running || busy !== "" || !state} onClick={checkEngine}>{busy === "engine" ? "Working…" : "Check for updates"}</button>
-            {engineReady && !running && (engineAsking
-              ? <><button className="btn btn-sm" onClick={() => setEngineAsking(false)}>Cancel</button><button className="btn btn-sm btn-primary" onClick={startEngine}>Build and switch</button></>
-              : <button className="btn btn-sm btn-primary" disabled={busy !== ""} onClick={() => setEngineAsking(true)}>Update</button>)}
-          </span>
-        </>}>
-        <Row title="Radiance"><Mono>{state?.engine ?? status.engine?.version ?? "unknown"}</Mono></Row>
-        {build && (
-          <div className="px-5 py-4">
-            <div className="flex justify-between gap-3 text-[11.5px]" style={muted}>
-              <span>Build step {build.done} of {build.total}</span>
-              <span>{build.left}</span>
-            </div>
-            <div className="h-[3px] rounded-full overflow-hidden mt-2" style={{ background: "var(--bg-hover)" }}><div className="h-full rounded-full" style={{ width: `${(build.done / build.total) * 100}%`, background: "var(--accent)" }} /></div>
-          </div>
-        )}
-        {!!state?.lastBuild && <Row title="Last build on this server"><Mono>{minutes(state.lastBuild)}</Mono></Row>}
-        {engineAsking && <Row title="Before you update" help="This runs Radiance's build scripts on this server. The engine then restarts, so agents wait while the model loads. If the new version does not answer, the previous one comes back."><Mono>{engine?.latest}</Mono></Row>}
-      </Group>
-
-      <Group title="Change logs" help="What each release brought."
-        footer={<>
-          <span role="status" style={changes?.error ? warn : muted}>{changes?.error ?? "Read from GitHub and from Radiance's repository."}</span>
-          <button className="btn btn-sm" disabled={reading} onClick={readChanges}>{reading ? "Reading…" : "Show change logs"}</button>
-        </>}>
-        {changes && !changes.error && <>
-          <Row title="Radiance" help={changes.radiance ? "Its releases come without notes." : undefined}>
-            {!changes.radiance ? <span style={warn}>Could not be read.</span>
-              : !changes.radiance.newer.length ? <span style={muted}>Nothing newer than {changes.radiance.installed}.</span>
-              : <span className="flex items-center gap-3 flex-wrap justify-end">
-                  <Mono>{changes.radiance.newer.join(", ")}</Mono>
-                  {changes.radiance.link && <a className="underline" href={changes.radiance.link} target="_blank" rel="noreferrer">See what changed</a>}
-                </span>}
-          </Row>
-          {changes.sarissio ? changes.sarissio.map((r) => (
-            <details key={r.tag} className="px-5 py-3">
-              <summary className="cursor-pointer text-[12.5px]">Sarissio <span className="mono">{r.tag}</span> <span style={muted}>{r.date}</span></summary>
-              <div className="mt-2 text-[12px] break-words"><Markdown text={linked(r.lines)} /></div>
-            </details>
-          )) : <Row title="Sarissio"><span style={warn}>Could not be read.</span></Row>}
-        </>}
-      </Group>
-
-      {(running || result) && (
-        <Group title={running ? "Installing" : result === "ok" ? "Updated" : "The update failed"}
-          help={result === "failed" ? "The previous version is still in place. The log says why." : undefined}
-          footer={result === "ok" && !ofEngine ? <><span style={muted}>Reload to use the new page.</span><button className="btn btn-sm btn-primary" onClick={() => { sessionStorage.removeItem(WATCHED); location.reload() }}>Reload</button></> : undefined}>
-          <pre className="m-0 p-5 mono text-[11px] leading-[1.7] overflow-x-auto" style={{ color: "var(--ink-sec)" }}>{state?.log.join("\n") || "Starting…"}</pre>
-        </Group>
-      )}
     </>
   )
+}
+
+/** Release notes, read when first opened. */
+function Changed({ name, reading, read, children }: { name: string; reading: boolean; read: () => void; children: ReactNode }) {
+  return (
+    <details onToggle={(e) => e.currentTarget.open && read()}>
+      <summary className="px-5 py-3 cursor-pointer text-[12px]" style={{ color: "var(--ink-sec)" }}>What changed in {name}</summary>
+      <div className="px-5 pb-4 text-[12px]">{reading ? <span style={muted}>Reading…</span> : children}</div>
+    </details>
+  )
+}
+
+function Releases({ name, list }: { name: string; list: { tag: string; date: string; lines: string[] }[] }) {
+  return list.map((r) => (
+    <details key={r.tag} className="py-1.5">
+      <summary className="cursor-pointer text-[12.5px]">{name} <span className="mono">{r.tag}</span> <span style={muted}>{r.date}</span></summary>
+      <div className="mt-2 text-[12px] break-words"><Markdown text={linked(r.lines)} /></div>
+    </details>
+  ))
 }

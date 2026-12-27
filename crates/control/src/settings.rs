@@ -18,7 +18,7 @@ use crate::Result;
 const TIMEOUT: i64 = 120;
 const KEEPALIVE: i64 = 10;
 const CACHE: &str = "bf16";
-const CONTEXTS: [i64; 4] = [65536, 131072, 262144, 524288]; // a model trained on less uses its own limit
+pub const CONTEXTS: [i64; 4] = [65536, 131072, 262144, 524288]; // a model trained on less uses its own limit
 
 pub fn environment(paths: &Paths) -> Result<Vec<(String, String)>> {
     let text = read(&paths.env)?;
@@ -53,6 +53,10 @@ pub struct Settings {
     /// Chat memory the owner chose for the first model, in tokens; 0 to have it worked out.
     pub room: i64,
     pub headroom: i64,
+    /// SGLang: the percent of each card's memory it may take; 0 leaves it to the engine.
+    pub share: i64,
+    /// SGLang: the cards one model is spread over.
+    pub tp: i64,
     pub model: String,
     /// The decision model loaded beside it, by file name; empty for none.
     pub second: String,
@@ -76,6 +80,8 @@ impl Settings {
             ("spare", Json::Bool(self.spare)),
             ("room", n(self.room)),
             ("headroom", n(self.headroom)),
+            ("share", n(self.share)),
+            ("tp", n(self.tp)),
             ("model", s(self.model.clone())),
             ("second", s(self.second.clone())),
             ("threshold", n(self.threshold)),
@@ -88,7 +94,54 @@ impl Settings {
     }
 }
 
+/// Radiance was never set up here: neither its settings file nor its folder. The server's
+/// engine, such as SGLang, is run by hand.
+pub fn external(paths: &Paths) -> bool {
+    !crate::sglang::used(paths) && !paths.yaml.exists() && !paths.engine_dir.exists()
+}
+
+/// What is known without Radiance's file: the gateway's own settings. The rest is left empty.
+fn external_settings(paths: &Paths) -> Settings {
+    let env = environment(paths).unwrap_or_default();
+    let field = |name: &str| env.iter().find(|f| f.0 == name).map(|f| f.1.as_str());
+    Settings {
+        listen: field("LISTEN").unwrap_or("").to_owned(),
+        timeout: TIMEOUT,
+        keepalive: KEEPALIVE,
+        auth: field("GATEWAY_EXTRA").is_some_and(|e| e.contains("--key-file")),
+        https: crate::certificate::on(paths),
+        seqs: 0,
+        context: 0,
+        cache: CACHE.to_owned(),
+        guess: -1,
+        split: String::new(),
+        spare: false,
+        room: 0,
+        headroom: 0,
+        share: 0,
+        tp: 1,
+        model: String::new(),
+        second: String::new(),
+        threshold: field("THRESHOLD").and_then(|t| t.parse().ok()).unwrap_or(0.6),
+    }
+}
+
 pub fn settings(paths: &Paths) -> Result<Settings> {
+    if external(paths) {
+        return Ok(external_settings(paths));
+    }
+    if crate::sglang::used(paths) {
+        let engine = crate::sglang::engine(paths)?;
+        return Ok(Settings {
+            model: engine.model,
+            context: engine.context,
+            seqs: engine.seqs,
+            share: engine.share,
+            tp: engine.tp,
+            cache: engine.cache,
+            ..external_settings(paths)
+        });
+    }
     let text = read(&paths.yaml)?;
     let value = |key: &str| yaml_value(&text, key).ok_or(format!("cannot find {key} in the settings file"));
     let int = |key: &str| value(key)?.parse().map_err(|_| format!("{key} is not a number"));
@@ -127,6 +180,8 @@ pub fn settings(paths: &Paths) -> Result<Settings> {
             .find_map(|l| l.strip_prefix(CHOSEN)?.trim().parse().ok())
             .unwrap_or(0),
         headroom: int("gpu-headroom-mib")?,
+        share: 0,
+        tp: 1,
         model: model.rsplit('/').next().unwrap_or(model).to_owned(),
         second: second_block(&text)
             .and_then(|block| yaml_value(&text[block], "model"))
@@ -268,15 +323,26 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     if value.room != old.room && value.room != 0 && value.room < value.context / 1000 * 1000 {
         return Err("chat memory: at least one full chat; lower the context size to go below that".into());
     }
-    let timeouts = "stalled client timeout: 30 to 900 seconds";
-    value.timeout = int("timeout", old.timeout, timeouts)?;
-    if value.timeout != old.timeout && !(30..=900).contains(&value.timeout) {
-        return Err(timeouts.into());
-    }
+    network(old, new, &mut value)?;
     let beats = "heartbeat: 1 to 60 seconds";
     value.keepalive = int("keepalive", old.keepalive, beats)?;
     if !(1..=60).contains(&value.keepalive) {
         return Err(beats.into());
+    }
+    Ok(value)
+}
+
+/// The choices that are the gateway's, whatever engine is behind it.
+pub fn network(old: &Settings, new: &Json, value: &mut Settings) -> Result<()> {
+    let int = |key: &str, keep: i64, message: &str| match new.get(key) {
+        None => Ok(keep),
+        Some(Json::Number(n)) => n.parse::<i64>().map_err(|_| message.to_owned()),
+        Some(_) => Err(message.to_owned()),
+    };
+    let timeouts = "stalled client timeout: 30 to 900 seconds";
+    value.timeout = int("timeout", old.timeout, timeouts)?;
+    if value.timeout != old.timeout && !(30..=900).contains(&value.timeout) {
+        return Err(timeouts.into());
     }
     match new.get("auth") {
         None => {}
@@ -301,10 +367,9 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
             TcpListener::bind((address.ip(), 0)).map_err(|_| "listen address: not an address of this machine")?;
         }
     }
-    Ok(value)
+    Ok(())
 }
 
-/// Put `new` after `key:`, on the one line that has it.
 pub fn replace_value(text: &str, key: &str, new: &str) -> Result<String> {
     let mut count = 0;
     let lines: Vec<String> = text
@@ -536,6 +601,12 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
             None => text = format!("{}\nscheduler:\n{line}", text.trim_end_matches('\n')),
         }
     }
+    put(&paths.yaml, &text)?;
+    write_env(paths, value)
+}
+
+/// The gateway's file.
+pub fn write_env(paths: &Paths, value: &Settings) -> Result<()> {
     let mut values = environment(paths)?;
     // Options added to the gateway by hand stay; only the two the app sets are replaced.
     let mut others = values
@@ -569,7 +640,6 @@ pub fn write(paths: &Paths, value: &Settings) -> Result<()> {
             None => values.push((key.into(), new)),
         }
     }
-    put(&paths.yaml, &text)?;
     put(
         &paths.env,
         &values.iter().map(|(k, v)| format!("{k}={v}\n")).collect::<String>(),

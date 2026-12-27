@@ -84,7 +84,8 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
   const repoOf = (file: string) => catalog.models?.find((m) => m.file === file)?.repo
   const rows = status.models.filter((m) => found(`${repoOf(m.file) ?? ""} ${m.file} local`, m))
   // A published model that is already on the server is its local row.
-  const offered = (catalog.models ?? []).filter((m) => !status.models.some((local) => local.file === m.file))
+  // The catalogue holds Radiance's files.
+  const offered = (status.sglang ? [] : catalog.models ?? []).filter((m) => !status.models.some((local) => local.file === m.file))
   const published = offered.filter((m) => found(`${m.repo} ${m.file}`, m))
   const used = status.models.reduce((sum, m) => sum + m.bytes, 0)
 
@@ -114,7 +115,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
         </span>
         <div className="flex items-center gap-2">
           <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search models..." className="h-[32px] w-[200px]" />
-          <button className="btn btn-sm" onClick={() => catalog.list(true)} title="Ask huggingface.co/sarissio again">Refresh</button>
+          {!status.sglang && <button className="btn btn-sm" onClick={() => catalog.list(true)} title="Ask huggingface.co/sarissio again">Refresh</button>}
         </div>
       </div>
 
@@ -167,7 +168,8 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
       )}
 
       <div className="px-8 py-4 text-[12px]" style={{ color: "var(--ink-mut)" }} role="status">
-        {catalog.error ? <span style={{ color: "var(--warn)" }}>{catalog.error}</span>
+        {status.sglang ? <>A model is a folder with its config.json, in <span className="mono">~/.local/share/sarissio/models</span></>
+          : catalog.error ? <span style={{ color: "var(--warn)" }}>{catalog.error}</span>
           : !catalog.models ? "Asking Hugging Face…"
           : <>{catalog.models.length ? "More from " : "Nothing published yet at "}<a href="https://huggingface.co/sarissio" target="_blank" rel="noreferrer" style={{ color: "var(--ink-mut)" }}>huggingface.co/sarissio</a></>}
       </div>
