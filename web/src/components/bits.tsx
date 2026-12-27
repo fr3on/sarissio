@@ -36,11 +36,14 @@ export function Table({ head, children }: { head: [ReactNode, boolean?][]; child
 export const td = "py-2.5 px-3 first:pl-7 last:pr-7"
 export const num = `${td} mono text-[11.5px] text-right`
 
-export function Empty({ title, children, tone }: { title: string; children?: ReactNode; tone?: string }) {
+/** `icon` and `action` make it the placeholder of a page that has nothing yet. */
+export function Empty({ title, children, tone, icon, action }: { title: string; children?: ReactNode; tone?: string; icon?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="px-7 py-12 text-center">
+    <div className={icon ? "mx-7 my-7 px-7 py-16 text-center rounded-[14px] border border-dashed" : "px-7 py-12 text-center"} style={icon ? { borderColor: "var(--line-strong)" } : undefined}>
+      {icon && <div className="mx-auto mb-4 w-[44px] h-[44px] rounded-[12px] grid place-items-center" style={{ background: "var(--bg-hover)", color: "var(--ink-mut)" }}>{icon}</div>}
       <div className="text-[13.5px] font-medium" style={{ color: tone }}>{title}</div>
       <div className="text-[12px] mt-1" style={{ color: "var(--ink-mut)" }}>{children}</div>
+      {action && <div className="mt-4 flex justify-center gap-2">{action}</div>}
     </div>
   )
 }

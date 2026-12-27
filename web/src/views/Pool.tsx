@@ -1,6 +1,7 @@
 import { ProjectPicker } from "@/components/ProjectPicker"
 import { count } from "@/lib/format"
 import { useEffect, useState } from "react"
+import { Database } from "lucide-react"
 import { Empty } from "@/components/bits"
 import { Markdown } from "@/components/Markdown"
 import { call, type Transcript } from "@/lib/api"
@@ -159,6 +160,14 @@ export function Pool({ chats, error, project, setProject, ui }: { chats: Chat[];
   )
   let lastDay = ""
 
+  if (!chats.length && !error) return (
+    <div className="pool">
+      <div className="pool-head px-6 pt-4"><h1 className="text-[18px] font-semibold m-0">Data pool</h1></div>
+      <Empty title="No sessions yet" icon={<Database size={20} />} action={<button className="btn btn-sm btn-primary" onClick={() => ui.settings("import")}>Sync or import chats</button>}>
+        The chats you sync or import show here, and your agents can search them.
+      </Empty>
+    </div>
+  )
   return (
     <div className="pool">
       <div className="pool-head px-6 pt-4 flex items-baseline gap-3 flex-wrap">
