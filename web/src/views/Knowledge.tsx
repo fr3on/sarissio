@@ -36,11 +36,20 @@ type Props = {
   ui: Ui
   /** Makes one change and reads the facts again; null when it failed. */
   change: (body: object) => Promise<Before[] | null>
+  /** Counts up each time the waiting facts are asked for. */
+  review?: number
 }
 
 /** Everything known about a project: found, filtered and decided one at a time or all together. */
-export function Knowledge({ facts, sent, share, general, ui, change }: Props) {
+export function Knowledge({ facts, sent, share, general, ui, change, review }: Props) {
   const [tab, setTab] = useState<"kept" | "pending" | "">("")
+  const section = useRef<HTMLElement>(null)
+  // "Review them" above opens what waits, here.
+  useEffect(() => {
+    if (!review) return
+    setTab("pending")
+    section.current?.scrollIntoView({ behavior: "smooth" })
+  }, [review])
   const [group, setGroup] = useState("")
   const [kind, setKind] = useState("")
   const [chat, setChat] = useState<string | null>(null)
@@ -165,7 +174,7 @@ export function Knowledge({ facts, sent, share, general, ui, change }: Props) {
   )
 
   return (
-    <section className="kb">
+    <section className="kb" ref={section}>
       <div className="sec-head"><h2 className="sec-title">What agents know</h2><span className="note">Agents only receive facts after you keep them.</span></div>
 
       <div className="kb-meter">

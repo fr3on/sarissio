@@ -129,7 +129,24 @@ pub(crate) fn page(store: &Store, project: &str) -> Result<Json, String> {
         ("facts", Json::Array(facts)),
         ("share", Json::Bool(is_shared(&db, project)?)),
         ("sent", jv::s(sent(&db, project)?)),
+        ("unread", jv::n(unread(&db, project)?.len())),
     ]))
+}
+
+/// The chats with something not yet read, oldest first: the file, its row and how far it was read.
+fn unread(db: &Db, project: &str) -> Result<Vec<(Row, i64)>, String> {
+    let mut out = Vec::new();
+    for r in files(db, project)?.into_iter().rev() {
+        let done = db.query(
+            "select upto from studied where project=? and file=?",
+            &[project.into(), r.text(0).into()],
+        )?;
+        let done = done.first().map_or(0, |r| r.int(0));
+        if r.int(7) > done {
+            out.push((r, done));
+        }
+    }
+    Ok(out)
 }
 
 fn is_shared(db: &Db, project: &str) -> Result<bool, String> {
@@ -442,10 +459,11 @@ pub(crate) struct Step {
 }
 
 /// What is new in one chat, cut into the pieces the model is given.
-fn pieces(db: &Db, file: &str, after: i64) -> Result<Vec<String>, String> {
-    let mut parts = vec![String::new()];
+/// Each piece, with the last row it holds, so that reading can go on from there.
+fn pieces(db: &Db, file: &str, after: i64) -> Result<Vec<(String, i64)>, String> {
+    let mut parts = vec![(String::new(), after)];
     for r in db.query(
-        "select who, body from msg where file=? and id>? order by id",
+        "select who, body, id from msg where file=? and id>? order by id",
         &[file.into(), after.into()],
     )? {
         let who = r.text(0);
@@ -455,31 +473,27 @@ fn pieces(db: &Db, file: &str, after: i64) -> Result<Vec<String>, String> {
             1500
         };
         let line = format!("{who}: {}\n", jv::head(r.text(1), most));
-        if parts.last().is_some_and(|p| p.len() + line.len() > CHUNK) {
-            parts.push(String::new());
+        if parts.last().is_some_and(|p| p.0.len() + line.len() > CHUNK) {
+            parts.push((String::new(), 0));
         }
-        parts.last_mut().expect("never empty").push_str(&line);
+        let part = parts.last_mut().expect("never empty");
+        part.0.push_str(&line);
+        part.1 = r.int(2);
     }
-    parts.retain(|p| !p.is_empty());
+    parts.retain(|p| !p.0.is_empty());
     Ok(parts)
 }
 
 /// Read what is new in the project's chats and add what it teaches as facts waiting for review.
-pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(&Step)) -> Result<i64, String> {
+/// `progress` is told before each piece, and ends the reading there by answering false.
+pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(&Step) -> bool) -> Result<i64, String> {
     let project = plain(project)?;
     let db = open(store)?;
     let mut todo = Vec::new();
-    for r in files(&db, project)?.iter().rev() {
-        let done = db.query(
-            "select upto from studied where project=? and file=?",
-            &[project.into(), r.text(0).into()],
-        )?;
-        let done = done.first().map_or(0, |r| r.int(0));
-        if r.int(7) > done {
-            let parts = pieces(&db, r.text(0), done)?;
-            let title = r.text(1).to_owned();
-            todo.push((r.text(0).to_owned(), title, parts, r.int(7), r.text(6).to_owned()));
-        }
+    for (r, done) in unread(&db, project)? {
+        let parts = pieces(&db, r.text(0), done)?;
+        let title = r.text(1).to_owned();
+        todo.push((r.text(0).to_owned(), title, parts, r.int(7), r.text(6).to_owned()));
     }
     let mut step = Step {
         total: todo.iter().map(|t| t.2.len()).sum(),
@@ -490,8 +504,11 @@ pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(&Step
     for (i, (file, title, parts, upto, date)) in todo.iter().enumerate() {
         step.chat_at = i + 1;
         step.chat.clone_from(title);
-        for part in parts {
-            progress(&step);
+        for (part, last) in parts {
+            // Stopped: the next reading goes on from the last piece finished.
+            if !progress(&step) {
+                return Ok(added);
+            }
             let known = db.query(
                 "select id, body from fact where project=? and state in ('kept', 'pending') order by id desc limit 60",
                 &[project.into()],
@@ -520,6 +537,10 @@ pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(&Step
                 )?;
                 added += 1;
             }
+            db.query(
+                "insert or replace into studied(project, file, upto) values (?,?,?)",
+                &[project.into(), file.into(), (*last).into()],
+            )?;
             step.done += 1;
             step.added = added;
         }

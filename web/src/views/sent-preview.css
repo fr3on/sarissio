@@ -30,3 +30,5 @@
   .sp .modal-head { flex-direction: column; align-items: stretch; }
   .sp-actions { justify-content: flex-end; }
 }
+.sp-empty { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 48px 20px; }
+.sp-empty p { margin: 0 0 6px; max-width: 360px; color: var(--ink-mut); }

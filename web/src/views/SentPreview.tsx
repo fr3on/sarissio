@@ -50,7 +50,7 @@ function Fact({ text, find }: { text: string; find: string }) {
   return <li dir="auto">{text.split(/`([^`]+)`/).map((piece, i) => (i % 2 ? <code key={i} dir="ltr">{marked(piece)}</code> : <span key={i}>{marked(piece)}</span>))}</li>
 }
 
-export function SentPreview({ project, facts, sent, share, ui, close }: { project: string; facts: Kept[]; sent: string; share: boolean; ui: Ui; close: () => void }) {
+export function SentPreview({ project, facts, sent, share, ui, close, review }: { project: string; facts: Kept[]; sent: string; share: boolean; ui: Ui; close: () => void; review: () => void }) {
   const [raw, setRaw] = useState(false)
   const [query, setQuery] = useState("")
   useEffect(() => {
@@ -65,6 +65,7 @@ export function SentPreview({ project, facts, sent, share, ui, close }: { projec
   const shown = parts.map((p) => ({ ...p, facts: p.facts.filter((f) => f.toLowerCase().includes(find)) })).filter((p) => p.facts.length)
 
   const kept = facts.filter((f) => f.state === "kept").length
+  const waiting = facts.filter((f) => f.state === "pending").length
   const file = project.replace(/[^\p{L}\p{N}._-]+/gu, "-") || "project"
   const exports = [
     { label: "What agents receive", kind: ".md", off: !sent, run: () => save(`${file}-sent.md`, sent, "text/markdown") },
@@ -106,7 +107,13 @@ export function SentPreview({ project, facts, sent, share, ui, close }: { projec
           </div>
         )}
         <div className="modal-body">
-          {raw ? <pre>{sent}</pre> : (
+          {!sent ? (
+            <div className="sp-empty">
+              <strong>Nothing to show yet</strong>
+              <p>{waiting ? `Agents only receive facts you keep. ${count(waiting)} ${waiting === 1 ? "fact is" : "facts are"} waiting for your review.` : kept ? "The kept facts are only given when an agent asks for them." : "Read new chats first, then keep the facts agents should get."}</p>
+              {!!waiting && <button className="btn btn-primary" onClick={review}>Review them</button>}
+            </div>
+          ) : raw ? <pre>{sent}</pre> : (
             <>
               {!find && notes.map((n) => <p key={n} className="sp-note">{n}</p>)}
               {shown.map((p) => (
