@@ -137,6 +137,10 @@ impl Gateway {
             let Ok(from) = client.peer_addr().map(|a| a.ip()) else {
                 continue;
             };
+            // This machine asking by its own network address is this machine all the same:
+            // the app checks on the gateway that way when it listens there.
+            let own = client.local_addr().is_ok_and(|a| a.ip() == from);
+            let from = if own { IpAddr::from([127, 0, 0, 1]) } else { from };
             if !door.join(from) {
                 // Over TLS an answer needs a handshake, which must not hold up this loop.
                 if certificates.current().is_none() {

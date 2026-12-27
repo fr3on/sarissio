@@ -39,7 +39,8 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            connections: 64,
+            // Half is one address's share: room for 64 agents from one machine, and the app.
+            connections: 192,
             wait: Duration::from_secs(60),
             read: Duration::from_secs(30),
             write: Duration::from_secs(120),
