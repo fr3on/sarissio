@@ -1,0 +1,73 @@
+/* The sign-in page, as drawn in the mockup. */
+.lg-field { height: 38px; width: 100%; padding: 0 12px; border-radius: 6px; border: 1px solid hsl(var(--input)); background: var(--bg-canvas); color: var(--ink); font-family: inherit; font-size: 13px; outline: none; }
+.lg-field:focus { border-color: hsl(var(--ring)); box-shadow: 0 0 0 2px hsl(var(--ring) / 0.12); }
+.lg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; width: 100%; border-radius: 6px; border: 1px solid hsl(var(--input)); background: var(--bg-canvas); color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer; }
+.lg-btn:hover:not(:disabled) { background: var(--bg-hover); }
+.lg-btn:disabled { opacity: .55; cursor: not-allowed; }
+.lg-btn.primary { background: hsl(var(--primary)); border-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.lg-btn.primary:hover:not(:disabled) { background: hsl(var(--primary)); opacity: .9; }
+.lg-btn.icon { width: 32px; height: 32px; }
+.lg-link { background: none; border: 0; padding: 0; cursor: pointer; font-size: 11.5px; }
+.lg-link:hover { text-decoration: underline; }
+@keyframes trace-flow { from { stroke-dashoffset: 660; } to { stroke-dashoffset: 0; } }
+.brand-panel {
+  background:
+    radial-gradient(circle at 84% 26%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 46%),
+    radial-gradient(circle at 14% 88%, color-mix(in srgb, var(--accent) 4.5%, transparent), transparent 42%),
+    var(--bg-subtle);
+}
+.panel-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: radial-gradient(circle at 82% 30%, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.18) 38%, transparent 72%);
+  mask-image: radial-gradient(circle at 82% 30%, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.18) 38%, transparent 72%);
+}
+.panel-circuit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sig-pulse {
+  stroke-dasharray: 52 608;
+  stroke-linecap: round;
+  animation: trace-flow 6.5s linear infinite;
+}
+.sig-pulse.slow { animation-duration: 9.2s; animation-delay: -3.4s; }
+.sig-pulse.mid { animation-duration: 7.4s; animation-delay: -1.8s; }
+@media (prefers-reduced-motion: reduce) {
+  .sig-pulse, .pulse { animation: none; }
+  .sig-pulse { opacity: 0; }
+}
+.stack-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 26px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-sec);
+}
+.stack-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.stack-item svg { width: 13px; height: 13px; color: var(--accent); flex-shrink: 0; }
+.stack-sep { color: var(--line-strong); }
+.metric-val {
+  font-family: var(--font-mono);
+  font-size: clamp(28px, 2.7vw, 34px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: var(--ink);
+}
+.metric-lbl { font-size: 12px; font-weight: 500; color: var(--ink-sec); margin-top: 6px; }
+.metric-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-mut); margin-top: 2px; }
