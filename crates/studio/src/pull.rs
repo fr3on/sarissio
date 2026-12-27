@@ -96,14 +96,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         table(&[models, folders].concat());
         return Ok(());
     };
-    // The full name first, then the short one.
-    let full = folders.iter().find(|m| key(text(m, "repo")) == key(wanted));
-    let short = || {
-        folders
-            .iter()
-            .find(|m| here && folder_key(text(m, "repo")) == key(wanted))
-    };
-    if let Some(model) = full.or_else(short) {
+    if let Some(model) = find_folder(folders, wanted) {
         if !here {
             return Err(format!("{wanted} is for NVIDIA cards and does not run on this server."));
         }
@@ -128,6 +121,42 @@ pub fn run(args: &[String]) -> Result<(), String> {
         ("file", s(file)),
     ]);
     fetch(model, file, &start)
+}
+
+/// The NVIDIA model called this: by its full name, or on an NVIDIA server by the short one.
+fn find_folder<'a>(folders: &'a [Json], wanted: &str) -> Option<&'a Json> {
+    let here = sarissio_common::gpu::nvidia_only();
+    let full = folders.iter().find(|m| key(text(m, "repo")) == key(wanted));
+    full.or_else(|| {
+        folders
+            .iter()
+            .find(|m| here && folder_key(text(m, "repo")) == key(wanted))
+    })
+}
+
+fn show_folder(model: &Json) {
+    let repo = text(model, "repo");
+    let row = |name: &str, value: &str| say(&format!("    {}  {value}", Paint::out().dim(&format!("{name:<12}"))));
+    row("Model", repo.split_once('/').map_or(repo, |r| r.1));
+    row("Page", &format!("https://huggingface.co/{repo}"));
+    row("Size", &gb(num(model, "bytes")));
+    let here = sarissio_common::gpu::nvidia_only();
+    row(
+        "Runs on",
+        if here {
+            "this server"
+        } else {
+            "NVIDIA cards only, not this server"
+        },
+    );
+    row(
+        "On server",
+        if jv::truthy(model.get("installed")) {
+            "yes"
+        } else {
+            "no"
+        },
+    );
 }
 
 /// A model for NVIDIA cards: every file of its repository, into the models folder.
@@ -177,6 +206,13 @@ pub fn show(args: &[String]) -> Result<(), String> {
     let local = list(&status, "models")
         .iter()
         .find(|m| key(text(m, "file")) == key(file));
+    // A model for NVIDIA cards is a folder, listed apart.
+    let folders = ask("nvidia");
+    let folders = folders.as_ref().map_or(&[][..], |f| list(f, "models"));
+    if let (None, Some(model)) = (local.or(remote), find_folder(folders, wanted)) {
+        show_folder(model);
+        return Ok(());
+    }
     let Some(model) = local.or(remote) else {
         return Err(format!("No model called {wanted}. `sarissio pull` lists them."));
     };
