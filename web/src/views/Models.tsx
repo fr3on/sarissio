@@ -55,7 +55,7 @@ function useModelContext(repo: string) {
   return context
 }
 
-export interface Nvidia { task: string; repo: string; bytes: number; context: number; vision: boolean; reasoning: boolean; base: string; tested: boolean }
+export interface Nvidia { task: string; repo: string; bytes: number; context: number; vision: boolean; reasoning: boolean; base: string }
 
 /** The models SGLang can run, as last saved on the server. They are listed, not downloaded here. */
 export function useNvidia() {
@@ -213,7 +213,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
                   <BaseLogo base={m.base} name={m.repo.split("/")[1]} size="size-9" />
                   <div className="min-w-0">
                     <a href={to("models", m.repo.split("/")[1])} className="block truncate text-[13px] font-semibold" style={{ color: "var(--ink)" }}>{m.repo.split("/")[1]}</a>
-                    <div className="mono truncate text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{m.repo} · {m.tested ? "tested on an H100" : "not tested by us"}</div>
+                    <div className="mono truncate text-[11px] mt-0.5" style={{ color: "var(--ink-mut)" }}>{m.base || m.repo}</div>
                   </div>
                 </div>
               </td>
@@ -234,7 +234,7 @@ export function Models({ status, ui }: { status: Status; ui: Ui }) {
       <div className="px-8 py-4 text-[12px]" style={{ color: "var(--ink-mut)" }} role="status">
         {tab === "nvidia" ? nvidia.error ? <span style={{ color: "var(--warn)" }}>{nvidia.error}</span>
           : !nvidia.models ? "Asking Hugging Face…"
-          : <>A model is a folder with its config.json, in <span className="mono">~/.local/share/sarissio/models</span></>
+          : <>{nvidia.models.length ? "More from " : "Nothing published for NVIDIA yet at "}<a href="https://huggingface.co/sarissio" target="_blank" rel="noreferrer" style={{ color: "var(--ink-mut)" }}>huggingface.co/sarissio</a></>
           : status.sglang ? <>A model is a folder with its config.json, in <span className="mono">~/.local/share/sarissio/models</span></>
           : catalog.error ? <span style={{ color: "var(--warn)" }}>{catalog.error}</span>
           : !catalog.models ? "Asking Hugging Face…"

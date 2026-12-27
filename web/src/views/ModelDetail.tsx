@@ -175,11 +175,11 @@ function Listed({ m, status, back }: { m: Nvidia; status: Status; back: ReactNod
         <aside className="xl:col-span-4 px-6 md:px-8 py-6 min-w-0 flex flex-col gap-7" style={{ background: "var(--bg-subtle)" }}>
           <div>
             <Title>On this server</Title>
-            <Facts rows={[["Size", gigabytes(m.bytes)], ["Free on disk", free === undefined ? "unknown" : gigabytes(free)], ["Run by us", m.tested ? "on an H100" : "not yet"]]} />
+            <Facts rows={[["Size", gigabytes(m.bytes)], ["Free on disk", free === undefined ? "unknown" : gigabytes(free)]]} />
           </div>
           <div>
             <Title>Source</Title>
-            <Facts rows={[["Repository", <a href={url} target="_blank" rel="noreferrer">{m.repo}</a>]]} />
+            <Facts rows={[["Converted from", m.base || "unknown"], ["Repository", <a href={url} target="_blank" rel="noreferrer">{m.repo}</a>]]} />
           </div>
         </aside>
       </div>
