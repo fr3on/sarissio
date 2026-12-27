@@ -1,6 +1,8 @@
 //! Optional password. A client sends it as `Authorization: Bearer KEY` (agents)
 //! or as the password of HTTP Basic auth (browsers).
 
+use sarissio_common::named::Key;
+
 fn base64(text: &str) -> Option<Vec<u8>> {
     let (mut out, mut bits, mut count) = (Vec::new(), 0u32, 0);
     for c in text.trim_end_matches('=').bytes() {
@@ -53,11 +55,16 @@ pub fn allowed(headers: &[String], key: &str) -> bool {
         })
 }
 
-/// The name of the key a request came with, if it is one of the named ones. Read from disk
-/// each time, so that a revoked key stops at once.
-pub fn named(headers: &[String], keys: &[(String, String)]) -> Option<String> {
-    let found = keys.iter().find(|(_, key)| allowed(headers, key));
-    found.map(|(name, _)| name.clone())
+/// The named key a request came with, if any. The list is read from disk each time, so that
+/// a revoked key stops at once.
+pub fn named<'a>(headers: &[String], keys: &'a [Key]) -> Option<&'a Key> {
+    keys.iter().find(|k| allowed(headers, &k.key))
+}
+
+/// What a key that may only ask the model reaches.
+pub fn inference(path: &str) -> bool {
+    let path = path.split('?').next().unwrap_or("");
+    path == "/health" || path.starts_with("/v1/")
 }
 
 #[cfg(test)]
@@ -73,11 +80,15 @@ mod tests {
         assert!(!allowed(&header("Bearer open"), "open sesame"));
         assert!(!allowed(&header("Basic !!"), "open sesame"));
         assert!(!allowed(&[], "open sesame"));
-        let keys = vec![
-            ("mac".to_owned(), "one".to_owned()),
-            ("pc".to_owned(), "two".to_owned()),
-        ];
-        assert_eq!(named(&header("Bearer two"), &keys).as_deref(), Some("pc"));
+        let of = |name: &str, key: &str| Key {
+            name: name.into(),
+            key: key.into(),
+            inference_only: false,
+        };
+        let keys = vec![of("mac", "one"), of("pc", "two")];
+        assert_eq!(named(&header("Bearer two"), &keys).map(|k| k.name.as_str()), Some("pc"));
         assert_eq!(named(&header("Bearer three"), &keys), None);
+        assert!(inference("/v1/messages?beta=true") && inference("/health"));
+        assert!(!inference("/metrics") && !inference("/status.json") && !inference("/"));
     }
 }

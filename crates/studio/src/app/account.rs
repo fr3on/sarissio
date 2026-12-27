@@ -14,6 +14,7 @@ impl App {
         body: &Json,
         session: &str,
         from: IpAddr,
+        agent: &str,
     ) -> Option<Result<(Json, Option<String>), String>> {
         let cookie = |token: &str, age: Option<u64>| {
             let age = age.map_or_else(String::new, |a| format!("; Max-Age={a}"));
@@ -22,7 +23,10 @@ impl App {
             ))
         };
         let keep = !matches!(body.get("remember"), Some(Json::Bool(false)));
-        let began = |token: String| (jv::obj([]), cookie(&token, keep.then_some(LASTS.as_secs())));
+        let began = |token: String| {
+            self.auth.note(&token, agent, from);
+            (jv::obj([]), cookie(&token, keep.then_some(LASTS.as_secs())))
+        };
         Some(match path {
             "/api/session" => self.auth.name().map(|name| {
                 let signed_in = self.auth.signed_in(session);
@@ -65,7 +69,40 @@ impl App {
                 self.auth.end(session);
                 Ok((jv::obj([]), cookie("", Some(0))))
             }
+            // Checked again here: these read and change the account itself.
+            "/api/profile" if self.auth.signed_in(session) => {
+                self.profile(body, session, from).map(|json| (json, None))
+            }
             _ => return None,
         })
+    }
+
+    fn profile(&self, body: &Json, session: &str, from: IpAddr) -> Result<Json, String> {
+        match text(body, "do") {
+            "save" => self.auth.set_profile(text(body, "display"), text(body, "email"))?,
+            "password" => self
+                .auth
+                .change_password(from, session, text(body, "current"), text(body, "new"))?,
+            "revoke" if !text(body, "id").is_empty() => self.auth.end_others(session, text(body, "id")),
+            "others" => self.auth.end_others(session, ""),
+            _ => {}
+        }
+        let (display, email) = self.auth.profile()?;
+        let devices = self.auth.devices(session).into_iter().map(|d| {
+            jv::obj([
+                ("id", jv::s(d.id)),
+                ("agent", jv::s(d.agent)),
+                ("from", jv::s(d.from)),
+                ("since", jv::n(d.since)),
+                ("seen", jv::n(d.seen)),
+                ("current", Json::Bool(d.current)),
+            ])
+        });
+        Ok(jv::obj([
+            ("username", jv::s(self.auth.name()?.unwrap_or_default())),
+            ("display", jv::s(display)),
+            ("email", jv::s(email)),
+            ("devices", Json::Array(devices.collect())),
+        ]))
     }
 }

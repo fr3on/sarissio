@@ -121,6 +121,8 @@ pub fn status(paths: &Paths) -> Result<Json> {
             },
         ),
         ("gpu", gpu::read()),
+        ("gpus", gpu::all()),
+        ("driver", gpu::driver()),
         ("cards", Json::Number(crate::settings::cards().to_string())),
         ("host", host()),
         ("external", Json::Bool(external)),

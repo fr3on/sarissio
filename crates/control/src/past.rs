@@ -44,11 +44,11 @@ pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
     let samples = history::rows(
         &db,
         "SELECT json_object('at', min(at), 'busy', round(avg(busy), 1), 'speed', round(avg(speed), 1),
-           'read', round(avg(\"read\"), 1), 'context', round(max(context), 1))
+           'read', round(avg(\"read\"), 1), 'context', round(max(context), 1), 'watts', round(avg(watts), 1))
          FROM (
-           SELECT at, busy, NULL AS speed, NULL AS \"read\", 100.0 * used / min(pool, ?3) AS context FROM samples WHERE at >= ?1
+           SELECT at, watts, busy, NULL AS speed, NULL AS \"read\", 100.0 * used / min(pool, ?3) AS context FROM samples WHERE at >= ?1
            UNION ALL
-           SELECT at, NULL, iif(output >= 16, speed, NULL), iif(first > 0 AND context - cached >= 256, (context - cached) / first, NULL), NULL
+           SELECT at, NULL, NULL, iif(output >= 16, speed, NULL), iif(first > 0 AND context - cached >= 256, (context - cached) / first, NULL), NULL
            FROM requests WHERE at >= ?1
          ) GROUP BY at / ?2 ORDER BY at / ?2",
         // Rows kept before this was known hold the whole range a paged cache gives.
@@ -74,7 +74,24 @@ pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
         &[from()],
     )?;
     let count = |i| n(counts.first().map_or(0, |r| r.int(i)));
+    // Energy of the last day: each minute's mean draw, added up. Minutes not recorded count nothing.
+    let day = Value::Int(history::now().saturating_sub(24 * 3600) as i64);
+    let energy = db.query(
+        "SELECT CAST(round(coalesce(sum(w), 0) / 60.0) AS INTEGER) FROM (SELECT avg(watts) AS w FROM samples WHERE at >= ?1 AND watts IS NOT NULL GROUP BY at / 60)",
+        &[day],
+    )?;
+    // Totals of the last 30 days, over every request and not only those listed.
+    let month = history::rows(
+        &db,
+        "SELECT json_object('requests', count(*), 'failed', coalesce(sum(NOT ok), 0),
+           'read', coalesce(sum(iif(output IS NULL, 0, context)), 0), 'written', coalesce(sum(output), 0),
+           'cached', coalesce(sum(iif(output IS NULL, 0, cached)), 0))
+         FROM requests WHERE at >= ?1",
+        &[Value::Int(history::now().saturating_sub(30 * 24 * 3600) as i64)],
+    )?;
     Ok(obj([
+        ("energy_wh", n(energy.first().map_or(0, |r| r.int(0)))),
+        ("month", month.into_iter().next().unwrap_or(Json::Null)),
         ("samples", Json::Array(samples)),
         ("requests", Json::Array(requests)),
         ("events", Json::Array(events)),

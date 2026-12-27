@@ -91,7 +91,7 @@ export function UpdatesBell() {
 
   return (
     <div className="relative">
-      <button className="btn w-[32px] p-0 relative" aria-label={count ? `Notifications: ${count}` : "Notifications"} aria-haspopup="dialog" aria-expanded={open} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
+      <button type="button" className="tb-btn" aria-label={count ? `Notifications: ${count}` : "Notifications"} aria-haspopup="dialog" aria-expanded={open} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
         <Bell size={14} />
         {count > 0 && <span className="absolute top-[5px] right-[6px] w-[7px] h-[7px] rounded-full" style={{ background: "var(--accent)" }} />}
       </button>

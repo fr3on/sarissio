@@ -59,6 +59,25 @@ pub fn count() -> usize {
         .count()
 }
 
+/// The graphics driver in use and its version. NVIDIA's module has its own; AMD's carries one
+/// only when installed apart from the kernel, and otherwise is the kernel's.
+pub fn driver() -> Json {
+    let read = |path: &str| fs::read_to_string(path).ok().map(|v| v.trim().to_owned());
+    let said = if card().is_none() {
+        read("/sys/module/nvidia/version").map(|v| format!("NVIDIA {v}"))
+    } else if let Some(version) = read("/sys/module/amdgpu/version") {
+        Some(format!("amdgpu {version}"))
+    } else {
+        read("/proc/sys/kernel/osrelease").map(|k| format!("amdgpu · Linux {}", release(&k)))
+    };
+    said.map_or(Json::Null, Json::String)
+}
+
+/// A kernel's version without the distribution's additions.
+fn release(kernel: &str) -> &str {
+    kernel.split('-').next().unwrap_or(kernel)
+}
+
 /// One NVIDIA card as its own tool reports it; memory in MiB. NVIDIA's driver has none of the
 /// files AMD's has.
 pub struct Nvidia {
@@ -116,11 +135,62 @@ fn read_nvidia() -> Json {
     Json::Object(fields.map(|(k, v)| (k.to_owned(), v)).into())
 }
 
-/// What the card is doing now, or null.
-pub fn read() -> Json {
-    let Some((total, device)) = card() else {
-        return read_nvidia();
-    };
+/// Every card of 8 GB or more, both makes, for a server with more than one.
+pub fn all() -> Json {
+    let value = |v: Option<f64>| v.map_or(Json::Null, |v| Json::Number(v.to_string()));
+    let text = |t: &str| Json::String(t.to_owned());
+    let object = |fields: Vec<(&str, Json)>| Json::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect());
+    let mut found: Vec<PathBuf> = fs::read_dir("/sys/class/drm")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.strip_prefix("card")
+                .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|e| e.path().join("device"))
+        .collect();
+    found.sort();
+    let mut cards = Vec::new();
+    for device in found {
+        let total = fs::read_to_string(device.join("mem_info_vram_total")).ok();
+        let Some(total) = total
+            .and_then(|t| t.trim().parse::<u64>().ok())
+            .filter(|t| *t >= 8 << 30)
+        else {
+            continue;
+        };
+        let mut fields = vec![("vendor", text("amd")), ("name", Json::Null)];
+        if let Ok(name) = fs::read_to_string(device.join("product_name")) {
+            fields[1] = ("name", text(name.trim()));
+        }
+        let Json::Object(read) = readings(total, &device) else {
+            continue;
+        };
+        let mut card = object(fields);
+        if let Json::Object(card) = &mut card {
+            card.extend(read);
+        }
+        cards.push(card);
+    }
+    for card in nvidia().into_iter().filter(|c| c.total >= 8192.0) {
+        let bytes = |mib: f64| mib * 1024.0 * 1024.0;
+        cards.push(object(vec![
+            ("vendor", text("nvidia")),
+            ("name", text(&card.name)),
+            ("used", value(card.used.map(bytes))),
+            ("total", value(Some(bytes(card.total)))),
+            ("busy", value(card.busy)),
+            ("temp", value(card.temp)),
+            ("watts", value(card.watts)),
+        ]));
+    }
+    Json::Array(cards)
+}
+
+/// What an AMD card's own files say.
+fn readings(total: u64, device: &Path) -> Json {
     let hwmon = fs::read_dir(device.join("hwmon"))
         .into_iter()
         .flatten()
@@ -136,6 +206,14 @@ pub fn read() -> Json {
         ("watts", number(&hwmon.join("power1_average"), 1e6)),
     ];
     Json::Object(fields.map(|(k, v)| (k.to_owned(), v)).into())
+}
+
+/// What the card is doing now, or null.
+pub fn read() -> Json {
+    let Some((total, device)) = card() else {
+        return read_nvidia();
+    };
+    readings(total, &device)
 }
 
 /// An NVIDIA card and no AMD one.

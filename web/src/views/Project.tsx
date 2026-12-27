@@ -5,29 +5,14 @@ import { GENERAL, nameOf, projectOf, type Chat } from "@/lib/chats"
 import { count } from "@/lib/format"
 import { to } from "@/lib/router"
 import type { Ui } from "@/App"
+import { Knowledge, type Before, type Fact } from "@/views/Knowledge"
 import { Pager } from "@/views/Pager"
 
-type Fact = {
-  id: number
-  group: string
-  text: string
-  state: "pending" | "kept"
-  pinned: boolean
-  tier: "core" | "mcp"
-  replaces: string
-  chat: string
-  chat_title: string
-  date: string
-}
 type Data = { facts: Fact[]; share: boolean; sent: string }
 type Job = { running: boolean; done: number; total: number; added: number; error: string }
 
-const GROUPS: [string, string][] = [["what", "What it is"], ["decisions", "Decisions"], ["gotchas", "Gotchas"], ["where", "Where things are"], ["run", "How to run"], ["open", "Still open"]]
-const SHOWN = 4
 const SIZE = 12
 
-/** Text with `code` between backticks. */
-const rich = (text: string): ReactNode => text.split(/`([^`]+)`/g).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
 const short = (date: string) => date.slice(0, 10)
 
 /** How busy a chat was from start to end, its failures in red. */
@@ -49,8 +34,6 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
   const [error, setError] = useState("")
   const [job, setJob] = useState<Job | null>(null)
   const [preview, setPreview] = useState(false)
-  const [editing, setEditing] = useState<number | null>(null)
-  const [open, setOpen] = useState<string[]>([])
   const [page, setPage] = useState(0)
 
   const load = useCallback(async () => {
@@ -75,9 +58,10 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
   }, [job, load, ui])
 
   const change = async (body: object) => {
-    const r = await call("fact", { project: name, ...body })
+    const r = await call<{ before?: Before[] }>("fact", { project: name, ...body })
     if (r.error) ui.toast(r.error)
     await load()
+    return r.error ? null : (r.before ?? [])
   }
   const study = async () => {
     const r = await call<Job>("study", { project: name })
@@ -87,7 +71,6 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
 
   const mine = chats.filter((c) => projectOf(c) === name)
   const facts = data?.facts ?? []
-  const waiting = facts.filter((f) => f.state === "pending")
   const kept = facts.filter((f) => f.state === "kept")
   const always = kept.filter((f) => f.tier === "core").length
   const at = Math.min(page, Math.max(0, Math.ceil(mine.length / SIZE) - 1))
@@ -95,7 +78,6 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
   const tools = [...Map.groupBy(mine, (c) => c.source)]
   const general = name === GENERAL
   const folder = general ? "" : (mine[0]?.project ?? "")
-  const source = (f: Fact) => f.chat && <button className="chat-link" onClick={() => ui.openChat(f.chat)}>{f.chat_title || "Untitled chat"}</button>
 
   return (
     <div className="project">
@@ -135,82 +117,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
         <div><div className="kpi-k">Last activity</div><div className="kpi-v">{short(mine[0]?.date ?? "") || "—"}</div></div>
       </div>
 
-      {!!waiting.length && (
-        <section>
-          <div className="sec-head">
-            <h2 className="sec-title">New facts to review <span className="pending-badge">{waiting.length} waiting</span></h2>
-            <span className="note">Agents only receive facts after you keep them.</span>
-          </div>
-          <div className="review-wrap">
-            <div className="review-head">
-              <span>From recent chats in <strong>{name}</strong> · secrets filtered</span>
-              {waiting.length > 1 && <button className="btn btn-sm" onClick={async () => { for (const f of waiting) await change({ do: "keep", id: f.id }) }}>Keep all</button>}
-            </div>
-            {waiting.map((f, i) => (
-              <div className="review-row" key={f.id}>
-                <div>
-                  <div className="rv-group">{GROUPS.find(([g]) => g === f.group)?.[1]} · {f.replaces ? "updates a fact" : "new fact"}</div>
-                  <div className="rv-new">{rich(f.text)}</div>
-                  {f.replaces && <div className="rv-old">Replaces: <s>{f.replaces}</s></div>}
-                  <div className="rv-src">{source(f)} {short(f.date)}</div>
-                </div>
-                <div className="rv-actions">
-                  <button className={`btn btn-sm ${i === 0 ? "btn-primary" : ""}`} onClick={() => change({ do: "keep", id: f.id })}>Keep</button>
-                  <button className="btn btn-sm" onClick={() => change({ do: "dismiss", id: f.id })}>Dismiss</button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section>
-        <div className="sec-head">
-          <h2 className="sec-title">What agents know</h2>
-          <span className="note">{always} always sent · {kept.length - always} on demand</span>
-        </div>
-        <div className="know-grid">
-          {!kept.length && <p className="note empty">Nothing kept yet. “Read new chats” asks the model on your server what is worth remembering.</p>}
-          {GROUPS.map(([group, title]) => {
-            const items = kept.filter((f) => f.group === group)
-            if (!items.length) return null
-            const all = open.includes(group)
-            return (
-              <div className="know-group" key={group}>
-                <div className="kg-label">{title}<span className="kg-count">{items.length}</span></div>
-                <div className="kg-list">
-                  {(all ? items : items.slice(0, SHOWN)).map((f) =>
-                    editing === f.id ? (
-                      <input key={f.id} className="fact-input" autoFocus defaultValue={f.text} onBlur={() => setEditing(null)}
-                        onKeyDown={async (e) => {
-                          if (e.key === "Escape") setEditing(null)
-                          if (e.key === "Enter") { await change({ do: "edit", id: f.id, text: e.currentTarget.value }); setEditing(null) }
-                        }} />
-                    ) : (
-                      <div className="fact-item" key={f.id}>
-                        <div>
-                          <div className="fact-text">{rich(f.text)}</div>
-                          <div className="fact-meta">
-                            {f.pinned ? <span className="f-tag pin">Pinned</span> : f.tier === "mcp" && <span className="f-tag">On demand</span>}
-                            {source(f)}
-                          </div>
-                        </div>
-                        <div className="fact-actions">
-                          <button className="fa-btn" onClick={() => change({ do: "pin", id: f.id })}>{f.pinned ? "Unpin" : "Pin"}</button>
-                          <button className="fa-btn" onClick={() => change({ do: "tier", id: f.id })}>{f.tier === "mcp" ? "Always send" : "On demand"}</button>
-                          <button className="fa-btn" onClick={() => setEditing(f.id)}>Edit</button>
-                          <button className="fa-btn" onClick={() => ui.confirm({ title: "Remove this fact?", text: f.text, yes: "Remove", run: () => change({ do: "remove", id: f.id }) })}>Remove</button>
-                        </div>
-                      </div>
-                    ),
-                  )}
-                  {items.length > SHOWN && <button className="chat-link more" onClick={() => setOpen(all ? open.filter((g) => g !== group) : [...open, group])}>{all ? "Show fewer" : `Show ${items.length - SHOWN} more`}</button>}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </section>
+      {data && <Knowledge key={name} facts={facts} sent={data.sent} share={data.share} general={general} ui={ui} change={change} />}
 
       <section>
         <div className="sec-head"><h2 className="sec-title">Recent sessions</h2><span className="note">Click a session to read it</span></div>

@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./design.css";
+@import "./fonts.css";
+@import "./v2.css";
+@import "./rail.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
