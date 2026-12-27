@@ -2,6 +2,9 @@
 
 use std::io::Read;
 use std::sync::Arc;
+use std::time::Duration;
+
+use sarissio_common::install::HELPER;
 
 use super::pool::pool;
 use super::routes::history_key;
@@ -88,7 +91,24 @@ pub fn serve(args: &[String]) -> Result<(), String> {
         job: Arc::default(),
     };
     println!("{NAME} on http://{address}/");
+    std::thread::spawn(save_catalog);
     listen(app, &address)
+}
+
+/// Saves the model lists on the server every hour, so that they show without a network.
+fn save_catalog() {
+    let server = Remote::here();
+    std::thread::sleep(Duration::from_secs(120));
+    loop {
+        // What could not be fetched keeps what was saved before, so a failure needs nothing.
+        // A slow network gets longer than a page's question does: it asks about every model.
+        let _ = server.run(
+            &format!("{HELPER} hub"),
+            r#"{"do":"sync"}"#.into(),
+            Duration::from_secs(600),
+        );
+        std::thread::sleep(Duration::from_secs(3600));
+    }
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

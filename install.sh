@@ -170,8 +170,6 @@ for name in $old; do
   mv "$units/$name.service" "$units/$name.service.replaced"
 done
 for s in $services; do cp "deploy/$s.service" "$units/$s.service"; done
-# Saves the model lists for offline use, every hour.
-cp deploy/sarissio-catalog.service deploy/sarissio-catalog.timer "$units/"
 systemctl --user daemon-reload
 # On later runs, whether a service starts at boot stays as you set it in the app.
 if [ -n "$old" ]; then
@@ -180,9 +178,6 @@ if [ -n "$old" ]; then
 elif [ "$first" = 1 ]; then
   systemctl --user enable --quiet $services
 fi
-
-systemctl --user enable --quiet --now sarissio-catalog.timer ||
-  echo "install: the hourly model list refresh could not be started" >&2
 
 say "Starting Radiance (loading a model takes a few minutes)"
 if [ "$restart_engine" = 1 ]; then systemctl --user stop sarissio-engine; fi
