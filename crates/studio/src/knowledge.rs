@@ -430,8 +430,42 @@ fn read_facts(answer: &str) -> Vec<(&str, String, i64)> {
         .collect()
 }
 
+/// How far a reading is: the pieces sent to the model, and the chat they are from.
+#[derive(Default)]
+pub(crate) struct Step {
+    pub(crate) done: usize,
+    pub(crate) total: usize,
+    pub(crate) chat: String,
+    pub(crate) chat_at: usize,
+    pub(crate) chats: usize,
+    pub(crate) added: i64,
+}
+
+/// What is new in one chat, cut into the pieces the model is given.
+fn pieces(db: &Db, file: &str, after: i64) -> Result<Vec<String>, String> {
+    let mut parts = vec![String::new()];
+    for r in db.query(
+        "select who, body from msg where file=? and id>? order by id",
+        &[file.into(), after.into()],
+    )? {
+        let who = r.text(0);
+        let most = if who.ends_with("tool") || who.ends_with("error") {
+            250
+        } else {
+            1500
+        };
+        let line = format!("{who}: {}\n", jv::head(r.text(1), most));
+        if parts.last().is_some_and(|p| p.len() + line.len() > CHUNK) {
+            parts.push(String::new());
+        }
+        parts.last_mut().expect("never empty").push_str(&line);
+    }
+    parts.retain(|p| !p.is_empty());
+    Ok(parts)
+}
+
 /// Read what is new in the project's chats and add what it teaches as facts waiting for review.
-pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(usize, usize)) -> Result<i64, String> {
+pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(&Step)) -> Result<i64, String> {
     let project = plain(project)?;
     let db = open(store)?;
     let mut todo = Vec::new();
@@ -442,31 +476,22 @@ pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(usize
         )?;
         let done = done.first().map_or(0, |r| r.int(0));
         if r.int(7) > done {
-            todo.push((r.text(0).to_owned(), done, r.int(7), r.text(6).to_owned()));
+            let parts = pieces(&db, r.text(0), done)?;
+            let title = r.text(1).to_owned();
+            todo.push((r.text(0).to_owned(), title, parts, r.int(7), r.text(6).to_owned()));
         }
     }
+    let mut step = Step {
+        total: todo.iter().map(|t| t.2.len()).sum(),
+        chats: todo.len(),
+        ..Step::default()
+    };
     let mut added = 0;
-    let total = todo.len();
-    for (i, (file, done, upto, date)) in todo.iter().enumerate() {
-        progress(i, total);
-        let mut parts = vec![String::new()];
-        for r in db.query(
-            "select who, body from msg where file=? and id>? order by id",
-            &[file.into(), (*done).into()],
-        )? {
-            let who = r.text(0);
-            let most = if who.ends_with("tool") || who.ends_with("error") {
-                250
-            } else {
-                1500
-            };
-            let line = format!("{who}: {}\n", jv::head(r.text(1), most));
-            if parts.last().is_some_and(|p| p.len() + line.len() > CHUNK) {
-                parts.push(String::new());
-            }
-            parts.last_mut().expect("never empty").push_str(&line);
-        }
-        for part in parts.iter().filter(|p| !p.is_empty()) {
+    for (i, (file, title, parts, upto, date)) in todo.iter().enumerate() {
+        step.chat_at = i + 1;
+        step.chat.clone_from(title);
+        for part in parts {
+            progress(&step);
             let known = db.query(
                 "select id, body from fact where project=? and state in ('kept', 'pending') order by id desc limit 60",
                 &[project.into()],
@@ -495,13 +520,15 @@ pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(usize
                 )?;
                 added += 1;
             }
+            step.done += 1;
+            step.added = added;
         }
         db.query(
             "insert or replace into studied(project, file, upto) values (?,?,?)",
             &[project.into(), file.into(), (*upto).into()],
         )?;
     }
-    progress(total, total);
+    progress(&step);
     Ok(added)
 }
 

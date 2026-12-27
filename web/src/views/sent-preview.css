@@ -1,0 +1,32 @@
+.project .modal.sp { max-width: 780px; height: 86vh; overflow: hidden; }
+.sp-sub { font-size: 12px; color: var(--ink-mut); margin-top: 2px; }
+.sp-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.sp-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px 20px; }
+.sp-bar input { flex: 1; min-width: 160px; height: 32px; }
+.sp-tabs { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--bg-hover); }
+.sp-tabs button { border: 0; background: none; padding: 4px 11px; border-radius: 6px; font-size: 12px; color: var(--ink-mut); cursor: pointer; }
+.sp-tabs button[aria-pressed="true"] { background: var(--bg-canvas); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.sp-jump { display: flex; gap: 6px; padding: 0 20px 10px; overflow-x: auto; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.sp-jump button { display: inline-flex; gap: 6px; white-space: nowrap; border: 1px solid var(--line); background: none; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--ink); cursor: pointer; }
+.sp-jump button:hover { background: var(--bg-hover); }
+.sp-jump span, .sp h4 span { font-family: var(--font-mono); color: var(--ink-mut); font-size: 11px; }
+.sp .modal-body { flex: 1; min-height: 0; padding-top: 6px; }
+.sp h4 { position: sticky; top: -6px; display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 14px 0 8px; background: var(--bg-canvas); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.sp ul { list-style: none; margin: 0; padding: 0; }
+.sp li { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sp li:last-child { border-bottom: 0; }
+.sp li code { font-family: var(--font-mono); font-size: 11.5px; background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.sp mark { background: rgba(245, 158, 11, 0.3); color: inherit; }
+.sp-note { font-size: 12px; color: var(--ink-mut); margin: 10px 0 0; }
+.sp-export { position: relative; }
+.sp-export summary { list-style: none; cursor: pointer; }
+.sp-export summary::-webkit-details-marker { display: none; }
+.sp-export > div { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2; width: 270px; padding: 4px; background: var(--bg-canvas); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); }
+.sp-export > div button { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; padding: 7px 10px; border-radius: 6px; font-size: 12.5px; color: var(--ink); text-align: left; cursor: pointer; }
+.sp-export > div button:hover:not(:disabled) { background: var(--bg-hover); }
+.sp-export > div button:disabled { opacity: 0.5; cursor: default; }
+.sp-export > div span { font-family: var(--font-mono); font-size: 11px; color: var(--ink-mut); }
+@media (max-width: 520px) {
+  .sp .modal-head { flex-direction: column; align-items: stretch; }
+  .sp-actions { justify-content: flex-end; }
+}

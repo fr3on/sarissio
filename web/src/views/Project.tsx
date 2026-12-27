@@ -7,9 +7,10 @@ import { to } from "@/lib/router"
 import type { Ui } from "@/App"
 import { Knowledge, type Before, type Fact } from "@/views/Knowledge"
 import { Pager } from "@/views/Pager"
+import { SentPreview } from "@/views/SentPreview"
 
 type Data = { facts: Fact[]; share: boolean; sent: string }
-type Job = { running: boolean; done: number; total: number; added: number; error: string }
+type Job = { running: boolean; done: number; total: number; added: number; error: string; project?: string; chat?: string; chatAt?: number; chats?: number; seconds?: number }
 
 const SIZE = 12
 
@@ -28,6 +29,28 @@ function Spark({ chat }: { chat: Chat }) {
   )
 }
 
+const span = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`)
+
+/** How far the model is through the new chats. */
+function Reading({ job, here }: { job: Job; here: boolean }) {
+  const share = job.total ? job.done / job.total : 0
+  // A guess from the pieces so far, once there is one to go by.
+  const left = job.done && job.seconds ? Math.round((job.seconds / job.done) * (job.total - job.done)) : 0
+  return (
+    <div className="reading" role="status">
+      <div className="reading-top">
+        <strong>{here ? "Reading new chats" : `Reading the chats of ${job.project}`}</strong>
+        <span className="mono">{job.total ? `${Math.round(100 * share)}%` : "starting"}</span>
+      </div>
+      <div className="reading-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * share)}><i style={{ width: `${Math.max(2, 100 * share)}%` }} /></div>
+      {!!job.total && <div className="reading-chat">Chat {job.chatAt} of {job.chats}: <span dir="auto">{job.chat || "untitled"}</span></div>}
+      <div className="note">
+        {[job.total ? `part ${Math.min(job.done + 1, job.total)} of ${job.total}` : "", `${job.added} ${job.added === 1 ? "fact" : "facts"} found`, `${span(job.seconds ?? 0)} so far`, left ? `about ${span(left)} left` : ""].filter(Boolean).join(" · ")}
+      </div>
+    </div>
+  )
+}
+
 /** One project: what agents know about it, what waits for a yes, and its chats. */
 export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: Ui }) {
   const [data, setData] = useState<Data | null>(null)
@@ -42,6 +65,11 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
     if (!r.error) setData(r)
   }, [name])
   useEffect(() => void load(), [load])
+  // A reading started earlier, or from another browser, is picked up again.
+  useEffect(() => void call<Job>("progress").then((r) => r.running && r.project && setJob(r)), [name])
+
+  // Facts show up as they are found, not only at the end.
+  useEffect(() => void (job?.running && job.project === name && load()), [job?.added])
 
   useEffect(() => {
     if (!job?.running) return
@@ -90,13 +118,15 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
           </div>
         </div>
         <div className="head-actions">
-          <a className="btn btn-primary" href={to("project", name, "chat")}>Read chats</a>
-          <button className="btn" onClick={study} disabled={job?.running}>{job?.running ? `Reading chat ${Math.min(job.done + 1, job.total || 1)} of ${job.total || "…"}` : "Read new chats"}</button>
+          <a className="btn" href={to("project", name, "chat")}>Browse chats</a>
+          <button className="btn btn-primary" onClick={study} disabled={job?.running}>{job?.running ? "Reading…" : "Read new chats"}</button>
           <button className="btn" onClick={() => setPreview(true)}>Preview what agents get</button>
         </div>
       </div>
 
       {error && <p className="note bad">{error}</p>}
+
+      {job?.running && <Reading job={job} here={job.project === name} />}
 
       {!general && (
         <div className="share-bar">
@@ -140,17 +170,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
         <Pager page={at} size={SIZE} total={mine.length} go={setPage} />
       </section>
 
-      {preview && (
-        <div className="backdrop" onClick={() => setPreview(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="What agents receive" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head"><strong>What agents receive</strong><button className="btn btn-sm" onClick={() => setPreview(false)}>Close</button></div>
-            <div className="modal-body">
-              {!data?.share && <p className="note">Sharing is off, so nothing is sent now.</p>}
-              <pre>{data?.sent || "No facts are sent at the start yet."}</pre>
-            </div>
-          </div>
-        </div>
-      )}
+      {preview && <SentPreview project={general ? "general" : name} facts={facts} sent={data?.sent ?? ""} share={!!data?.share} ui={ui} close={() => setPreview(false)} />}
     </div>
   )
 }

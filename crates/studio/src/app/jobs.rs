@@ -14,6 +14,12 @@ pub(crate) struct Job {
     pub(crate) total: usize,
     pub(crate) added: i64,
     pub(crate) error: String,
+    /// For a reading of chats: the project, the chat at hand and when it began.
+    pub(crate) project: String,
+    pub(crate) chat: String,
+    pub(crate) chat_at: usize,
+    pub(crate) chats: usize,
+    pub(crate) since: Option<Instant>,
 }
 
 impl Job {
@@ -24,6 +30,11 @@ impl Job {
             ("total", jv::n(self.total)),
             ("added", jv::n(self.added)),
             ("error", jv::s(self.error.clone())),
+            ("project", jv::s(self.project.clone())),
+            ("chat", jv::s(self.chat.clone())),
+            ("chatAt", jv::n(self.chat_at)),
+            ("chats", jv::n(self.chats)),
+            ("seconds", jv::n(self.since.map_or(0, |s| s.elapsed().as_secs()))),
         ])
     }
 }
@@ -168,6 +179,8 @@ impl App {
             }
             *job = Job {
                 running: true,
+                project: project.clone(),
+                since: Some(Instant::now()),
                 ..Job::default()
             };
             job.json()
@@ -175,9 +188,11 @@ impl App {
         let (job, store) = (self.job.clone(), self.history.claude.clone());
         std::thread::spawn(move || {
             let done = std::panic::catch_unwind(|| {
-                crate::knowledge::study(&store, &project, |done, total| {
+                crate::knowledge::study(&store, &project, |step| {
                     let mut job = lock(&job);
-                    (job.done, job.total) = (done, total);
+                    (job.done, job.total, job.added) = (step.done, step.total, step.added);
+                    (job.chat_at, job.chats) = (step.chat_at, step.chats);
+                    job.chat.clone_from(&step.chat);
                 })
             });
             let mut job = lock(&job);
