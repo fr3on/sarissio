@@ -1,0 +1,12 @@
+/* The top bar's controls, copied from the mockup. */
+.ctrl-group { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-canvas); overflow: hidden; flex-shrink: 0; }
+.ctrl-btn { height: 100%; padding: 0 10px; border: 0; background: transparent; color: var(--ink-sec); font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: background 120ms ease, color 120ms ease; }
+.ctrl-btn + .ctrl-btn { border-left: 1px solid var(--line); }
+.ctrl-btn:hover { background: var(--bg-subtle); color: var(--ink); }
+.ctrl-btn.stop:hover { background: var(--err-soft); color: var(--err); }
+.ctrl-btn:disabled { opacity: 0.45; cursor: default; }
+.ctrl-btn svg { width: 12.5px; height: 12.5px; flex-shrink: 0; }
+.tb-btn { width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--ink-sec); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; position: relative; }
+.tb-btn:hover { background: var(--bg-hover); color: var(--ink); }
+.tb-div { width: 1px; height: 18px; background: var(--line); margin: 0 2px; flex-shrink: 0; }
+@media (max-width: 768px) { .ctrl-group.desk-only, .tb-btn.desk-only, .tb-div.desk-only { display: none; } }

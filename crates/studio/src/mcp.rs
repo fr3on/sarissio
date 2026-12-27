@@ -19,7 +19,8 @@ const TOOLS: &str = r#"[
  {"name": "project_knowledge",
   "description": "What is known about a project from earlier chats and was checked by the user: decisions, traps, where things are, how to run it.",
   "inputSchema": {"type": "object", "required": ["project"], "properties": {
-    "project": {"type": "string", "description": "The name of the folder you are working in"}}}},
+    "project": {"type": "string", "description": "The name of the folder you are working in"},
+    "query": {"type": "string", "description": "Optional: words every fact returned must have. A reply holds at most 100 facts"}}}},
  {"name": "memory_read",
   "description": "Show the text around one search result, by its id.",
   "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}}
@@ -75,7 +76,7 @@ impl History {
                         arg("limit").parse().unwrap_or(10),
                     ),
                     "memory_read" | "read" => self.read(&arg("id")),
-                    "project_knowledge" => crate::knowledge::told(&self.claude, &arg("project")),
+                    "project_knowledge" => crate::knowledge::told(&self.claude, &arg("project"), &arg("query")),
                     "error_search" if web => errors::search(&arg("error"), &arg("repo")),
                     _ => Err("unknown tool".into()),
                 };

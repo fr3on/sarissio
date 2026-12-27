@@ -78,12 +78,16 @@ impl Gateway {
         };
         // The password is checked before the body is read.
         let mut who = None;
+        let mut limited = false;
         if let Some(key) = &self.config.key {
             let reading = matches!(head.method.as_str(), "GET" | "HEAD") && Route::open(&head.path);
             let main = auth::allowed(&head.headers, key);
             if !main {
                 let keys = self.config.named.as_deref().map(named::read).unwrap_or_default();
-                who = auth::named(&head.headers, &keys);
+                if let Some(found) = auth::named(&head.headers, &keys) {
+                    who = Some(found.name.clone());
+                    limited = found.inference_only;
+                }
             }
             if !reading && !main && who.is_none() {
                 http::respond(
@@ -94,6 +98,10 @@ impl Gateway {
                 );
                 return http::linger(client);
             }
+        }
+        if limited && !auth::inference(&head.path) {
+            http::respond_error(client, "403 Forbidden", "this key may only ask the model");
+            return http::linger(client);
         }
         // A web page in someone's browser must not drive the model. A browser names the
         // page on every POST; agents name none.

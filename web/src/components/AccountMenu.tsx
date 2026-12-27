@@ -1,12 +1,20 @@
-import { ChevronDown, LogOut } from "lucide-react"
+import "./account-menu.css"
+import { ChevronDown, KeyRound, LogOut, Moon, Settings, User } from "lucide-react"
 import { useEffect, useState } from "react"
-import type { Session } from "@/lib/api"
+import { call, type Session } from "@/lib/api"
+import { remote } from "@/lib/studio"
 
-const item = "block w-full px-3 py-1.5 text-left text-[12px] row-hover border-0 bg-transparent cursor-pointer"
-
-/** Who is signed in, with the way to settings, setup and out. */
+/** Who is signed in, with the way to the profile, the keys, the theme and out. */
 export function AccountMenu({ session, onSignOut, dark, toggleTheme }: { session: Session; onSignOut: () => void; dark: boolean; toggleTheme: () => void }) {
   const [open, setOpen] = useState(false)
+  const [email, setEmail] = useState("")
+  const [keys, setKeys] = useState<number | null>(null)
+  // What the menu says about the account, read again each time it opens.
+  useEffect(() => {
+    if (!open) return
+    call<{ email?: string }>("profile", { do: "get" }).then((r) => !r.error && setEmail(r.email ?? ""))
+    remote<{ required?: boolean; entries?: unknown[] }>("keys", { do: "list" }).then((r) => !r.error && setKeys(r.required ? (r.entries?.length ?? 0) + 1 : 0))
+  }, [open])
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
@@ -18,27 +26,25 @@ export function AccountMenu({ session, onSignOut, dark, toggleTheme }: { session
 
   const name = session.account ?? ""
   return (
-    <div className="relative">
-      <button className="btn px-2.5 gap-2" aria-haspopup="menu" aria-expanded={open} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
-        <span className="inline-flex items-center justify-center w-[20px] h-[20px] rounded-full text-[10.5px] font-semibold" style={{ background: "var(--bg-hover)", border: "1px solid var(--line-strong)" }}>{name.charAt(0).toUpperCase()}</span>
-        <span className="hidden sm:inline text-[12px] font-medium max-w-[110px] truncate">{name}</span>
-        <ChevronDown size={11} style={{ color: "var(--ink-mut)" }} />
+    <div className="user-wrap">
+      <button type="button" className="user-btn" aria-haspopup="menu" aria-expanded={open} onClick={(e) => (e.stopPropagation(), setOpen(!open))}>
+        <span className="avatar">{name.charAt(0).toUpperCase()}</span>
+        <span className="desk-only">{name}</span>
+        <ChevronDown size={11} strokeWidth={2.2} style={{ opacity: 0.55 }} />
       </button>
-      {open && (
-        <div role="menu" className="absolute right-0 top-[38px] w-[220px] rounded-[8px] b-all py-1 z-50" style={{ background: "var(--bg-canvas)", boxShadow: "0 12px 32px rgba(0,0,0,0.16)" }}>
-          <div className="px-3 py-2 b-b flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-semibold truncate">{name}</span>
-            <span className="mono text-[10px] px-1.5 py-[1px] rounded" style={{ background: "var(--bg-hover)", color: "var(--ink-sec)" }}>Admin</span>
-          </div>
-          <a role="menuitem" className={item} href="/settings">Settings</a>
-          <a role="menuitem" className={item} href="/setup">Setup wizard</a>
-          <button role="menuitem" className={`${item} phone-only`} onClick={toggleTheme}>{dark ? "Light theme" : "Dark theme"}</button>
-          <div className="my-1 b-t" />
-          <button role="menuitem" className={`${item} font-medium !flex items-center justify-between`} style={{ color: "var(--err)" }} onClick={onSignOut}>
-            Log out<LogOut size={13} />
-          </button>
+      <div className={`user-menu ${open ? "open" : ""}`} role="menu" inert={!open}>
+        <div className="um-head">
+          <div className="um-name"><span>{name}</span><span className="um-role">Owner</span></div>
+          <div className="um-sub">{email || `${name}@${location.hostname}`}</div>
         </div>
-      )}
+        <a className="um-item" role="menuitem" href="/profile"><span className="uml"><User />Profile &amp; account</span></a>
+        <a className="um-item" role="menuitem" href="/profile#keys"><span className="uml"><KeyRound />API keys</span><span className="um-hint">{keys ?? ""}</span></a>
+        {/* The side bar has Settings on a wide screen; a phone has no side bar. */}
+        <a className="um-item wide-hidden" role="menuitem" href="/settings"><span className="uml"><Settings />Settings</span></a>
+        <button type="button" className="um-item" role="menuitem" onClick={(e) => (e.stopPropagation(), toggleTheme())}><span className="uml"><Moon />Appearance</span><span className="um-hint">{dark ? "Dark" : "Light"}</span></button>
+        <div className="um-sep" />
+        <button type="button" className="um-item danger" role="menuitem" onClick={onSignOut}><span className="uml"><LogOut />Sign out</span></button>
+      </div>
     </div>
   )
 }

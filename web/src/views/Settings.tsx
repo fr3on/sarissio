@@ -179,7 +179,7 @@ function AgentsAtOnce({ value, model, pool, most = 32, set }: { value: number; m
   const measured = MEASURED[model]
   return <Choices title="Agents at once" help="More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone."
     value={value} shown={String} min={1} max={most} step={1} picks={most > 32 ? [16, 32, 48, 64] : [16, 20, 24, 32]} set={set}
-    note={(n) => measured ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
+    note={(n) => measured?.[n] ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
     foot={measured && "Measured on one Radeon AI PRO R9700 with this model, in short requests."} />
 }
 

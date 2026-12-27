@@ -110,6 +110,29 @@ struct Session {
     used: Instant,
     /// The salt of the account it was made for: a reset or a new account ends it.
     account: String,
+    /// Names the session to the page, which never sees the token.
+    id: String,
+    /// The browser, the address, and when it signed in and was last used (seconds).
+    agent: String,
+    from: String,
+    since: u64,
+    seen: u64,
+}
+
+fn clock() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// One signed-in browser, as shown to the person signed in.
+pub struct Device {
+    pub id: String,
+    pub agent: String,
+    pub from: String,
+    pub since: u64,
+    pub seen: u64,
+    pub current: bool,
 }
 
 impl Session {
@@ -251,6 +274,9 @@ impl Auth {
         let db = Db::open(&path)?;
         db.wait(3000);
         db.batch("create table if not exists account(one integer primary key check(one = 1), name text, salt text, hash text, rounds integer)")?;
+        db.batch(
+            "create table if not exists profile(one integer primary key check(one = 1), display text, email text)",
+        )?;
         Ok(db)
     }
 
@@ -354,6 +380,11 @@ impl Auth {
                 began: Instant::now(),
                 used: Instant::now(),
                 account,
+                id: random_hex(8)?,
+                agent: String::new(),
+                from: String::new(),
+                since: clock(),
+                seen: clock(),
             },
         );
         Ok(token)
@@ -366,10 +397,94 @@ impl Auth {
         match sessions.get_mut(token) {
             Some(session) if session.live() && session.account == account => {
                 session.used = Instant::now();
+                session.seen = clock();
                 true
             }
             _ => false,
         }
+    }
+
+    /// Say what signed in and from where, right after it did.
+    pub fn note(&self, token: &str, agent: &str, from: IpAddr) {
+        if let Some(session) = held(&self.sessions).get_mut(token) {
+            session.agent = agent.chars().take(256).collect();
+            session.from = from.to_string();
+        }
+    }
+
+    /// Every signed-in browser, the one asking first.
+    pub fn devices(&self, token: &str) -> Vec<Device> {
+        let salt = self.salt().unwrap_or_default();
+        let mut list: Vec<Device> = held(&self.sessions)
+            .iter()
+            .filter(|(_, s)| s.live() && s.account == salt)
+            .map(|(t, s)| Device {
+                id: s.id.clone(),
+                agent: s.agent.clone(),
+                from: s.from.clone(),
+                since: s.since,
+                seen: s.seen,
+                current: t == token,
+            })
+            .collect();
+        list.sort_by_key(|d| (!d.current, std::cmp::Reverse(d.seen)));
+        list
+    }
+
+    /// Sign another browser out by its id, or every other one with an empty id.
+    pub fn end_others(&self, token: &str, id: &str) {
+        held(&self.sessions).retain(|t, s| t == token || !(id.is_empty() || s.id == id));
+    }
+
+    /// Change the password, knowing the old one. This browser stays in, all others are out.
+    pub fn change_password(&self, from: IpAddr, token: &str, current: &str, new: &str) -> Result<(), String> {
+        if new.chars().count() < 10 || new.len() > 256 {
+            return Err("The password needs at least 10 characters.".into());
+        }
+        self.try_once(from)?;
+        let _one = held(&self.hashing);
+        let rows = self.db()?.query("select salt, hash, rounds from account", &[])?;
+        let right = current.len() <= 256
+            && rows.first().is_some_and(|r| {
+                derive(current.as_bytes(), r.text(0).as_bytes(), r.int(2) as u32)
+                    .is_some_and(|h| same(hex(&h).as_bytes(), r.text(1).as_bytes()))
+            });
+        if !right {
+            return Err("The current password is not right.".into());
+        }
+        let salt = random_hex(16)?;
+        let hash = hex(&derive(new.as_bytes(), salt.as_bytes(), ROUNDS).ok_or("cannot hash the password")?);
+        self.db()?.query(
+            "update account set salt = ?, hash = ?, rounds = ?",
+            &[(&salt).into(), (&hash).into(), i64::from(ROUNDS).into()],
+        )?;
+        self.forget(from);
+        let mut sessions = held(&self.sessions);
+        sessions.retain(|t, _| t == token);
+        if let Some(session) = sessions.get_mut(token) {
+            session.account = salt;
+        }
+        Ok(())
+    }
+
+    /// The name to show and the email, both only for the person's own eyes.
+    pub fn profile(&self) -> Result<(String, String), String> {
+        let rows = self.db()?.query("select display, email from profile", &[])?;
+        Ok(rows
+            .first()
+            .map_or_else(Default::default, |r| (r.text(0).to_owned(), r.text(1).to_owned())))
+    }
+
+    pub fn set_profile(&self, display: &str, email: &str) -> Result<(), String> {
+        let fine = |t: &str, most: usize| t.chars().count() <= most && !t.chars().any(char::is_control);
+        if !fine(display, 64) || !fine(email, 128) {
+            return Err("That name or email is too long.".into());
+        }
+        self.db()?.query(
+            "insert or replace into profile values(1, ?, ?)",
+            &[display.trim().into(), email.trim().into()],
+        )?;
+        Ok(())
     }
 
     pub fn end(&self, token: &str) {
@@ -405,6 +520,21 @@ mod tests {
         assert!(auth.sign_in(here, "you", "long enough").is_err());
         auth.end(&session);
         assert!(!auth.signed_in(&session));
+        // A new password keeps this browser in and puts the others out.
+        let mine = auth.sign_in(here, "me", "long enough").unwrap();
+        let theirs = auth.sign_in(here, "me", "long enough").unwrap();
+        assert_eq!(auth.devices(&mine).len(), 2);
+        assert!(auth
+            .change_password(here, &mine, "wrong one!", "another long one")
+            .is_err());
+        auth.change_password(here, &mine, "long enough", "another long one")
+            .unwrap();
+        assert!(auth.signed_in(&mine) && !auth.signed_in(&theirs));
+        auth.change_password(here, &mine, "another long one", "long enough")
+            .unwrap();
+        auth.set_profile("Me", "me@example.test").unwrap();
+        assert_eq!(auth.profile().unwrap(), ("Me".to_owned(), "me@example.test".to_owned()));
+        auth.end(&mine);
         // Someone guessing is stopped, even with the right password; others are not.
         for _ in 0..TRIES {
             assert!(auth.sign_in(other, "me", "wrong one!").is_err());

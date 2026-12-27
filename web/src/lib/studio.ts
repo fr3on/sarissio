@@ -26,6 +26,10 @@ export const noEngine = (status: Status) => !!status.external && !!status.nvidia
 export type Status = {
   gpu: { used: number; total: number; busy: number; temp: number; watts: number } | null
   cards?: number
+  /** Each card with 8 GB or more; older servers do not send it. */
+  gpus?: Card[]
+  /** The graphics driver in use, with its version. */
+  driver?: string | null
   nvidia_only?: boolean
   /** Why the model server keeps dying, when it does. */
   crash?: string | null
@@ -60,8 +64,9 @@ export type Status = {
   address: string
   password: boolean
 }
+export type Card = { vendor: "amd" | "nvidia"; name: string | null; used: number | null; total: number; busy: number | null; temp: number | null; watts: number | null }
 /** `cpu` and `mem` are only in what this tab has watched: the server does not record them. */
-export type Sample = { at: number; busy: number; speed: number; read: number; context: number; cpu?: number | null; mem?: number | null }
+export type Sample = { at: number; busy: number; speed: number; read: number; context: number; watts?: number | null; cpu?: number | null; mem?: number | null }
 
 export const remote = <T,>(action: string, args: unknown = {}) => call<T>("studio", { action, args })
 
@@ -87,6 +92,7 @@ export function useStatus() {
     const sample = {
       at: Date.now(),
       busy: reply.gpu?.busy ?? 0,
+      watts: reply.gpus?.length ? reply.gpus.reduce((sum, c) => sum + (c.watts ?? 0), 0) : (reply.gpu?.watts ?? null),
       cpu: reply.host?.cpu ?? null,
       mem: reply.host?.used ?? null,
       speed: e?.running ? e.decode_tps : 0,

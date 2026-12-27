@@ -107,9 +107,9 @@ pub(crate) fn page(store: &Store, project: &str) -> Result<Json, String> {
         .iter()
         .map(|r| {
             let (title, chat) = titles.get(r.text(7)).cloned().unwrap_or_default();
-            let old = db
-                .query("select body from fact where id=?", &[r.int(6).into()])
-                .ok()
+            let old = (r.int(6) > 0)
+                .then(|| db.query("select body from fact where id=?", &[r.int(6).into()]).ok())
+                .flatten()
                 .and_then(|rows| rows.first().map(|r| r.text(0).to_owned()));
             jv::obj([
                 ("id", jv::n(r.int(0))),
@@ -179,6 +179,14 @@ fn sent(db: &Db, project: &str) -> Result<String, String> {
             out += &format!("{head}:\n- {}\n", lines.join("\n- "));
         }
     }
+    let held = db.query(
+        "select count(*) from fact where project=? and state='kept' and tier<>'core'",
+        &[project.into()],
+    )?;
+    let held = held.first().map_or(0, |r| r.int(0));
+    if held > 0 {
+        out += &format!("{held} more facts are kept and not listed here. The project_knowledge tool gives them; pass a query to find some.\n");
+    }
     if !out.is_empty() {
         out = format!("Known about the project {project}, from earlier chats. Verify against the files.\n{out}");
     }
@@ -208,56 +216,152 @@ fn publish(db: &Db, project: &str) -> Result<(), String> {
 pub(crate) fn change(store: &Store, project: &str, body: &Json) -> Result<Json, String> {
     let project = plain(project)?;
     let db = open(store)?;
-    let id: i64 = match body.get("id") {
+    // All or nothing: a failure part way leaves every fact as it was.
+    db.batch("begin immediate")?;
+    let before = match apply(&db, project, body) {
+        Ok(before) => before,
+        Err(e) => {
+            db.batch("rollback")?;
+            return Err(e);
+        }
+    };
+    db.batch("commit")?;
+    publish(&db, project)?;
+    Ok(jv::obj([("before", Json::Array(before))]))
+}
+
+fn number(value: Option<&Json>) -> i64 {
+    match value {
         Some(Json::Number(n)) => n.parse().unwrap_or(0),
         _ => 0,
-    };
-    let fact = [id.into(), project.into()];
-    match text(body, "do") {
-        "keep" => {
-            // What it changes goes away with it.
-            db.query(
-                "update fact set state='replaced' where project=?2 and id=(select replaces from fact where id=?1 and project=?2)",
-                &fact,
-            )?;
-            db.query("update fact set state='kept' where id=? and project=?", &fact)?;
-        }
-        "dismiss" | "remove" => {
-            db.query("update fact set state='dismissed' where id=? and project=?", &fact)?;
-        }
-        "pin" => {
-            db.query(
-                "update fact set pinned=1-pinned, tier='core' where id=? and project=?",
-                &fact,
-            )?;
-        }
-        "tier" => {
-            db.query(
-                "update fact set tier=case tier when 'core' then 'mcp' else 'core' end, pinned=0 where id=? and project=?",
-                &fact,
-            )?;
-        }
-        "edit" => {
-            let new = redact(text(body, "text").trim());
-            if new.is_empty() || new.len() > LONGEST * 2 || new.contains('\n') {
-                return Err("A fact is one short line.".into());
-            }
-            db.query(
-                "update fact set body=? where id=? and project=?",
-                &[(&new).into(), id.into(), project.into()],
-            )?;
-        }
-        "share" => {
-            let on = i64::from(matches!(body.get("on"), Some(Json::Bool(true))));
-            db.query(
-                "insert or replace into shared(project, on_) values (?,?)",
-                &[project.into(), on.into()],
-            )?;
-        }
-        _ => return Err("unknown change".into()),
     }
-    publish(&db, project)?;
-    Ok(jv::obj([]))
+}
+
+/// A fact as it is now, so that a change can be taken back.
+fn held(db: &Db, project: &str, id: i64) -> Result<Option<Json>, String> {
+    let rows = db.query(
+        "select state, tier, pinned from fact where id=? and project=?",
+        &[id.into(), project.into()],
+    )?;
+    Ok(rows.first().map(|r| {
+        jv::obj([
+            ("id", jv::n(id)),
+            ("state", jv::s(r.text(0))),
+            ("tier", jv::s(r.text(1))),
+            ("pinned", Json::Bool(r.int(2) != 0)),
+        ])
+    }))
+}
+
+/// Make the change to one fact (`id`) or to many (`ids`), and give back what they were.
+fn apply(db: &Db, project: &str, body: &Json) -> Result<Vec<Json>, String> {
+    let verb = text(body, "do");
+    if verb == "share" {
+        let on = i64::from(matches!(body.get("on"), Some(Json::Bool(true))));
+        db.query(
+            "insert or replace into shared(project, on_) values (?,?)",
+            &[project.into(), on.into()],
+        )?;
+        return Ok(Vec::new());
+    }
+    if verb == "restore" {
+        for row in list(body, "rows") {
+            let (state, tier) = (text(row, "state"), text(row, "tier"));
+            if !["pending", "kept", "dismissed", "replaced"].contains(&state) || !["core", "mcp"].contains(&tier) {
+                return Err("unknown change".into());
+            }
+            let pinned = i64::from(matches!(row.get("pinned"), Some(Json::Bool(true))));
+            db.query(
+                "update fact set state=?, tier=?, pinned=? where id=? and project=?",
+                &[
+                    state.into(),
+                    tier.into(),
+                    pinned.into(),
+                    number(row.get("id")).into(),
+                    project.into(),
+                ],
+            )?;
+        }
+        return Ok(Vec::new());
+    }
+    let mut ids: Vec<i64> = list(body, "ids").iter().map(|n| number(Some(n))).collect();
+    if ids.is_empty() {
+        ids.push(number(body.get("id")));
+    }
+    // Oldest first: a fact that changes another waiting one is kept after it, so it wins.
+    ids.sort_unstable();
+    let mut before = Vec::new();
+    for id in ids {
+        let Some(was) = held(db, project, id)? else {
+            continue;
+        };
+        let fact = [id.into(), project.into()];
+        match verb {
+            "keep" => {
+                // One replaced by an earlier keep of the same batch stays replaced.
+                if text(&was, "state") != "pending" {
+                    continue;
+                }
+                let asked = if text(body, "tier") == "mcp" { "mcp" } else { "core" };
+                let (mut tier, mut pinned) = (asked, false);
+                // What it changes goes away with it, and it takes that one's place.
+                let old = db.query("select replaces from fact where id=? and project=?", &fact)?;
+                if let Some(old) = old.first().map(|r| r.int(0)) {
+                    if let Some(old) = held(db, project, old)? {
+                        if text(&old, "state") == "kept" {
+                            if text(&old, "tier") == "core" {
+                                tier = "core";
+                            }
+                            pinned = matches!(old.get("pinned"), Some(Json::Bool(true)));
+                        }
+                        before.push(old);
+                    }
+                    db.query(
+                        "update fact set state='replaced' where id=? and project=?",
+                        &[old.into(), project.into()],
+                    )?;
+                }
+                db.query(
+                    "update fact set state='kept', tier=?, pinned=? where id=? and project=?",
+                    &[tier.into(), i64::from(pinned).into(), id.into(), project.into()],
+                )?;
+            }
+            "dismiss" | "remove" => {
+                db.query("update fact set state='dismissed' where id=? and project=?", &fact)?;
+            }
+            "core" => {
+                db.query("update fact set tier='core' where id=? and project=?", &fact)?;
+            }
+            "demand" => {
+                db.query("update fact set tier='mcp', pinned=0 where id=? and project=?", &fact)?;
+            }
+            "pin" => {
+                db.query(
+                    "update fact set pinned=1-pinned, tier='core' where id=? and project=?",
+                    &fact,
+                )?;
+            }
+            "tier" => {
+                db.query(
+                    "update fact set tier=case tier when 'core' then 'mcp' else 'core' end, pinned=0 where id=? and project=?",
+                    &fact,
+                )?;
+            }
+            "edit" => {
+                let new = redact(text(body, "text").trim());
+                if new.is_empty() || new.len() > LONGEST * 2 || new.contains('\n') {
+                    return Err("A fact is one short line.".into());
+                }
+                db.query(
+                    "update fact set body=? where id=? and project=?",
+                    &[(&new).into(), id.into(), project.into()],
+                )?;
+            }
+            _ => return Err("unknown change".into()),
+        }
+        before.push(was);
+    }
+    Ok(before)
 }
 
 /// One exchange with the engine on this machine. HTTP/1.0, so that the answer arrives whole.
@@ -402,22 +506,120 @@ pub(crate) fn study(store: &Store, project: &str, mut progress: impl FnMut(usize
 }
 
 /// Kept facts of a project for an agent that asks, including those not sent at the start.
-pub(crate) fn told(store: &Store, project: &str) -> Result<String, String> {
+pub(crate) fn told(store: &Store, project: &str, query: &str) -> Result<String, String> {
     let project = plain(project)?;
     let db = open(store)?;
     if !is_shared(&db, project)? {
         return Ok("Nothing is shared for this project.".into());
     }
+    found(&db, project, query)
+}
+
+/// The most facts one reply to an agent holds.
+const REPLY: usize = 100;
+
+/// Kept facts that have every word of the query, newest first.
+fn found(db: &Db, project: &str, query: &str) -> Result<String, String> {
     let rows = db.query(
-        "select grp, body from fact where project=? and state='kept' order by grp, id",
+        "select grp, body from fact where project=? and state='kept' order by pinned desc, id desc",
         &[project.into()],
     )?;
-    Ok(rows.iter().map(|r| format!("{}: {}\n", r.text(0), r.text(1))).collect())
+    let query = query.to_lowercase();
+    let matching: Vec<&Row> = rows
+        .iter()
+        .filter(|r| {
+            let line = format!("{} {}", r.text(0), r.text(1)).to_lowercase();
+            query.split_whitespace().all(|word| line.contains(word))
+        })
+        .collect();
+    let mut out: String = matching
+        .iter()
+        .take(REPLY)
+        .map(|r| format!("{}: {}\n", r.text(0), r.text(1)))
+        .collect();
+    if matching.len() > REPLY {
+        out += &format!(
+            "{} more. Ask again with a query to narrow this.\n",
+            matching.len() - REPLY
+        );
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_facts_change_at_once_and_can_be_taken_back() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.batch(SCHEMA).unwrap();
+        for (project, state, replaces) in [("p", "pending", 0), ("p", "pending", 1), ("other", "pending", 0)] {
+            db.query(
+                "insert into fact(project, grp, body, state, replaces) values (?, 'what', 'x', ?, ?)",
+                &[project.into(), state.into(), i64::from(replaces).into()],
+            )
+            .unwrap();
+        }
+        let states = |db: &Db| {
+            db.query("select state || ':' || tier from fact order by id", &[])
+                .unwrap()
+                .iter()
+                .map(|r| r.text(0).to_owned())
+                .collect::<Vec<_>>()
+        };
+        // Newest first from the page, and one of another project slipped in.
+        let body = Json::parse(r#"{"do":"keep","tier":"mcp","ids":[2,1,3]}"#).unwrap();
+        let before = apply(&db, "p", &body).unwrap();
+        assert_eq!(states(&db), ["replaced:mcp", "kept:mcp", "pending:core"]);
+        let undo = jv::obj([
+            ("do", jv::s("restore")),
+            ("rows", Json::Array(before.into_iter().rev().collect())),
+        ]);
+        apply(&db, "p", &undo).unwrap();
+        assert_eq!(states(&db), ["pending:core", "pending:core", "pending:core"]);
+    }
+
+    #[test]
+    fn a_changed_fact_keeps_its_place_and_replies_are_bounded() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.batch(SCHEMA).unwrap();
+        db.batch(
+            "insert into fact(project, grp, body, state, pinned, tier) values ('p','run','old way','kept',1,'core');
+             insert into fact(project, grp, body, state, replaces) values ('p','run','new way','pending',1);",
+        )
+        .unwrap();
+        let rows = |db: &Db| {
+            db.query(
+                "select state || ':' || tier || ':' || pinned from fact order by id",
+                &[],
+            )
+            .unwrap()
+            .iter()
+            .map(|r| r.text(0).to_owned())
+            .collect::<Vec<_>>()
+        };
+        let before = apply(
+            &db,
+            "p",
+            &Json::parse(r#"{"do":"keep","tier":"mcp","ids":[2]}"#).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rows(&db), ["replaced:core:1", "kept:core:1"]);
+        let undo = jv::obj([("do", jv::s("restore")), ("rows", Json::Array(before))]);
+        apply(&db, "p", &undo).unwrap();
+        assert_eq!(rows(&db), ["kept:core:1", "pending:core:0"]);
+        for i in 0..150 {
+            db.query(
+                "insert into fact(project, grp, body, state, tier) values ('p','what',?,'kept','mcp')",
+                &[(&format!("thing {i}")).into()],
+            )
+            .unwrap();
+        }
+        assert!(found(&db, "p", "").unwrap().contains("51 more"));
+        assert_eq!(found(&db, "p", "THING 149").unwrap(), "what: thing 149\n");
+        assert!(sent(&db, "p").unwrap().contains("150 more facts"));
+    }
 
     #[test]
     fn the_answer_is_read_line_by_line_and_junk_is_left_out() {

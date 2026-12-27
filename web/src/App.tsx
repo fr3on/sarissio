@@ -22,6 +22,7 @@ import { GraphMap } from "@/views/GraphMap"
 import { Logs } from "@/views/Logs"
 import { Models } from "@/views/Models"
 import { ModelDetail } from "@/views/ModelDetail"
+import { Profile } from "@/views/Profile"
 import { Overview } from "@/views/Overview"
 import { Pool } from "@/views/Pool"
 import { Project } from "@/views/Project"
@@ -81,7 +82,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
   // An NVIDIA server keeps the setup open: installing and loading are its steps there.
   const elsewhere = (!!status?.external || !!status?.sglang) && !status?.nvidia_only
   if (status && elsewhere !== external) setExternal(elsewhere)
-  const chats = useChats(["pool", "map", "search", "project", "projects"].includes(route.page))
+  const chats = useChats(["overview", "pool", "map", "search", "project", "projects"].includes(route.page))
   const now = stateOf(status, error)
 
   useEffect(() => {
@@ -190,7 +191,8 @@ export default function App({ name, session, reloadSession }: { name: string; se
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
           {page === "logs" && <Logs ui={ui} view={(["raw", "engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "requests"} />}
           {!status && !["search", "pool", "map", "logs", "projects"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
-          {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} />}
+          {status && page === "profile" && <Profile status={status} ui={ui} session={session} dark={dark} setDark={(on) => setTheme(on ? "dark" : "light")} signOut={async () => (await call("logout"), reloadSession())} />}
+          {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} chats={chats.chats} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
           {status && page === "models" && (route.arg ? <ModelDetail file={route.arg} status={status} ui={ui} /> : <Models status={status} ui={ui} />)}
           {status && page === "settings" && <Settings samples={samples} session={session} status={status} ui={ui} theme={theme} setTheme={setTheme} section={route.page === "settings" && route.arg && !["engines", "versions"].includes(route.arg) ? (route.arg as Section) : "engine"} onImported={chats.reload} />}

@@ -18,8 +18,8 @@ use crate::jv::{self, Json};
 use crate::mcp;
 use crate::sync;
 
-pub(crate) const PAGES: [&str; 10] = [
-    "requests", "logs", "search", "pool", "project", "projects", "map", "models", "settings", "setup",
+pub(crate) const PAGES: [&str; 11] = [
+    "requests", "logs", "search", "pool", "project", "projects", "map", "models", "settings", "setup", "profile",
 ];
 pub(crate) const MAX_BODY: usize = 1 << 20;
 /// The sync program sends chats in batches.
@@ -49,6 +49,7 @@ impl App {
         let (mut host, mut token, mut length, mut session, mut origin) =
             (String::new(), String::new(), Some(0), String::new(), None);
         let mut bearer = String::new();
+        let mut agent = String::new();
         loop {
             line.clear();
             if reader.read_line(&mut line)? == 0 || line.trim_end().is_empty() {
@@ -63,6 +64,7 @@ impl App {
                 "x-token" => token = value.into(),
                 "authorization" => bearer = value.strip_prefix("Bearer ").unwrap_or("").to_owned(),
                 "origin" => origin = Some(value.to_owned()),
+                "user-agent" => agent = value.to_owned(),
                 "content-length" => length = value.parse::<usize>().ok(),
                 "cookie" => {
                     // Over TLS the cookie has another name: a browser will not let a plain
@@ -136,6 +138,8 @@ impl App {
                     if let Some((_, data)) = files::ASSETS.iter().find(|a| a.0 == name) {
                         let kind = if name.ends_with(".css") {
                             "text/css"
+                        } else if name.ends_with(".woff2") {
+                            "font/woff2"
                         } else {
                             "text/javascript"
                         };
@@ -251,7 +255,7 @@ impl App {
                 let Some(body) = Json::parse(if text.is_empty() { "{}" } else { &text }) else {
                     return fail("bad request".into());
                 };
-                if let Some(done) = self.account(&target, &body, &session, from) {
+                if let Some(done) = self.account(&target, &body, &session, from, &agent) {
                     let (result, mut cookie) = done.unwrap_or_else(|e| (jv::error(e), None));
                     // Behind TLS the browser must never send it in the clear.
                     if https {

@@ -1,0 +1,45 @@
+/* The account menu, copied from the mockup. */
+.user-wrap { position: relative; flex-shrink: 0; --bg: var(--bg-canvas); --surface: var(--bg-subtle); --ink-2: var(--ink-sec); --ink-3: var(--ink-mut); --red: var(--err); --red-soft: var(--err-soft); --radius: 6px; }
+.user-wrap .avatar {
+  width: 22px; height: 22px; border-radius: 999px; background: var(--ink);
+  color: var(--bg); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.user-wrap .user-btn {
+  height: 32px; padding: 0 7px 0 5px; border-radius: var(--radius);
+  border: 1px solid transparent; background: transparent; color: var(--ink);
+  font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.user-wrap .user-btn:hover, .user-wrap .user-btn[aria-expanded="true"] { background: var(--surface); border-color: var(--line); }
+.user-wrap .user-menu {
+  position: absolute; top: calc(100% + 7px); right: 0; z-index: 60;
+  width: 228px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 10px; padding: 5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.10);
+  opacity: 0; transform: translateY(-4px); pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.dark .user-wrap .user-menu { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52); }
+.user-wrap .user-menu.open { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.user-wrap .um-head { padding: 8px 9px 9px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.user-wrap .um-name { font-size: 13px; font-weight: 600; color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.user-wrap .um-role { font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.user-wrap .um-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); margin-top: 2px; }
+.user-wrap .um-item {
+  width: 100%; height: 32px; padding: 0 9px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--ink-2); text-decoration: none;
+  font-size: 12.5px; font-weight: 500; cursor: pointer;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  text-align: left;
+}
+.user-wrap .um-item:hover { background: var(--surface); color: var(--ink); }
+.user-wrap .um-item .uml { display: inline-flex; align-items: center; gap: 8px; }
+.user-wrap .um-item svg { width: 14px; height: 14px; opacity: 0.78; }
+.user-wrap .um-item .um-hint { font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); }
+.user-wrap .um-item.danger:hover { background: var(--red-soft); color: var(--red); }
+.user-wrap .um-sep { height: 1px; background: var(--line); margin: 4px 0; }
+@media (max-width: 768px) { .user-wrap .user-btn .desk-only { display: none; } }
+.user-wrap .um-item.wide-hidden { display: none; }
+@media (max-width: 768px) { .user-wrap .um-item.wide-hidden { display: flex; } }

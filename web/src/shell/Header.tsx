@@ -1,3 +1,4 @@
+import "./header.css"
 import { Moon, Play, RotateCw, Square, Sun } from "lucide-react"
 import { AccountMenu } from "@/components/AccountMenu"
 import { Mark } from "@/components/Mark"
@@ -56,13 +57,15 @@ export function Header({ name, page, arg, now, canStart, external, dark, toggleT
           {canStart && <button className="btn btn-primary" onClick={start}><Play size={11} fill="currentColor" />Start</button>}
           {!external && (now.key === "running" || now.key === "starting" || now.key === "nogateway") && (
             <>
-              <button id="btn-restart" className="btn desk-only" disabled={now.key === "starting"} onClick={() => confirm("restart")}><RotateCw size={12} /><span className="hidden sm:inline">Restart</span></button>
-              <button id="btn-stop" className="btn desk-only" onClick={() => confirm("stop")}><Square size={10} fill="currentColor" /><span className="hidden sm:inline">Stop</span></button>
+              <div className="ctrl-group desk-only" role="group" aria-label="Engine controls">
+                <button id="btn-restart" type="button" className="ctrl-btn" disabled={now.key === "starting"} onClick={() => confirm("restart")}><RotateCw /><span>Restart</span></button>
+                <button id="btn-stop" type="button" className="ctrl-btn stop" onClick={() => confirm("stop")}><Square /><span>Stop</span></button>
+              </div>
             </>
           )}
-          <button className="btn desk-only w-[32px] p-0" aria-label="Toggle theme" onClick={toggleTheme}>{dark ? <Sun size={14} /> : <Moon size={14} />}</button>
+          <button type="button" className="tb-btn desk-only" aria-label="Toggle theme" onClick={toggleTheme}>{dark ? <Sun size={14} /> : <Moon size={14} />}</button>
           <UpdatesBell />
-          <span className="h-4 w-px hidden sm:inline-block" style={{ background: "var(--line)" }} />
+          <span className="tb-div desk-only" aria-hidden />
           <AccountMenu session={session} dark={dark} toggleTheme={toggleTheme} onSignOut={async () => (await call('logout'), reloadSession())} />
         </div>
       </header>

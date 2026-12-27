@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { zone } from "./prefs"
 import { remote, type Sample } from "./studio"
 
 /** What the server's database recorded. */
@@ -8,6 +9,10 @@ export type Past = {
   events: { t: number; what: string; outcome: string | null }[]
   total: number
   failed: number
+  /** Watt-hours of the last day. */
+  energy_wh?: number
+  /** Totals of the last 30 days. */
+  month?: { requests: number; failed: number; read: number; written: number; cached: number } | null
 }
 export type Recorded = { t: number; path: string; ok: boolean; first: number | null; total: number; messages: number | null; context: number | null; thoughts: number | null; repeats: number | null; id: string | null; tools: number | null; cached: number | null; output: number | null; reasoning: number | null; speed: number | null; finish: string | null; agent: string | null; who: string | null }
 
@@ -43,7 +48,7 @@ export function usePast(minutes: number | null, every = 30_000) {
 }
 
 export const when = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })
+  new Date(seconds * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: zone() })
 
 const sum = (list: (number | null)[]) => list.reduce<number>((a, b) => a + (b ?? 0), 0)
 
