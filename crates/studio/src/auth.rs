@@ -336,12 +336,16 @@ impl Auth {
         self.try_once(from)?;
         let _one = held(&self.hashing);
         let rows = self.db()?.query("select name, salt, hash, rounds from account", &[])?;
+        // The email on the profile works as well as the username.
+        let email = self.profile()?.1.trim().to_lowercase();
         let right = password.len() <= 256
             && rows.first().is_some_and(|r| {
                 let hash = derive(password.as_bytes(), r.text(1).as_bytes(), r.int(3) as u32).map(|h| hex(&h));
                 // Both are always compared, so the time does not tell which was wrong.
                 let password_right = hash.is_some_and(|h| same(h.as_bytes(), r.text(2).as_bytes()));
-                same(name.trim().as_bytes(), r.text(0).as_bytes()) & password_right
+                let by_name = same(name.trim().as_bytes(), r.text(0).as_bytes());
+                let by_email = !email.is_empty() && same(name.trim().to_lowercase().as_bytes(), email.as_bytes());
+                (by_name | by_email) & password_right
             });
         if !right {
             return Err("Wrong username or password.".into());
@@ -533,6 +537,7 @@ mod tests {
         auth.change_password(here, &mine, "another long one", "long enough")
             .unwrap();
         auth.set_profile("Me", "me@example.test").unwrap();
+        assert!(auth.sign_in(here, "Me@Example.test", "long enough").is_ok());
         assert_eq!(auth.profile().unwrap(), ("Me".to_owned(), "me@example.test".to_owned()));
         auth.end(&mine);
         // Someone guessing is stopped, even with the right password; others are not.
