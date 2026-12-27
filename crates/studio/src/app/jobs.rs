@@ -14,6 +14,15 @@ pub(crate) struct Job {
     pub(crate) total: usize,
     pub(crate) added: i64,
     pub(crate) error: String,
+    /// For a reading of chats: the project, the chat at hand and when it began.
+    pub(crate) project: String,
+    pub(crate) chat: String,
+    pub(crate) chat_at: usize,
+    pub(crate) chats: usize,
+    pub(crate) since: Option<Instant>,
+    /// The person asked to stop; and how long it took once it ended.
+    pub(crate) stop: bool,
+    pub(crate) took: u64,
 }
 
 impl Job {
@@ -24,6 +33,19 @@ impl Job {
             ("total", jv::n(self.total)),
             ("added", jv::n(self.added)),
             ("error", jv::s(self.error.clone())),
+            ("project", jv::s(self.project.clone())),
+            ("chat", jv::s(self.chat.clone())),
+            ("chatAt", jv::n(self.chat_at)),
+            ("chats", jv::n(self.chats)),
+            ("stop", Json::Bool(self.stop)),
+            (
+                "seconds",
+                jv::n(if self.running {
+                    self.since.map_or(0, |s| s.elapsed().as_secs())
+                } else {
+                    self.took
+                }),
+            ),
         ])
     }
 }
@@ -161,6 +183,11 @@ impl App {
     /// Read a project's new chats in the background; `/api/progress` says how far it is.
     pub(crate) fn start_study(&self, body: &Json) -> Json {
         let project = crate::jv::text(body, "project").to_owned();
+        if crate::jv::text(body, "do") == "stop" {
+            let mut job = lock(&self.job);
+            job.stop = job.running && job.project == project;
+            return job.json();
+        }
         let now = {
             let mut job = lock(&self.job);
             if job.running {
@@ -168,6 +195,8 @@ impl App {
             }
             *job = Job {
                 running: true,
+                project: project.clone(),
+                since: Some(Instant::now()),
                 ..Job::default()
             };
             job.json()
@@ -175,12 +204,16 @@ impl App {
         let (job, store) = (self.job.clone(), self.history.claude.clone());
         std::thread::spawn(move || {
             let done = std::panic::catch_unwind(|| {
-                crate::knowledge::study(&store, &project, |done, total| {
+                crate::knowledge::study(&store, &project, |step| {
                     let mut job = lock(&job);
-                    (job.done, job.total) = (done, total);
+                    (job.done, job.total, job.added) = (step.done, step.total, step.added);
+                    (job.chat_at, job.chats) = (step.chat_at, step.chats);
+                    job.chat.clone_from(&step.chat);
+                    !job.stop
                 })
             });
             let mut job = lock(&job);
+            job.took = job.since.map_or(0, |s| s.elapsed().as_secs());
             match done {
                 Ok(Ok(added)) => job.added = added,
                 Ok(Err(e)) => job.error = e,

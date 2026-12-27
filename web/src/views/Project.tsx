@@ -7,9 +7,10 @@ import { to } from "@/lib/router"
 import type { Ui } from "@/App"
 import { Knowledge, type Before, type Fact } from "@/views/Knowledge"
 import { Pager } from "@/views/Pager"
+import { SentPreview } from "@/views/SentPreview"
 
-type Data = { facts: Fact[]; share: boolean; sent: string }
-type Job = { running: boolean; done: number; total: number; added: number; error: string }
+type Data = { facts: Fact[]; share: boolean; sent: string; unread?: number }
+type Job = { running: boolean; done: number; total: number; added: number; error: string; project?: string; chat?: string; chatAt?: number; chats?: number; seconds?: number; stop?: boolean }
 
 const SIZE = 12
 
@@ -28,12 +29,35 @@ function Spark({ chat }: { chat: Chat }) {
   )
 }
 
+const span = (seconds: number) => (seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`)
+
+/** How far the model is through the new chats. */
+function Reading({ job }: { job: Job }) {
+  const share = job.total ? job.done / job.total : 0
+  // A guess from the pieces so far, once there is one to go by.
+  const left = job.done && job.seconds ? Math.round((job.seconds / job.done) * (job.total - job.done)) : 0
+  return (
+    <div className="ph-run" role="status">
+      <div className="ph-run-top">
+        <strong><i className="ph-dot" />{job.stop ? "Stopping after this part…" : job.total ? <>Reading <span dir="auto">“{job.chat || "untitled"}”</span></> : "Starting to read…"}</strong>
+        <span className="mono">{job.total ? `${Math.round(100 * share)}%` : ""}</span>
+      </div>
+      <div className="ph-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * share)}><i style={{ width: `${Math.max(2, 100 * share)}%` }} /></div>
+      <div className="ph-run-sub">
+        <span>{job.total ? `Chat ${job.chatAt} of ${job.chats} · part ${Math.min(job.done + 1, job.total)} of ${job.total} · ` : ""}{job.added} {job.added === 1 ? "fact" : "facts"} found</span>
+        <span>{span(job.seconds ?? 0)} so far{left ? ` · about ${span(left)} left` : ""}</span>
+      </div>
+    </div>
+  )
+}
+
 /** One project: what agents know about it, what waits for a yes, and its chats. */
 export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: Ui }) {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState("")
   const [job, setJob] = useState<Job | null>(null)
   const [preview, setPreview] = useState(false)
+  const [review, setReview] = useState(0)
   const [page, setPage] = useState(0)
 
   const load = useCallback(async () => {
@@ -42,6 +66,11 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
     if (!r.error) setData(r)
   }, [name])
   useEffect(() => void load(), [load])
+  // A reading started earlier, or from another browser, is picked up again, or its result shown.
+  useEffect(() => void call<Job>("progress").then((r) => r.project && (r.running || r.project === name) && setJob(r)), [name])
+
+  // Facts show up as they are found, not only at the end.
+  useEffect(() => void (job?.running && job.project === name && load()), [job?.added])
 
   useEffect(() => {
     if (!job?.running) return
@@ -63,7 +92,11 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
     await load()
     return r.error ? null : (r.before ?? [])
   }
+  const stop = async () => setJob(await call<Job>("study", { project: name, do: "stop" }))
+  // Only the project being read shows it; the server reads one at a time.
+  const reading = !!job?.running && job.project === name
   const study = async () => {
+    if (job?.running) return ui.toast(job.project ? `Still reading the chats of ${job.project}. Try again when it finishes.` : "Chats are being imported. Try again when that finishes.")
     const r = await call<Job>("study", { project: name })
     if (r.error) ui.toast(r.error)
     else setJob(r)
@@ -81,43 +114,53 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
 
   return (
     <div className="project">
-      <div className="proj-head">
-        <div>
-          <h1 className="proj-title">{name}</h1>
-          <div className="proj-meta">
-            {general ? <span className="note">Quick chats started without a project folder</span> : <button className="path-btn" onClick={() => ui.copy(folder, "Copied folder path")} title="Copy folder path">{folder}</button>}
-            {tools.map(([tool, list]) => <span key={tool} className="tool-tag">{tool} · {list.length}</span>)}
+      <div className="ph">
+        <div className="ph-head">
+          <div className="ph-av" aria-hidden="true">{name.charAt(0).toUpperCase()}</div>
+          <div className="ph-id">
+            <h1 className="proj-title">{name}</h1>
+            {general ? <span className="note">Quick chats started without a project folder</span> : <button className="ph-path" onClick={() => ui.copy(folder, "Copied folder path")} title={`Copy folder path: ${folder}`}><span>&lrm;{folder}</span></button>}
+          </div>
+          <div className="head-actions">
+            {reading
+              ? <button className="btn ph-stop" onClick={stop} disabled={job?.stop}>{job?.stop ? "Stopping…" : "■ Stop"}</button>
+              : <button className="btn btn-primary" onClick={study}>Read new chats{!!data?.unread && <span className="ph-count">{data.unread}</span>}</button>}
+            <a className="btn" href={to("project", name, "chat")}>Chats</a>
+            <button className="btn" onClick={() => setPreview(true)}>What agents get</button>
           </div>
         </div>
-        <div className="head-actions">
-          <a className="btn btn-primary" href={to("project", name, "chat")}>Read chats</a>
-          <button className="btn" onClick={study} disabled={job?.running}>{job?.running ? `Reading chat ${Math.min(job.done + 1, job.total || 1)} of ${job.total || "…"}` : "Read new chats"}</button>
-          <button className="btn" onClick={() => setPreview(true)}>Preview what agents get</button>
+
+        {reading && <Reading job={job!} />}
+        {job && !job.running && job.project === name && !job.error && (
+          <div className="ph-done" role="status">
+            <span>✓ {job.stop ? "Stopped" : "Finished"}: <strong>{job.added} new {job.added === 1 ? "fact" : "facts"}</strong>, in {span(job.seconds ?? 0)}.</span>
+            {!!job.added && <button className="ph-link" onClick={() => setReview(review + 1)}>Review them →</button>}
+          </div>
+        )}
+
+        <div className="ph-facts">
+          <div><small>Chats</small><b>{mine.length}</b><em>{tools.map(([tool, list]) => `${tool} · ${list.length}`).join(", ")}</em></div>
+          <div><small>Records</small><b>{count(mine.reduce((n, c) => n + c.records, 0))}</b></div>
+          <div><small>Failed tool calls</small><b className={failed ? "fail" : ""}>{count(failed)}</b></div>
+          <div><small>Last activity</small><b>{short(mine[0]?.date ?? "") || "—"}</b></div>
         </div>
+
+        {!general && (
+          <div className="ph-share">
+            <div>
+              <strong>Share knowledge with agents</strong>
+              <div className="note">{data?.share ? `On: ${always} kept facts are sent at the start, ${kept.length - always} more when asked.` : "Off: agents in this project get nothing from here."}</div>
+            </div>
+            <button className="switch-btn" role="switch" aria-checked={!!data?.share} onClick={() => change({ do: "share", on: !data?.share })}>
+              <span>{data?.share ? "On" : "Off"}</span><span className="switch-track" />
+            </button>
+          </div>
+        )}
       </div>
 
       {error && <p className="note bad">{error}</p>}
 
-      {!general && (
-        <div className="share-bar">
-          <div>
-            <strong>Share knowledge with agents in this project</strong>
-            <div className="note">{data?.share ? `On: ${always} kept facts are sent at the start, ${kept.length - always} more when asked.` : "Off: agents get nothing from here."}</div>
-          </div>
-          <button className="switch-btn" role="switch" aria-checked={!!data?.share} onClick={() => change({ do: "share", on: !data?.share })}>
-            <span>{data?.share ? "On" : "Off"}</span><span className="switch-track" />
-          </button>
-        </div>
-      )}
-
-      <div className="kpi-strip">
-        <div><div className="kpi-k">Sessions</div><div className="kpi-v">{mine.length}</div></div>
-        <div><div className="kpi-k">Records</div><div className="kpi-v">{count(mine.reduce((n, c) => n + c.records, 0))}</div></div>
-        <div><div className="kpi-k">Failed tool calls</div><div className={`kpi-v ${failed ? "fail" : ""}`}>{count(failed)}</div></div>
-        <div><div className="kpi-k">Last activity</div><div className="kpi-v">{short(mine[0]?.date ?? "") || "—"}</div></div>
-      </div>
-
-      {data && <Knowledge key={name} facts={facts} sent={data.sent} share={data.share} general={general} ui={ui} change={change} />}
+      {data && <Knowledge key={name} facts={facts} sent={data.sent} share={data.share} general={general} ui={ui} change={change} review={review} />}
 
       <section>
         <div className="sec-head"><h2 className="sec-title">Recent sessions</h2><span className="note">Click a session to read it</span></div>
@@ -140,17 +183,7 @@ export function Project({ name, chats, ui }: { name: string; chats: Chat[]; ui: 
         <Pager page={at} size={SIZE} total={mine.length} go={setPage} />
       </section>
 
-      {preview && (
-        <div className="backdrop" onClick={() => setPreview(false)}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="What agents receive" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head"><strong>What agents receive</strong><button className="btn btn-sm" onClick={() => setPreview(false)}>Close</button></div>
-            <div className="modal-body">
-              {!data?.share && <p className="note">Sharing is off, so nothing is sent now.</p>}
-              <pre>{data?.sent || "No facts are sent at the start yet."}</pre>
-            </div>
-          </div>
-        </div>
-      )}
+      {preview && <SentPreview project={general ? "general" : name} facts={facts} sent={data?.sent ?? ""} share={!!data?.share} ui={ui} close={() => setPreview(false)} review={() => (setPreview(false), setReview(review + 1))} />}
     </div>
   )
 }
