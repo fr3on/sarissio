@@ -1,10 +1,11 @@
 import "./project.css"
 import { useEffect, useState } from "react"
+import { FolderOpen } from "lucide-react"
 import { Empty } from "@/components/bits"
 import { call } from "@/lib/api"
 import { GENERAL, projectOf, type Chat } from "@/lib/chats"
 import { count } from "@/lib/format"
-import { to } from "@/lib/router"
+import { navigate, to } from "@/lib/router"
 import { Pager } from "@/views/Pager"
 
 type Known = { name: string; kept: number; waiting: number; shared: boolean; about: string }
@@ -73,7 +74,11 @@ export function Projects({ chats }: { chats: Chat[] }) {
   const at = Math.min(page, Math.max(0, Math.ceil(rest.length / SIZE) - 1))
   const listed = rest.slice(at * SIZE, (at + 1) * SIZE)
 
-  if (!chats.length) return <Empty title="No projects yet">Projects appear once your chats are synced or imported.</Empty>
+  if (!chats.length) return (
+    <Empty title="No projects yet" icon={<FolderOpen size={20} />} action={<button className="btn btn-sm btn-primary" onClick={() => navigate(to("settings", "import"))}>Sync or import chats</button>}>
+      Projects appear once your chats are synced or imported.
+    </Empty>
+  )
   return (
     <div className="project wide">
       <div className="pr-head">

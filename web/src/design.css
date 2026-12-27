@@ -874,3 +874,5 @@
 .art-bar { transform-box: fill-box; transform-origin: center; animation: art-ripple 2.4s ease-in-out infinite; }
 @keyframes art-ripple { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.55); } }
 @media (prefers-reduced-motion: reduce) { .art-bar { animation: none; } }
+
+.pool-projects .pool-chips, .pool-projects > .pool-chip { align-self: center; align-items: center; }
