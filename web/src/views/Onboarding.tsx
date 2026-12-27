@@ -26,11 +26,13 @@ const STEPS = [
 
 /** Ready-made engine settings, by how the server will be used. Speeds are each agent's, as measured with `MEASURED_ON` on one R9700. */
 const MODES = [
-  { name: "Solo", help: "One or a few agents, fast", seqs: 4, context: 524288, guess: 8, speed: 96 },
-  { name: "Team", help: "Everyday coding with agents", seqs: 16, context: 524288, guess: 8, speed: 52 },
-  { name: "Swarm", help: "Many short tasks in parallel", seqs: 32, context: 524288, guess: 8, speed: 35 },
+  { name: "Solo", help: "Fastest answers", seqs: 4, context: 524288, speed: 96 },
+  { name: "Team", help: "Everyday coding", seqs: 16, context: 524288, speed: 52 },
+  { name: "Swarm", help: "Many short tasks", seqs: 32, context: 524288, speed: 35 },
 ] as const
 const MEASURED_ON = "qwen4-35b-a3b-q4.rad"
+/** Words guessed ahead: 8, or 7 for Inkling-2, whose drafter does not start with 8. */
+const guessFor = (model: string) => (model.startsWith("inkling") ? 7 : 8)
 
 type Found = { error?: string; models?: { name: string; bytes: number; fit?: Fit | null }[]; engines?: { id: string; installed: boolean; inUse: boolean; canUse: boolean }[] }
 
@@ -120,14 +122,17 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
   const locked = !session.signed_in
   const [custom, setCustom] = useState(false)
   const catalog = useCatalog()
-  const chosen = value && MODES.find((m) => m.seqs === value.seqs && m.context === value.context && m.guess === value.guess)
-  const pick = (m: (typeof MODES)[number]) => setDraft({ ...draft, seqs: m.seqs, context: m.context, guess: m.guess })
+  const ahead = guessFor(value?.model ?? "")
+  // The card with this many agents; "edited" when something else about it was changed.
+  const chosen = value && MODES.find((m) => m.seqs === value.seqs)
+  const edited = !!chosen && (chosen.context !== value.context || ahead !== value.guess)
+  const pick = (m: (typeof MODES)[number]) => setDraft({ ...draft, seqs: m.seqs, context: m.context, guess: ahead })
   // A new server starts on the recommended mode; one already set up keeps what it has until a card is picked.
   const fresh = first && draft.seqs === undefined && !custom
 
   function next() {
     // Leaving the mode step applies the model and mode together, after asking: one restart.
-    const picked = at === "Mode" && fresh && status ? { ...changes, ...Object.fromEntries((["seqs", "context", "guess"] as const).filter((key) => MODES[1][key] !== status.settings[key]).map((key) => [key, MODES[1][key]])) } : changes
+    const picked = at === "Mode" && fresh && status ? { ...changes, ...Object.fromEntries(Object.entries({ seqs: MODES[1].seqs, context: MODES[1].context, guess: ahead }).filter(([key, v]) => v !== status.settings[key as keyof Settings])) } : changes
     if (at === "Mode" && Object.keys(picked).length) return ui?.apply(picked, "Apply these settings?", () => (setDraft({}), setStep(step + 1)))
     if (step === steps.length - 1) return onClose?.()
     setStep(step + 1)
@@ -212,52 +217,75 @@ export function Onboarding({ session, onAccount, status, ui, onClose }: Props) {
               <ModelList status={status} chosen={value.model} choose={(model) => setDraft({ ...draft, model })} catalog={catalog} />
             </>
           )}
-          {at === "Mode" && status && value && (
-            <>
-              {head("How will you use it?", "This sets the engine for you. You can change it later in Settings.")}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {MODES.map((m) => {
-                  const on = fresh ? m.name === "Team" : chosen?.name === m.name
-                  return (
-                    <button key={m.name} aria-pressed={on} onClick={() => pick(m)} className="rounded-[12px] b-all p-3.5 text-left cursor-pointer" style={{ background: "var(--bg-canvas)", color: "var(--ink)", ...(on ? { borderColor: "var(--ink)", boxShadow: "0 0 0 1px var(--ink)" } : {}) }}>
-                      <span className="flex items-center gap-1.5 text-[14px] font-semibold">{m.name}{m.name === "Team" && <span className="text-[10px] font-medium rounded-full px-1.5 py-0.5" style={{ background: "var(--ok-soft)", color: "var(--ok)" }}>Recommended</span>}</span>
-                      <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{m.help}</span>
-                      <span className="block mono text-[26px] font-semibold mt-3 leading-tight">{m.seqs}</span>
-                      <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>agents at once</span>
-                      <span className="block b-t mt-3 pt-2.5 text-[11.5px]">
-                        {([["Guess-ahead", m.guess], ["Largest chat", `${m.context / 1024}k`], ["Speed each", value.model === MEASURED_ON ? `~${m.speed} tok/s` : "not measured"]] as const).map(([name, v]) => (
-                          <span key={name} className="flex justify-between gap-2"><span style={{ color: "var(--ink-mut)" }}>{name}</span><span className="mono">{v}</span></span>
-                        ))}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {!fresh && !chosen && <div className="mt-3 text-[12px]" style={{ color: "var(--ink-mut)" }}>You are on your own settings: {value.seqs} agents, {value.context / 1024}k, guess-ahead {value.guess}. Pick a card to replace them.</div>}
-              <button className="self-start mt-3 p-0 border-0 bg-transparent cursor-pointer text-[12px]" style={{ color: "var(--accent)" }} aria-expanded={custom} onClick={() => setCustom(!custom)}>Set each value myself</button>
-              {(custom || (!fresh && !chosen)) && (
-                <>
-                  <div className="flex items-center justify-between gap-4 flex-wrap mt-4 text-[13px]">
-                    Context size
-                    <Seg value={value.context} onChange={(context) => setDraft({ ...draft, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
-                  </div>
-                  <div className="flex items-center justify-between gap-4 flex-wrap mt-3 text-[13px]">
-                    Agents at once
-                    <Seg value={value.seqs} onChange={(seqs) => setDraft({ ...draft, seqs })} options={[[4, "4"], [8, "8"], [12, "12"], [16, "16"], [24, "24"], [32, "32"]]} />
-                  </div>
-                </>
-              )}
-            </>
-          )}
-          {at === "Mode" && status && value && (
-            <label className="flex items-start gap-2.5 mt-5 pt-4 b-t cursor-pointer text-[13px]">
-              <input type="checkbox" className="mt-0.5" checked={value.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.checked })} />
-              <span>
-                Require an API key for the models port
-                <span className="block text-[11.5px]" style={{ color: "var(--ink-mut)" }}>Without it, anyone on your network can use the model. With it, each agent needs the key; you get it in the last step.</span>
-              </span>
-            </label>
-          )}
+          {at === "Mode" && status && value && (() => {
+            const shown = fresh ? { ...value, seqs: MODES[1].seqs, context: MODES[1].context, guess: ahead } : value
+            const pool = status.engine?.kv_tokens_total ?? 0
+            const muted = { color: "var(--ink-mut)" }
+            return (
+              <>
+                {head("How many agents at once?", "They share the card's speed and memory. You can change this later in Settings.")}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {MODES.map((m) => {
+                    const on = fresh ? m.name === "Team" : chosen?.name === m.name
+                    return (
+                      <button key={m.name} aria-pressed={on} onClick={() => pick(m)} className="rounded-[10px] b-all p-3 text-left cursor-pointer" style={{ background: "var(--bg-canvas)", color: "var(--ink)", ...(on ? { borderColor: "var(--ink)", boxShadow: "0 0 0 1px var(--ink)" } : {}) }}>
+                        <span className="flex items-center justify-between gap-2 text-[13.5px] font-semibold">
+                          {m.name}
+                          {on && !fresh && edited ? <span className="mono text-[10px] font-medium rounded-full px-1.5 py-0.5 b-all" style={{ color: "var(--accent)" }}>edited</span>
+                            : m.name === "Team" && <span className="mono text-[10px] font-medium rounded-full px-1.5 py-0.5" style={{ background: "var(--ok-soft)", color: "var(--ok)" }}>usual</span>}
+                        </span>
+                        <span className="block text-[11.5px]" style={muted}>{m.help}</span>
+                        <span className="block mono text-[28px] font-semibold mt-3 leading-tight">{m.seqs}</span>
+                        <span className="block text-[11.5px]" style={muted}>agents at once</span>
+                        <span className="grid gap-[2px] mt-2.5" style={{ gridTemplateColumns: "repeat(16, 1fr)" }} aria-hidden="true">
+                          {Array.from({ length: 32 }, (_, i) => <i key={i} className="h-[5px] rounded-[1px]" style={{ background: i < m.seqs ? "var(--ink)" : "var(--line)" }} />)}
+                        </span>
+                        {(pool > 0 || value.model === MEASURED_ON) && (
+                          <span className="block b-t mt-3 pt-2 text-[11.5px]">
+                            {pool > 0 && <span className="flex justify-between gap-2"><span style={muted}>Memory each</span><span className="mono">{k(pool / m.seqs)}</span></span>}
+                            {value.model === MEASURED_ON && <span className="flex justify-between gap-2"><span style={muted}>Speed each</span><span className="mono">~{m.speed} tok/s</span></span>}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="mt-2 text-[12px]" style={muted}>{pool > 0 && "“Memory each” is when every agent is busy. "}One chat can grow to {shown.context / 1024}k.</div>
+                <div className="rounded-[10px] b-all mt-3.5" style={{ background: "var(--bg-canvas)" }}>
+                  <button className="w-full flex items-center justify-between gap-3 flex-wrap px-3.5 py-3 border-0 bg-transparent cursor-pointer text-left text-[13px]" style={{ color: "var(--ink)" }} aria-expanded={custom} onClick={() => setCustom(!custom)}>
+                    <b>{custom ? "▾" : "▸"} Fine-tune</b>
+                    <span className="mono text-[12px]" style={muted}>{shown.seqs} agents · {shown.context / 1024}k · guess-ahead {shown.guess > 0 ? shown.guess : "off"}</span>
+                  </button>
+                  {custom && (
+                    <>
+                      <div className="flex items-center justify-between gap-4 flex-wrap px-3.5 py-2.5 b-t text-[13px]">
+                        Agents at once
+                        <Seg value={value.seqs} onChange={(seqs) => setDraft({ ...draft, seqs })} options={[[4, "4"], [8, "8"], [12, "12"], [16, "16"], [24, "24"], [32, "32"]]} />
+                      </div>
+                      <div className="flex items-center justify-between gap-4 flex-wrap px-3.5 py-2.5 b-t text-[13px]">
+                        <span>Largest chat<span className="block text-[11.5px]" style={muted}>How far one conversation can grow</span></span>
+                        <Seg value={value.context} onChange={(context) => setDraft({ ...draft, context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
+                      </div>
+                      <div className="flex items-center justify-between gap-4 flex-wrap px-3.5 py-2.5 b-t text-[13px]">
+                        <span>Guess-ahead<span className="block text-[11.5px]" style={muted}>Writes several words per step</span></span>
+                        <Seg value={value.guess} onChange={(guess) => setDraft({ ...draft, guess })} options={[[0, "off"], ...(ahead === 7 ? [[3, "3"], [7, "7"]] : [[4, "4"], [8, "8"]]) as [number, string][]]} />
+                      </div>
+                    </>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-4 rounded-[10px] b-all mt-3.5 px-3.5 py-3 text-[13px]" style={{ background: "var(--bg-canvas)" }}>
+                  <span>
+                    <b>Require an API key</b>
+                    <span className="block text-[11.5px]" style={muted}>{value.auth ? "Each agent needs the key. You get it in the last step." : "Off: anyone on your network can use the model."}</span>
+                  </span>
+                  <label className="switch">
+                    <input type="checkbox" aria-label="Require an API key" checked={value.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.checked })} />
+                    <span className="switch-track"><span className="switch-knob" /></span>
+                  </label>
+                </div>
+              </>
+            )
+          })()}
           {at === "Sync" && (
             <>
               {head("Bring your chats", "Run the sync program on the computer with your chats, then switch on the projects to keep on the server. Keys are removed by pattern (it can miss some).")}
