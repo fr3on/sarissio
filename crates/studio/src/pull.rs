@@ -86,24 +86,28 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let published = ask("list")?;
     let models = list(&published, "models");
-    // Models for NVIDIA cards are whole folders, listed apart.
+    // Models for NVIDIA cards are whole folders, listed apart. They do not run on any other card,
+    // so elsewhere they are neither listed nor downloaded.
+    let here = sarissio_common::gpu::nvidia_only();
     let folders = ask("nvidia");
+    let folders = folders.as_ref().map_or(&[][..], |f| list(f, "models"));
     let Some(wanted) = args.first() else {
-        let folders = folders.as_ref().map_or(&[][..], |f| list(f, "models"));
+        let folders = if here { folders } else { &[] };
         table(&[models, folders].concat());
         return Ok(());
     };
-    if let Ok(folders) = &folders {
-        let all = list(folders, "models");
-        // The full name is taken anywhere; the short one only where the folder can run.
-        let full = all.iter().find(|m| key(text(m, "repo")) == key(wanted));
-        let short = || {
-            let here = sarissio_common::gpu::nvidia_only();
-            all.iter().find(|m| here && folder_key(text(m, "repo")) == key(wanted))
-        };
-        if let Some(model) = full.or_else(short) {
-            return folder(model);
+    // The full name first, then the short one.
+    let full = folders.iter().find(|m| key(text(m, "repo")) == key(wanted));
+    let short = || {
+        folders
+            .iter()
+            .find(|m| here && folder_key(text(m, "repo")) == key(wanted))
+    };
+    if let Some(model) = full.or_else(short) {
+        if !here {
+            return Err(format!("{wanted} is for NVIDIA cards and does not run on this server."));
         }
+        return folder(model);
     }
     let found: Vec<&Json> = models
         .iter()
