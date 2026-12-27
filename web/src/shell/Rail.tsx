@@ -61,7 +61,13 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
     : null
 
   const cards = status?.gpus?.length ? status.gpus : status?.gpu ? [{ ...status.gpu, name: null }] : []
-  const names = cards.map((c, i) => c.name?.replace(/^NVIDIA( GeForce)?( RTX)? /, "") ?? (i === 0 ? gpuCard.short : "GPU")).join(" · ")
+  // Cards of one kind are counted: "2× R9700 · H100".
+  const kinds = new Map<string, number>()
+  cards.forEach((c, i) => {
+    const kind = c.name?.replace(/^NVIDIA( GeForce)?( RTX)? /, "") ?? (i === 0 ? gpuCard.short : "GPU")
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
+  })
+  const names = [...kinds].map(([kind, n]) => (n > 1 ? `${n}× ${kind}` : kind)).join(" · ")
   const temp = Math.max(0, ...cards.map((c) => c.temp ?? 0))
   const watts = cards.reduce((sum, c) => sum + (c.watts ?? 0), 0)
   const used = status?.engine?.kv_tokens_used ?? 0
@@ -130,7 +136,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
 
       <button id="rail-footer" className="side-foot" type="button" onClick={() => go("overview")} title="Open overview">
         <span className="sf-row">
-          <span className="sf-t"><span className={`sf-dot ${active.length ? "live" : ""}`} style={active.length ? undefined : { background: now.tone }} />{names || gpuCard.short}</span>
+          <span className="sf-t"><span className={`sf-dot ${active.length ? "live" : ""}`} style={active.length ? undefined : { background: now.tone }} /><span className="sf-names">{names || gpuCard.short}</span></span>
           <span>{cards.length ? `${Math.round(temp)}°C · ${Math.round(watts)}W` : "—"}</span>
         </span>
         {!status?.external && (

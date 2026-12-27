@@ -62,3 +62,5 @@
   #left-rail .nav-list { flex-direction: row; }
   #left-rail .nav-item { width: auto; white-space: nowrap; }
 }
+#left-rail .sf-row .sf-t { min-width: 0; }
+#left-rail .sf-names { overflow: hidden; text-overflow: ellipsis; }

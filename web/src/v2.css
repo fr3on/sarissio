@@ -449,3 +449,10 @@
 .ov .gpu-none { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--ink-3); text-align: center; }
 .ov .slot-btn.idle { border-color: var(--line); }
 .ov .power-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 20px; }
+
+/* Three cards or more: each row of two is laid out like the first. */
+@media (min-width: 769px) {
+  .ov .gpu-card:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .ov .gpu-card:nth-child(odd):last-child { padding-left: 0; padding-right: 28px; border-right: 1px solid var(--line); }
+  .ov .gpu-card:nth-child(even) { padding-left: 28px; }
+}
