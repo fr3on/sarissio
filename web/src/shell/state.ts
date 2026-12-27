@@ -4,8 +4,9 @@ import type { Status } from "@/lib/studio"
 export function stateOf(status: Status | null, error: string) {
   if (error || !status) return { key: "unknown", text: error ? "Unreachable" : "Connecting", tone: "var(--idle)" }
   const { engine, gateway } = status.services
+  if (status.crash) return { key: "failed", text: "Failed", tone: "var(--err)" }
   if (engine.state === "failed") return { key: "failed", text: "Failed", tone: "var(--err)" }
-  if (engine.state === "activating" || engine.state === "deactivating" || (engine.state === "active" && !status.engine))
+  if (engine.state === "activating" || engine.state === "deactivating" || (engine.state === "active" && (!status.engine || status.boot)))
     return { key: "starting", text: engine.state === "deactivating" ? "Stopping" : "Starting", tone: "var(--warn)" }
   if (engine.state !== "active") return { key: "stopped", text: "Stopped", tone: "var(--idle)" }
   if (gateway.state !== "active") return { key: "nogateway", text: "Gateway stopped", tone: "var(--warn)" }

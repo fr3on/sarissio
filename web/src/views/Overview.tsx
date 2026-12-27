@@ -1,6 +1,7 @@
 import { scheme } from "@/lib/scheme"
 import { useCard } from "@/lib/card"
 import { useState } from "react"
+import { Inbox } from "lucide-react"
 import { Empty, Label, Seg, Table, num, td } from "@/components/bits"
 import { BaseLogo } from "@/components/BaseLogo"
 import { Extras } from "@/components/Extras"
@@ -172,7 +173,7 @@ export function Overview({ status, samples, ui }: { status: Status; samples: Sam
             <span className="text-[12px] font-semibold">Recent finished</span>
             <a href="/requests/finished" className="text-[12px] hover:underline" style={{ color: "var(--accent)" }}>{finished && !finished.error ? `View all ${count(finished.total)}` : "View all"}</a>
           </div>
-          {!finished?.requests?.length ? <Empty title={finished ? "Nothing yet" : "Loading…"}>{finished?.error ?? "Finished requests show up here."}</Empty> : (
+          {!finished?.requests?.length ? <Empty title={finished ? "Nothing yet" : "Loading…"} icon={<Inbox size={20} />}>{finished?.error ?? "Finished requests show up here."}</Empty> : (
             <Table head={[["Time"], ["Context", true], ["Cached", true], ["Output", true], ["tok/s", true], ["TTFT", true], ["Total", true], ["Ended", true]]}>
               {finished.requests.slice(0, 15).map((r, i) => (
                 <tr key={i} className="row-hover" onClick={() => ui.inspect("Finished request", r)}>

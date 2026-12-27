@@ -20,6 +20,8 @@ use crate::settings::{network, settings, write_env, Settings, CONTEXTS};
 use crate::system::{put, read, run, run_checked, service};
 use crate::Result;
 
+const QSA_PATCH: &str = include_str!("../../../deploy/sglang-qsa-patch.py");
+
 /// The most requests at once that can be chosen.
 const MOST: i64 = 64;
 
@@ -134,12 +136,38 @@ fn write_at(path: &Path, engine: &Engine) -> Result<()> {
 /// The parsers that turn a model's text into thinking and tool calls; agents need both.
 fn parsers(model_type: &str) -> &'static str {
     match model_type {
-        t if t.starts_with("qwen3_5") || t.starts_with("qwen4") => {
-            " --reasoning-parser qwen3 --tool-call-parser qwen3_coder"
-        }
+        t if t.starts_with("qwen4") => " --reasoning-parser qwen4 --tool-call-parser qwen3_coder",
+        t if t.starts_with("qwen3_5") => " --reasoning-parser qwen3 --tool-call-parser qwen3_coder",
         t if t.starts_with("qwen3") => " --reasoning-parser qwen3 --tool-call-parser qwen",
         _ => "",
     }
+}
+
+/// What Qwen4 is started with: its large embedding table stays in system memory, and the
+/// draft layer that comes in the same files guesses ahead, about doubling writing speed.
+fn extras(card: &Json) -> String {
+    let kind = card.get("model_type").and_then(Json::as_str).unwrap_or("");
+    if !kind.starts_with("qwen4") {
+        return String::new();
+    }
+    let mut more = " --ple-offload-embedding".to_owned();
+    if card.get("text_config").and_then(|t| t.get("mtp")).is_some() {
+        more += " --speculative-algorithm NEXTN --speculative-num-steps 3 --speculative-eagle-topk 1 \
+                 --speculative-num-draft-tokens 4";
+    }
+    more
+}
+
+/// The CUDA toolkit SGLang's environment brings. Qwen4 builds GPU code on the server that an
+/// older system compiler cannot, so it is pointed at this one.
+fn toolkit(python: &str) -> Option<String> {
+    let venv = Path::new(python).parent()?.parent()?;
+    fs::read_dir(venv.join("lib"))
+        .ok()?
+        .flatten()
+        .map(|lib| lib.path().join("site-packages/nvidia/cu13"))
+        .find(|home| home.join("bin/nvcc").is_file())
+        .map(|home| home.display().to_string())
 }
 
 /// The service file. Code that comes with a model is never run.
@@ -190,7 +218,7 @@ pub fn longest(paths: &Paths, model: &str) -> i64 {
     }
 }
 
-fn unit(engine: &Engine, model: &str, model_type: &str, stretched: Option<&str>) -> String {
+fn unit(engine: &Engine, model: &str, model_type: &str, extra: &str, stretched: Option<&str>) -> String {
     let python = &engine.python;
     let bin = python.rsplit_once('/').map_or("", |p| p.0);
     let Engine {
@@ -203,6 +231,7 @@ fn unit(engine: &Engine, model: &str, model_type: &str, stretched: Option<&str>)
         ..
     } = engine;
     let mut more = parsers(model_type).to_owned();
+    more += extra;
     if *share > 0 {
         more += &format!(" --mem-fraction-static {:.2}", *share as f64 / 100.0);
     }
@@ -216,6 +245,11 @@ fn unit(engine: &Engine, model: &str, model_type: &str, stretched: Option<&str>)
         _ => {}
     }
     let mut env = "SGLANG_ENABLE_JIT_DEEPGEMM=0 HF_HUB_OFFLINE=1".to_owned();
+    if model_type.starts_with("qwen4") {
+        if let Some(home) = toolkit(python) {
+            env += &format!(" CUDA_HOME={home}");
+        }
+    }
     if let Some(args) = stretched {
         env += " SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1";
         more += args;
@@ -225,7 +259,7 @@ fn unit(engine: &Engine, model: &str, model_type: &str, stretched: Option<&str>)
          Environment=PATH={bin}:/usr/local/bin:/usr/bin:/bin\n\
          Environment={env}\n\
          ExecStart={python} -m sglang.launch_server --model-path {model} --served-model-name {name} \
-         --host 127.0.0.1 --port 25603 --context-length {context} --max-running-requests {seqs}{more} --uvicorn-access-log-exclude-prefixes /metrics /stats /health /v1/models --enable-metrics --enable-cache-report\n\
+         --host 127.0.0.1 --port 25603 --context-length {context} --max-running-requests {seqs}{more} --uvicorn-access-log-exclude-prefixes /metrics /stats /health /v1/models --enable-metrics --enable-cache-report --weight-loader-prefetch-checkpoints\n\
          Restart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n"
     )
 }
@@ -266,13 +300,18 @@ fn render(paths: &Paths, engine: &Engine) -> Result<String> {
         engine,
         &model.display().to_string(),
         model_type,
+        &extras(&card),
         stretched.as_deref(),
     ))
 }
 
 /// Write the service file from `sglang.json` and have systemd read it.
 pub fn install(paths: &Paths) -> Result<()> {
-    let text = render(paths, &engine(paths)?)?;
+    let engine = engine(paths)?;
+    let text = render(paths, &engine)?;
+    if text.contains("--reasoning-parser qwen4 ") {
+        run_checked(&engine.python, &["-I", "-c", QSA_PATCH])?;
+    }
     let target = service_file();
     fs::create_dir_all(target.parent().unwrap_or(&target)).map_err(|e| format!("service: {e}"))?;
     put(&target, &text)?;
@@ -282,9 +321,11 @@ pub fn install(paths: &Paths) -> Result<()> {
 /// Loaded, and answering a real question. The first one is slow: SGLang builds its kernels.
 pub fn answers(paths: &Paths, model: &str) -> Result<bool> {
     let deadline = Instant::now() + Duration::from_secs(600);
+    // A first start compiles for longer than that: wait while the compiler is at work.
+    let most = deadline + Duration::from_secs(2700);
     let restarts = service(ENGINE_UNIT)?.restarts;
     let body = format!(r#"{{"model":"{model}","max_tokens":8,"messages":[{{"role":"user","content":"Say ready."}}]}}"#);
-    while Instant::now() < deadline {
+    while Instant::now() < deadline || (Instant::now() < most && crate::boot::compiling()) {
         let wait = Duration::from_secs(120);
         if fetch(&paths.engine, "/v1/chat/completions", Some(&body), wait).is_some_and(|r| r.get("choices").is_some()) {
             return Ok(true);
@@ -504,11 +545,21 @@ mod tests {
             tp: 2,
             cache: "bf16".into(),
         };
-        let text = unit(&engine, "/m/Qwen3.6-35B", "qwen3_5_moe", None);
+        let text = unit(&engine, "/m/Qwen3.6-35B", "qwen3_5_moe", "", None);
         assert!(text.contains("ExecStart=/opt/v/bin/python -m sglang.launch_server --model-path /m/Qwen3.6-35B "));
         assert!(text.contains("--context-length 131072 --max-running-requests 4 --reasoning-parser qwen3"));
         assert!(text.contains("--mem-fraction-static 0.80 --tp-size 2 --kv-cache-dtype bf16"));
         assert!(text.contains("PATH=/opt/v/bin:") && !text.contains("trust"));
+    }
+
+    #[test]
+    fn qwen4_is_started_with_its_draft_layer() {
+        let card = Json::parse(r#"{"model_type":"qwen4_moe","text_config":{"mtp":{"num_hidden_layers":1}}}"#).unwrap();
+        let args = extras(&card);
+        assert!(args.contains("--ple-offload-embedding") && args.contains("--speculative-algorithm NEXTN"));
+        assert!(parsers("qwen4_moe").contains("--reasoning-parser qwen4"));
+        let other = Json::parse(r#"{"model_type":"qwen3_5_moe"}"#).unwrap();
+        assert!(extras(&other).is_empty());
     }
 
     #[test]

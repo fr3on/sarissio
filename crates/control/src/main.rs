@@ -5,10 +5,12 @@
 
 mod apply;
 mod arch;
+mod boot;
 mod certificate;
 mod client;
 mod engine;
 mod engines;
+mod fit;
 mod hardware;
 mod hub;
 mod keys;

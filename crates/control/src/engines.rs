@@ -97,20 +97,29 @@ fn list(paths: &Paths) -> Result<Json> {
             ("note", note.map_or(Json::Null, s)),
         ])
     };
-    Ok(obj([(
-        "engines",
-        Json::Array(vec![
-            row(
-                "radiance",
-                "Radiance",
-                amd,
-                radiance_built(paths),
-                crate::update::radiance_version(paths),
-                radiance_why,
-            ),
-            row("sglang", "SGLang", nvidia, installed.is_some(), version, sglang_why),
-        ]),
-    )]))
+    let models = sglang::models(paths).into_iter().map(|(name, bytes)| {
+        let config = std::fs::read_to_string(crate::sglang::folder(paths).join(&name).join("config.json")).ok();
+        let config = config.as_deref().and_then(Json::parse);
+        let fit = crate::fit::of(config.as_ref(), bytes);
+        obj([("name", s(name)), ("bytes", n(bytes)), ("fit", fit)])
+    });
+    Ok(obj([
+        ("models", Json::Array(models.collect())),
+        (
+            "engines",
+            Json::Array(vec![
+                row(
+                    "radiance",
+                    "Radiance",
+                    amd,
+                    radiance_built(paths),
+                    crate::update::radiance_version(paths),
+                    radiance_why,
+                ),
+                row("sglang", "SGLang", nvidia, installed.is_some(), version, sglang_why),
+            ]),
+        ),
+    ]))
 }
 
 /// Move Radiance's service, and what an update put beside it, out of the way or back.
@@ -135,9 +144,15 @@ fn move_radiance(paths: &Paths, away: bool) -> Result<()> {
     Ok(())
 }
 
-fn to_sglang(paths: &Paths) -> Result<()> {
+fn to_sglang(paths: &Paths, model: Option<&str>) -> Result<()> {
     let mut engine = sglang::engine_at(&set_aside(paths))?;
     let found = sglang::models(paths);
+    if let Some(model) = model {
+        if !found.iter().any(|m| m.0 == model) {
+            return Err("No such model in the models folder.".into());
+        }
+        engine.model = model.to_owned();
+    }
     if !found.iter().any(|m| m.0 == engine.model) {
         engine.model = found
             .first()
@@ -165,9 +180,9 @@ fn to_radiance(paths: &Paths) -> Result<()> {
     run_checked("systemctl", &["--user", "daemon-reload"])
 }
 
-fn switch_to(paths: &Paths, id: &str) -> Result<()> {
+fn switch_to(paths: &Paths, id: &str, model: Option<&str>) -> Result<()> {
     if id == "sglang" {
-        to_sglang(paths)
+        to_sglang(paths, model)
     } else {
         to_radiance(paths)
     }
@@ -211,13 +226,14 @@ fn use_engine(paths: &Paths, args: &Json) -> Result<Json> {
     }
     let stopped = service(ENGINE_UNIT)?.state == "inactive";
     let env = fs::read_to_string(&paths.env).map_err(|e| format!("gateway settings: {e}"))?;
-    let done = switch_to(paths, id).and_then(|()| start(paths, id));
+    let model = args.get("model").and_then(Json::as_str);
+    let done = switch_to(paths, id, model).and_then(|()| start(paths, id));
     if matches!(done, Ok(true)) {
         return Ok(obj([("ok", Json::Bool(true))]));
     }
     // Back to what ran before, whatever got in the way.
     if in_use(paths) == id && !current.is_empty() {
-        switch_to(paths, current)?;
+        switch_to(paths, current, None)?;
     }
     put(&paths.env, &env)?;
     let ok = if stopped || current.is_empty() {

@@ -1,3 +1,4 @@
+import { BootStrip } from "@/components/Boot"
 import { scheme } from "@/lib/scheme"
 import { useEffect, useState, type ReactNode } from "react"
 import { Empty } from "@/components/bits"
@@ -5,7 +6,7 @@ import { Confirm, type Ask } from "@/components/Confirm"
 import { Jobs } from "@/components/Jobs"
 import { useChats, chatOf, nameOf, projectOf } from "@/lib/chats"
 import { navigate, to, useRoute } from "@/lib/router"
-import { useStatus, type Settings as Values, type Status } from "@/lib/studio"
+import { noEngine, useStatus, type Settings as Values, type Status } from "@/lib/studio"
 import { call, copyText, type Session } from "@/lib/api"
 import { Drawer, type Inspected } from "@/shell/Drawer"
 import { Header } from "@/shell/Header"
@@ -77,7 +78,8 @@ export default function App({ name, session, reloadSession }: { name: string; se
   const setRecord = (id: string) => navigate(to("search", id))
   const setProject = (name: string) => navigate(to("pool", name === "all" ? "" : name))
   const { status, error, samples, reload } = useStatus()
-  const elsewhere = !!status?.external || !!status?.sglang
+  // An NVIDIA server keeps the setup open: installing and loading are its steps there.
+  const elsewhere = (!!status?.external || !!status?.sglang) && !status?.nvidia_only
   if (status && elsewhere !== external) setExternal(elsewhere)
   const chats = useChats(["pool", "map", "search", "project", "projects"].includes(route.page))
   const now = stateOf(status, error)
@@ -149,9 +151,10 @@ export default function App({ name, session, reloadSession }: { name: string; se
     },
     tone: now.tone,
     blocked:
-      now.key === "stopped" ? <Empty title="Server is stopped">Start the engine to load the model into GPU memory.<div><button className="btn btn-primary mt-4" onClick={() => control("start")}>Start Server</button></div></Empty>
-      : now.key === "failed" ? <Empty title="Engine failed to start" tone="var(--err)">The logs say why.<div><button className="btn mt-4" onClick={() => setPage("logs")}>Open Logs</button></div></Empty>
-      : now.key === "starting" ? <Empty title={`${now.text} the engine…`} tone="var(--warn)">This takes about a minute.</Empty>
+      status && noEngine(status) ? <Empty title="No engine yet">Install SGLang to run a model on this card.<div><a className="btn btn-primary mt-4 inline-block" href="/setup/engine">Install the engine</a></div></Empty>
+      : now.key === "stopped" ? <Empty title="Server is stopped">Start the engine to load the model into GPU memory.<div><button className="btn btn-primary mt-4" onClick={() => control("start")}>Start Server</button></div></Empty>
+      : now.key === "failed" ? <Empty title="Engine failed to start" tone="var(--err)"><span className="block max-w-[640px] mx-auto break-words">{status?.crash?.includes("fp8 dtypes") ? "This card cannot run this model's FP8 format. Load another model." : status?.crash ?? "The logs say why."}</span><span className="flex justify-center gap-2 mt-4">{status?.sglang && /memory/i.test(status.crash ?? "") && <a className="btn btn-primary" href="/settings/memory">Change memory settings</a>}{status?.sglang && <a className="btn" href="/models">Choose a model</a>}<button className="btn" onClick={() => setPage("logs")}>Open Logs</button></span></Empty>
+      : now.key === "starting" ? <Empty title={`${now.text} the engine…`} tone="var(--warn)">{status?.boot ? "Its progress is at the top of the page." : "A large model takes a few minutes."}</Empty>
       : null,
   }
 
@@ -177,6 +180,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
         <Rail page={page} project={opened || project} chats={chats.chats} status={status} now={now} search={() => setPalette("")} go={setPage} setProject={(name) => navigate(to("project", name))} />
 
         <main id="canvas" className="min-w-0 min-h-0 overflow-auto" style={{ background: "var(--bg-canvas)" }}>
+          {status?.boot && now.key === "starting" && !wizard && <BootStrip boot={status.boot} />}
           {status && !wizard && page !== "models" && <DownloadLine status={status} apply={(changes, title) => ui.apply(changes, title)} />}
           {page === "search" && <Search chats={chats.chats} open={record} setOpen={setRecord} />}
           {page === "projects" && !opened && <Projects chats={chats.chats} />}

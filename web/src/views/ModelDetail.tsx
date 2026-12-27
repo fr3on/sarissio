@@ -8,10 +8,10 @@ import { ModelTags } from "@/components/ModelTags"
 import { SERVED, snippet, type Snippet } from "@/lib/agents"
 import { k } from "@/lib/format"
 import { navigate, to } from "@/lib/router"
-import { remote, type Status } from "@/lib/studio"
+import { AMD_ONLY, remote, type Status } from "@/lib/studio"
 import type { Ui } from "@/App"
 import { Fetch, useCatalog } from "./Catalog"
-import { CopyDownload, gigabytes, modelName, useNvidia, vision, type Nvidia } from "./Models"
+import { FitNote, NvidiaFetch, gigabytes, modelName, useNvidia, vision, type Nvidia } from "./Models"
 
 const TABS: [Snippet, string][] = [["openai", "OpenAI"], ["opencode", "opencode"], ["anthropic", "Anthropic"], ["claude", "Claude Code"]]
 
@@ -130,6 +130,7 @@ function Offered({ file, status, back }: { file: string; status: Status; back: R
 
 /** A listed NVIDIA model that is not on the server: what it is, its saved card, and how to get it. */
 function Listed({ m, status, back }: { m: Nvidia; status: Status; back: ReactNode }) {
+  const catalog = useCatalog()
   const card = useCard(m.repo)
   const url = `https://huggingface.co/${m.repo}`
   const [owner, name] = m.repo.split("/")
@@ -150,13 +151,14 @@ function Listed({ m, status, back }: { m: Nvidia; status: Status; back: ReactNod
             <div className="mono text-[11.5px]" style={{ color: "var(--ink-mut)" }}>{owner} · NVIDIA · SGLang</div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-[22px] font-semibold tracking-[-0.025em] m-0 break-all">{name}</h1>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ color: "var(--ink-sec)", background: "var(--bg-hover)" }}>Not downloaded</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11.5px] font-medium" style={{ color: "var(--ink-sec)", background: "var(--bg-hover)" }}>{m.installed ? "On disk" : "Not downloaded"}</span>
             </div>
             <ModelTags model={m} />
+            {m.fit && <div className="mt-2 text-[11.5px]" style={{ color: "var(--ink-mut)" }}><FitNote fit={m.fit} />{m.fit.why}</div>}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <a href={url} target="_blank" rel="noreferrer" className="btn">Open on Hugging Face</a>
-            {status.sglang ? <CopyDownload repo={m.repo} primary /> : <span className="text-[12px]" style={{ color: "var(--ink-mut)" }}>Needs an NVIDIA card</span>}
+            {status.sglang || status.nvidia_only ? <NvidiaFetch m={m} catalog={catalog} primary /> : <span className="text-[12px]" style={{ color: "var(--ink-mut)" }}>Needs an NVIDIA card</span>}
           </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 mt-5 pt-5 b-t gap-y-4 gap-x-6">
@@ -288,7 +290,7 @@ export function ModelDetail({ file, status, ui }: { file: string; status: Status
                 {!status.sglang && <button className="btn btn-danger" onClick={remove}>Remove</button>}
                 {decides
                   ? <button className="btn btn-primary" onClick={() => ui.apply({ second: m.file }, `Add ${m.file} to the mix?`)}>Add to mix</button>
-                  : <button className="btn btn-primary" onClick={() => ui.apply({ model: m.file }, `Load ${m.file}?`)}>Load on server</button>}
+                  : <button className="btn btn-primary" onClick={() => (status.nvidia_only && !status.sglang ? ui.toast(AMD_ONLY) : ui.apply({ model: m.file }, `Load ${m.file}?`))}>Load on server</button>}
               </>
             )}
           </div>

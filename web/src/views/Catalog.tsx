@@ -3,7 +3,7 @@ import { type Tagged } from "@/components/ModelTags"
 import { remote } from "@/lib/studio"
 import { gigabytes } from "./Models"
 
-export type Published = Tagged & { repo: string; file: string; bytes: number; installed: boolean }
+export type Published = Tagged & { repo: string; file: string; bytes: number; installed: boolean; folder?: boolean }
 type Download = { file: string | null; bytes?: number; got?: number; state?: "running" | "ok" | "failed" | "stopped"; error?: string }
 
 /** The models published under huggingface.co/sarissio, and the download in hand. */
@@ -38,7 +38,7 @@ export function useCatalog() {
 
   async function start(model: Published) {
     setError("")
-    const r = await remote<{ error?: string }>("hub", { do: "download", repo: model.repo, file: model.file })
+    const r = await remote<{ error?: string }>("hub", model.folder ? { do: "download-model", repo: model.repo } : { do: "download", repo: model.repo, file: model.file })
     if (r.error) return setError(r.error)
     await follow()
   }

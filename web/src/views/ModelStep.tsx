@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { remote, type Settings, type Status } from "@/lib/studio"
+import { AMD_ONLY, remote, type Settings, type Status } from "@/lib/studio"
 import { Fetch, type useCatalog } from "./Catalog"
 import { gigabytes } from "./Models"
 
@@ -111,9 +111,9 @@ export function DownloadLine({ status, apply }: { status: Status; apply: (change
         <span className="flex-1 min-w-0"><b>Downloading {name}</b> <span style={{ color: "var(--ink-mut)" }}>{done}%</span><Meter share={done} /></span>
       ) : (
         <>
-          <span className="flex-1 min-w-0"><b>{name} is ready</b> <span style={{ color: "var(--ink-mut)" }}>{decides ? "Adding it" : "Switching"} restarts the engine.</span></span>
+          <span className="flex-1 min-w-0"><b>{name} is ready</b> <span style={{ color: "var(--ink-mut)" }}>{status.nvidia_only && !status.sglang ? AMD_ONLY : `${decides ? "Adding it" : "Switching"} restarts the engine.`}</span></span>
           <button className="btn btn-sm" onClick={() => { localStorage.setItem(DISMISSED, file); setDismissed(file) }}>Not now</button>
-          <button className="btn btn-sm btn-primary" onClick={() => (decides ? apply({ second: file }, `Add ${name} to the mix?`) : apply({ model: file }, `Switch to ${name}?`))}>{decides ? "Add to mix" : "Switch to it"}</button>
+          {!(status.nvidia_only && !status.sglang) && <button className="btn btn-sm btn-primary" onClick={() => (decides ? apply({ second: file }, `Add ${name} to the mix?`) : apply({ model: file }, `Switch to ${name}?`))}>{decides ? "Add to mix" : "Switch to it"}</button>}
         </>
       )}
     </div>

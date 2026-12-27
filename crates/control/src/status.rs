@@ -108,11 +108,24 @@ pub fn status(paths: &Paths) -> Result<Json> {
         ]);
         services.push((name.to_owned(), json));
     }
+    // A model server that dies and is started again looks forever like one that is starting.
+    let crash = if !external && engine.is_none() { crashed() } else { None };
     Ok(obj([
+        ("crash", crash.map_or(Json::Null, s)),
+        (
+            "boot",
+            if sglang && !external {
+                crate::boot::stage()
+            } else {
+                Json::Null
+            },
+        ),
         ("gpu", gpu::read()),
         ("cards", Json::Number(crate::settings::cards().to_string())),
         ("host", host()),
         ("external", Json::Bool(external)),
+        // Radiance's models can be downloaded here, but not run.
+        ("nvidia_only", Json::Bool(gpu::nvidia_only())),
         ("sglang", Json::Bool(sglang)),
         // The longest request the loaded model takes.
         (
@@ -177,6 +190,43 @@ fn host() -> Json {
         ("used", n(used)),
         ("total", n(total)),
     ])
+}
+
+/// Why the model server last died, when systemd has had to restart it or has given up.
+fn crashed() -> Option<String> {
+    let now = service(ENGINE_UNIT).ok()?;
+    if now.state != "failed" && matches!(now.restarts.as_str(), "" | "0") {
+        return None;
+    }
+    let said = run(
+        "journalctl",
+        &[
+            "--user",
+            "-u",
+            ENGINE_UNIT,
+            "--since",
+            "-15min",
+            "-g",
+            r#"(Error|Exception)(: |\(")"#,
+            "-n",
+            "1",
+            "-o",
+            "cat",
+            "--no-pager",
+        ],
+    )
+    .unwrap_or_default();
+    Some(error_in(&said).unwrap_or_else(|| "The logs say why.".to_owned()))
+}
+
+/// The error in a log line, without what the engine puts before it.
+fn error_in(line: &str) -> Option<String> {
+    let line = line.lines().last()?.trim();
+    let at = ["Error: ", "Exception: ", "Error(\"", "Exception(\""]
+        .iter()
+        .find_map(|m| line.find(m))?;
+    let start = line[..at].rfind(' ').map_or(0, |space| space + 1);
+    Some(line[start..].chars().take(400).collect())
 }
 
 pub fn config(paths: &Paths) -> Result<Json> {
@@ -244,6 +294,19 @@ pub fn model_files(paths: &Paths) -> Result<Json> {
         ),
         ("abilities".into(), abilities),
     ]))
+}
+
+#[cfg(test)]
+mod crash_tests {
+    #[test]
+    fn the_error_is_read_out_of_a_log_line() {
+        let line = "[2026-12-27 10:22:02] RuntimeError: Not enough GPU memory. Try: (1) less";
+        assert_eq!(
+            super::error_in(line).unwrap(),
+            "RuntimeError: Not enough GPU memory. Try: (1) less"
+        );
+        assert_eq!(super::error_in("Loading weights"), None);
+    }
 }
 
 #[cfg(test)]

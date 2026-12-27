@@ -138,6 +138,11 @@ pub fn read() -> Json {
     Json::Object(fields.map(|(k, v)| (k.to_owned(), v)).into())
 }
 
+/// An NVIDIA card and no AMD one.
+pub fn nvidia_only() -> bool {
+    !nvidia().is_empty() && amd().is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

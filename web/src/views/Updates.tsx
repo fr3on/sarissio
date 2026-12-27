@@ -162,7 +162,8 @@ export function Updates({ status, children }: { status: Status; children?: React
 
   return (
     <>
-      {!status.external && <Engines started={() => { sessionStorage.setItem(KIND, "engine"); watch(); void load() }}>{updateRow}</Engines>}
+      {/* A server with no engine yet counts as external, and this is where one is installed. */}
+      <Engines started={() => { sessionStorage.setItem(KIND, "engine"); watch(); void load() }}>{status.external ? null : updateRow}</Engines>
       {running || result ? (
 
         <Group title={running ? "Installing" : result === "ok" ? "Updated" : "The update failed"}
