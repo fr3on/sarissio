@@ -7,10 +7,10 @@ import type { State } from "@/shell/state"
 /** The pages that have their own place in the bar; the rest are named there while open. */
 const BAR: Page[] = ["overview", "requests", "models"]
 
-type Props = { page: Page; now: State; canStart: boolean; start: () => void; confirm: (verb: "stop" | "restart") => void }
+type Props = { page: Page; now: State; canStart: boolean; external: boolean; start: () => void; confirm: (verb: "stop" | "restart") => void }
 
 /** On a phone: a floating bar, with every page and the engine controls in a sheet above it. */
-export function MobileNav({ page, now, canStart, start, confirm }: Props) {
+export function MobileNav({ page, now, canStart, external, start, confirm }: Props) {
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [page])
   useEffect(() => {
@@ -37,7 +37,7 @@ export function MobileNav({ page, now, canStart, start, confirm }: Props) {
                 <a key={id} href={to(id)} aria-current={page === id ? "page" : undefined} className="mob-tile" onClick={() => setOpen(false)}><Icon size={18} />{label}</a>
               ))}
               {canStart && <button className="mob-tile" onClick={act(start)}><Play size={18} />Start</button>}
-              {running && (
+              {running && !external && (
                 <>
                   <button className="mob-tile" disabled={now.key === "starting"} onClick={act(() => confirm("restart"))}><RotateCw size={18} />Restart</button>
                   <button className="mob-tile" onClick={act(() => confirm("stop"))}><Square size={18} />Stop</button>

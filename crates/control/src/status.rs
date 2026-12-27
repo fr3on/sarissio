@@ -9,9 +9,10 @@ use sarissio_common::install::ENGINE_UNIT;
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, s};
 
+use crate::client::fetch;
 use crate::engine::{engine_stats, gateway_status, models};
 use crate::paths::Paths;
-use crate::settings::settings;
+use crate::settings::{external, settings};
 use crate::system::{disk, read, run, service};
 use crate::{Result, UNITS};
 
@@ -39,9 +40,19 @@ fn abilities(paths: &Paths, file: &str) -> (Json, Json) {
 pub fn status(paths: &Paths) -> Result<Json> {
     let value = settings(paths)?;
     let gateway = gateway_status(paths, &value);
-    let models = models(paths).into_iter().map(|(file, bytes)| {
+    let sglang = crate::sglang::used(paths);
+    let found = if sglang {
+        crate::sglang::models(paths)
+    } else {
+        models(paths)
+    };
+    let models = found.into_iter().map(|(file, bytes)| {
         let (note, from) = MODELS.iter().find(|m| m.0 == file).map_or(("", ""), |m| (m.1, m.2));
-        let path = paths.engine_dir.join(&file);
+        let path = if sglang {
+            crate::sglang::folder(paths).join(&file)
+        } else {
+            paths.engine_dir.join(&file)
+        };
         let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
         let modified = modified
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -75,9 +86,20 @@ pub fn status(paths: &Paths) -> Result<Json> {
             ("modified", n(modified)),
         ])
     });
+    let external = external(paths);
+    // An engine run by hand has no /stats and no service: whether it answers is all there is.
+    let served = (external || sglang) && fetch(&paths.engine, "/v1/models", None, Duration::from_secs(5)).is_some();
+    let engine = match engine_stats(paths) {
+        None if served => Some(obj([("running", n(0))])),
+        stats => stats,
+    };
     let mut services = Vec::new();
     for (name, unit) in UNITS {
-        let v = service(unit)?;
+        let mut v = service(unit)?;
+        if external {
+            let up = if name == "engine" { served } else { gateway.is_some() };
+            v.state = if up { "active" } else { "inactive" }.into();
+        }
         let json = obj([
             ("state", s(v.state)),
             ("boot", Json::Bool(v.boot)),
@@ -90,11 +112,29 @@ pub fn status(paths: &Paths) -> Result<Json> {
         ("gpu", gpu::read()),
         ("cards", Json::Number(crate::settings::cards().to_string())),
         ("host", host()),
-        ("engine", engine_stats(paths).unwrap_or(Json::Null)),
+        ("external", Json::Bool(external)),
+        ("sglang", Json::Bool(sglang)),
+        // The longest request the loaded model takes.
+        (
+            "limit",
+            if sglang {
+                n(crate::sglang::longest(paths, &value.model))
+            } else {
+                Json::Null
+            },
+        ),
+        ("engine", engine.unwrap_or(Json::Null)),
         ("gateway", gateway.unwrap_or(Json::Null)),
         ("settings", value.json()),
         ("models", Json::Array(models.collect())),
-        ("disk", disk(&paths.engine_dir)),
+        (
+            "disk",
+            disk(&if sglang {
+                crate::sglang::folder(paths)
+            } else {
+                paths.engine_dir.clone()
+            }),
+        ),
         ("versions", obj([("gateway", s(env!("CARGO_PKG_VERSION")))])),
         ("services", Json::Object(services)),
         ("address", s(value.listen.clone())),
@@ -140,8 +180,14 @@ fn host() -> Json {
 }
 
 pub fn config(paths: &Paths) -> Result<Json> {
+    // SGLang has no settings file of its own: its service says what it was started with.
+    let engine_file = if crate::sglang::used(paths) {
+        crate::sglang::service_file()
+    } else {
+        paths.yaml.clone()
+    };
     let files = Json::Array(vec![
-        s(paths.yaml.display().to_string()),
+        s(engine_file.display().to_string()),
         s(paths.env.display().to_string()),
     ]);
     let said = run(
@@ -170,7 +216,7 @@ pub fn config(paths: &Paths) -> Result<Json> {
         ("kv", gib("vram_kv").map_or(Json::Null, n)),
     ]);
     Ok(obj([
-        ("engine", s(read(&paths.yaml)?)),
+        ("engine", s(read(&engine_file)?)),
         ("gateway", s(read(&paths.env)?)),
         ("files", files),
         ("memory", memory),

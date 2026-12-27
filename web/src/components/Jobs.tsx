@@ -5,7 +5,7 @@ import type { Status } from "@/lib/studio"
 export type Job = { id: number; args: { settings: Record<string, unknown>; rehearse?: boolean }; state: "queued" | "running" | "done" | "restored" | "failed" | "busy"; message: string; seconds: number }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
-const WORDS: Record<string, string> = { seqs: "agents", context: "context", model: "model", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model", spare: "room for chats", room: "chat memory" }
+const WORDS: Record<string, string> = { seqs: "agents", context: "context", model: "model", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", second: "decision model", spare: "room for chats", room: "chat memory", share: "GPU memory share", tp: "cards" }
 
 // Changes only the gateway reads; anything else restarts the engine.
 const GATEWAY = ["threshold", "listen", "timeout", "auth"]

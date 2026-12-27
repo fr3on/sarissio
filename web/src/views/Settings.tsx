@@ -14,7 +14,7 @@ import { Updates } from "./Updates"
 import type { Session } from "@/lib/api"
 import type { Theme, Ui } from "@/App"
 
-const SECTIONS = [["engine", "Engine"], ["memory", "GPUs & Memory"], ["network", "Network"], ["import", "Sync & Import"], ["versions", "Updates"], ["config", "Config File"]] as const
+const SECTIONS = [["engine", "Engine"], ["memory", "GPUs & Memory"], ["network", "Network"], ["import", "Sync & Import"], ["config", "Config File"]] as const
 export type Section = (typeof SECTIONS)[number][0]
 
 // What the gateway passes on to the engine; the rest it refuses.
@@ -30,7 +30,7 @@ const APIS = [
   ["Health and metrics", "/health", "Also /metrics for Prometheus", true],
 ] as const
 
-const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats", room: "chat memory", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", https: "HTTPS", second: "decision model" }
+const NAMES: Record<keyof Values, string> = { model: "model", cache: "cache precision", guess: "guess-ahead", split: "split mode", spare: "room for chats", room: "chat memory", context: "context", seqs: "agents", headroom: "memory free", threshold: "cleanup", listen: "address", timeout: "timeout", keepalive: "heartbeat", auth: "API key", https: "HTTPS", second: "decision model", share: "GPU memory share", tp: "cards" }
 const shown = (key: keyof Values, v: Values[keyof Values]) =>
   key === "context" ? k(v as number) : key === "room" ? (v ? k(v as number) : "automatic") : key === "threshold" ? `${Math.round((v as number) * 100)}%` : key === "headroom" ? `${v} MiB` : key === "timeout" || key === "keepalive" ? `${v}s` : key === "auth" || key === "https" ? (v ? "on" : "off") : String(v)
 
@@ -175,10 +175,10 @@ function Choices({ title, help, value, shown, min, max, step, picks, note, foot,
   )
 }
 
-function AgentsAtOnce({ value, model, pool, set }: { value: number; model: string; pool: number; set: (seqs: number) => void }) {
+function AgentsAtOnce({ value, model, pool, most = 32, set }: { value: number; model: string; pool: number; most?: number; set: (seqs: number) => void }) {
   const measured = MEASURED[model]
   return <Choices title="Agents at once" help="More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone."
-    value={value} shown={String} min={1} max={32} step={1} picks={[16, 20, 24, 32]} set={set}
+    value={value} shown={String} min={1} max={most} step={1} picks={most > 32 ? [16, 32, 48, 64] : [16, 20, 24, 32]} set={set}
     note={(n) => measured ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
     foot={measured && "Measured on one Radeon AI PRO R9700 with this model, in short requests."} />
 }
@@ -234,9 +234,9 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
         <div className="flex items-end justify-between gap-4 flex-wrap mb-4">
           <div>
             <h1 className="text-[20px] font-semibold tracking-[-0.025em] m-0">Settings</h1>
-            <p className="text-[12.5px] mt-0.5 mb-0" style={{ color: "var(--ink-mut)" }}>Applying an engine change restarts it for about a minute, and undoes it if the model cannot answer.</p>
+            {!status.external && <p className="text-[12.5px] mt-0.5 mb-0" style={{ color: "var(--ink-mut)" }}>Applying an engine change restarts it for about a minute, and undoes it if the model cannot answer.</p>}
           </div>
-          <a href="/setup" className="btn btn-sm">Setup wizard</a>
+          {!status.external && !status.sglang && <a href="/setup" className="btn btn-sm">Setup wizard</a>}
         </div>
         <nav className="flex items-center gap-1 overflow-x-auto" aria-label="Settings sections">
           {SECTIONS.map(([id, name]) => (
@@ -254,20 +254,48 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
       <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
         <div className="xl:col-span-8 px-7 py-6 min-w-0 b-b xl:border-b-0 xl:border-r">
           {/* Every section stays mounted, so edits survive moving between them. */}
-          <div hidden={section !== "engine"} className="space-y-5">
-            <Group title="Serving" help="How the engine shares the card. A change restarts it.">
+          {status.sglang && (
+            <div hidden={section !== "config"}>
+              <Group title="SGLang service" help="Sarissio writes this from your settings; change them under Engine and GPUs & Memory.">
+                <pre className="m-0 p-5 mono text-[11px] leading-[1.7] whitespace-pre-wrap break-all" style={{ color: "var(--ink-sec)" }}>{config?.engine || "Reading…"}</pre>
+              </Group>
+            </div>
+          )}
+          {status.external && ["memory", "config"].includes(section) && (
+            <Group title="Engine run outside Sarissio" help="This server has its own model engine, such as SGLang.">
+              <div className="p-5 text-[12.5px]" style={{ color: "var(--ink-sec)" }}>
+                Sarissio passes requests to it, and shows them under Requests. Its model and settings are changed where it was started.
+              </div>
+            </Group>
+          )}
+          {section === "engine" && <div className="space-y-5"><Updates status={status}>
+          {!status.external && <>
+            {status.sglang ? (
+              <Group title="Serving" help="How the engine shares the card. A change restarts it.">
+                <AgentsAtOnce value={value.seqs} model={String(value.model)} pool={pool} most={64} set={(seqs) => set({ seqs })} />
+                <Row title="Largest request" help={value.context > 262144 ? "512k is past the 256k this model was trained on. It is stretched to fit, which can weaken answers, in short chats too." : status.limit && status.limit < 524288 ? `The longest one chat can grow. This model goes up to ${k(status.limit)}.` : "The longest one chat can grow. Past 256k, some models are stretched to fit."}>
+                  <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} off={[131072, 262144, 524288].filter((n) => !!status.limit && n > status.limit)} />
+                </Row>
+                <Row title={<>Cache precision<span className="ml-1.5 text-[10.5px] font-normal rounded-[5px] b-all px-1.5" style={{ color: "var(--ink-mut)" }}>i8: AMD only</span></>} help="bf16 is more exact and takes about twice the cache memory.">
+                  <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["", "Automatic"], ["i8", "i8"], ["fp8", "FP8"], ["bf16", "bf16"]]} off={["i8"]} />
+                </Row>
+                <Row title={<>Guess-ahead tokens<span className="ml-1.5 text-[10.5px] font-normal rounded-[5px] b-all px-1.5" style={{ color: "var(--ink-mut)" }}>AMD only for now</span></>} help="Can speed up repeated text, such as code edits.">
+                  <Seg value={0} onChange={() => {}} options={[[0, "Off"], [2, "2"], [4, "4"], [7, "7"], [8, "8"]]} off={[2, 4, 7, 8]} />
+                </Row>
+              </Group>
+            ): <Group title="Serving" help="How the engine shares the card. A change restarts it.">
               <AgentsAtOnce value={value.seqs} model={String(value.model)} pool={pool} set={(seqs) => set({ seqs })} />
               <Row title="Largest request" help="The longest one chat can grow. A model trained on less keeps its own limit.">
                 <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} />
               </Row>
-              <Row title="Cache precision" help="bf16 is more exact and takes about twice the cache memory.">
-                <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["i8", "i8"], ["bf16", "bf16"]]} />
+              <Row title={<>Cache precision<span className="ml-1.5 text-[10.5px] font-normal rounded-[5px] b-all px-1.5" style={{ color: "var(--ink-mut)" }}>FP8: NVIDIA only</span></>} help="bf16 is more exact and takes about twice the cache memory.">
+                <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["i8", "i8"], ["fp8", "FP8"], ["bf16", "bf16"]]} off={["fp8"]} />
               </Row>
               <Row title="Guess-ahead tokens" help={value.guess < 0 ? "The engine chooses. Guessing can speed up repeated text, such as code edits." : "Can speed up repeated text, such as code edits. 0 turns it off. Inkling-2 needs 7."}>
                 <Seg value={value.guess} onChange={(guess) => set({ guess })} options={[[0, "Off"], [2, "2"], [4, "4"], [7, "7"], [8, "8"]]} />
               </Row>
-            </Group>
-            <Group title="Lifecycle & appearance" help="Cleanup, startup and the look of this app.">
+            </Group>}
+            <Group title="Behaviour" help="Cleanup, startup and the look of this app.">
               <Choices title="Clean old chat content" help="Past this much of the context, old thinking and repeated tool output are removed."
                 value={Math.round(value.threshold * 100)} shown={(n) => `${n}%`} min={20} max={100} step={5} picks={[25, 40, 60, 100]} set={(n) => set({ threshold: n / 100 })}
                 note={(n) => n === 100 ? "only when full" : `after ${k((value.context * n) / 100)} in a chat`} />
@@ -282,16 +310,32 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                 </label>
               </Row>
             </Group>
-          </div>
+          </>}
+          </Updates></div>}
 
-          <div hidden={section !== "memory"} className="space-y-5">
+          <div hidden={status.external || section !== "memory"} className="space-y-5">
             <Group title="Cluster devices" help="One GPU detected. Splitting and balance appear with a second card.">
-              <Row title={gpuCard.name} help={status.gpu ? `${gb(status.gpu.used)} of ${gb(status.gpu.total)} GB in use. The engine reserves it all.` : "No reading."}>
+              <Row title={gpuCard.name} help={status.gpu ? `${gb(status.gpu.used)} of ${gb(status.gpu.total)} GB in use. ${status.sglang ? "SGLang holds its share of it." : "The engine reserves it all."}` : "No reading."}>
                 <label className="switch" title="The only card cannot be switched off"><input type="checkbox" checked disabled readOnly aria-label="Use this card" /><span className="switch-track" style={{ opacity: 0.6 }}><span className="switch-knob" /></span></label>
                 <Mono>{status.gpu ? `${status.gpu.busy}% · ${status.gpu.temp}°C · ${status.gpu.watts}W` : "no reading"}</Mono>
               </Row>
             </Group>
-            <Group title="Partitioning & headroom" help="How the card is shared.">
+            {status.sglang ? (
+            <Group title="Partitioning & headroom" help="How the card is shared. A change restarts SGLang.">
+              {(status.cards ?? 1) < 2
+                ? <SplitMode cards={1} second={false} value="" set={() => {}} />
+                : (
+                  <Row title="Cards for the model" help="One model spread over this many cards.">
+                    <Seg value={value.tp} onChange={(tp) => set({ tp })} options={([[1, "1"], [2, "2"], [4, "4"], [8, "8"]] as [number, string][]).filter(([n]) => n <= (status.cards ?? 1))} />
+                  </Row>
+                )}
+              <Row title="Share of the card" help="How much of its memory SGLang may take. More holds more chats. Automatic suits most servers.">
+                <Seg value={value.share} onChange={(share) => set({ share })} options={[[0, "Automatic"], [70, "70%"], [80, "80%"], [90, "90%"]]} />
+              </Row>
+              <Row title="Token pool" help="Shared by all agents, including chats kept for later."><Mono>{pool ? `${k(pool)} tokens` : "—"}</Mono></Row>
+              <Row title="Pool per slot" help={`The pool divided by ${current.seqs} slots.`}><Mono>{pool ? `${k(pool / current.seqs)} tokens` : "—"}</Mono></Row>
+            </Group>
+            ) : <Group title="Partitioning & headroom" help="How the card is shared.">
               <SplitMode cards={status.cards ?? 1} second={!!value.second} value={value.split} set={(split) => set({ split })} />
               {value.second && value.split !== "each" && (
                 <Row title="Room for chats" help="Chat memory of the first model when a second shares its card. Automatic takes what is spare; a custom amount is refused if a model no longer fits.">
@@ -312,7 +356,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               </Row>
               <Row title="Token pool" help="Shared by all agents, including chats kept for later."><Mono>{pool ? `${k(pool)} tokens` : "no reading"}</Mono></Row>
               <Row title="Pool per slot" help={`The pool divided by ${current.seqs} slots.`}><Mono>{pool ? `${k(pool / current.seqs)} tokens` : "no reading"}</Mono></Row>
-            </Group>
+            </Group>}
           </div>
 
           <div hidden={section !== "network"} className="space-y-5">
@@ -367,11 +411,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             )}
           </div>
 
-          <div hidden={section !== "versions"} className="space-y-5">
-            {section === "versions" && <Updates status={status} />}
-          </div>
-
-          <div hidden={section !== "config"} className="space-y-5">
+          <div hidden={status.external || status.sglang || section !== "config"} className="space-y-5">
             {config?.error && <div style={{ color: "var(--err)" }}>{config.error}</div>}
             {config && !config.error && [config.engine, config.gateway].map((text, i) => (
               <Group key={i} title={config.files[i].split("/").pop() ?? ""} help={config.files[i]}
@@ -384,6 +424,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
 
         <aside className="xl:col-span-4 px-5 py-6 min-w-0 flex flex-col gap-2.5" style={{ background: "var(--bg-subtle)" }}>
           <ConfigCards
+            external={status.external}
             host={status.host}
             samples={props.samples}
             graphics={status.gpu?.busy ?? null}
@@ -391,11 +432,12 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
             edited={"model" in changes}
             pending={changed.length}
             tiles={[["context", k(value.context), "context" in changes], ["agents at once", String(value.seqs), "seqs" in changes], ["tokens each", pool ? k(pool / current.seqs) : "—"]]}
-            memory={{ total: card || 0, parts: rest === null ? null : [["Model", weights!, "var(--accent)"], ["Token cache", cache!, "var(--ok)"], ["Buffers & free", rest, "var(--warn)"]] }}
-            server={[["Token pool", pool ? k(pool) : "—"], ["Active GPUs", `1× ${gpuCard.short}`], ["Split mode", (status.cards ?? 1) < 2 ? "single card" : SPLITS.find((m) => m.id === value.split)?.name ?? "automatic", "split" in changes], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
+            note={status.sglang ? "In use now." : undefined}
+            memory={status.sglang ? { total: card || 0, parts: status.gpu ? [["In use", status.gpu.used / 2 ** 30, "var(--accent)"], ["Free", card - status.gpu.used / 2 ** 30, "var(--warn)"]] : null } : { total: card || 0, parts: rest === null ? null : [["Model", weights!, "var(--accent)"], ["Token cache", cache!, "var(--ok)"], ["Buffers & free", rest, "var(--warn)"]] }}
+            server={status.external ? [["Listen address", value.listen], ["API key", value.auth ? "required" : "off"]] : status.sglang ? [["Token pool", pool ? k(pool) : "—"], ["Active GPUs", `${value.tp}× ${gpuCard.short}`], ["Share of card", value.share ? `${value.share}%` : "automatic", "share" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]] : [["Token pool", pool ? k(pool) : "—"], ["Active GPUs", `1× ${gpuCard.short}`], ["Split mode", (status.cards ?? 1) < 2 ? "single card" : SPLITS.find((m) => m.id === value.split)?.name ?? "automatic", "split" in changes], ["Memory left free", `${value.headroom} MiB`, "headroom" in changes], ["Listen address", value.listen, "listen" in changes], ["API key", value.auth ? "required" : "off", "auth" in changes]]}
             hardware={parts}
           />
-          <div className="pt-4 b-t flex flex-col gap-2.5">
+          {!status.external && <div className="pt-4 b-t flex flex-col gap-2.5">
             <Label>Config & tools</Label>
             <div className="text-[12px]" style={{ color: changed.length ? "var(--warn)" : "var(--ink-mut)" }}>
               {changed.length ? `Pending: ${changed.map((key) => `${NAMES[key]} ${shown(key, changes[key]!)}`).join(" · ")}` : "All values match the running server."}
@@ -404,11 +446,11 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
               <a className="btn btn-sm" href="/settings/config">View config files</a>
               <button className="btn btn-sm" disabled={!config || !!config.error} onClick={() => ui.copy(`${config!.engine}\n\n${config!.gateway}`, "Config copied")}>Copy config</button>
             </div>
-          </div>
+          </div>}
         </aside>
       </div>
 
-      {(changed.length > 0 || rehearse || ["engine", "memory", "network"].includes(section)) && (
+      {!status.external && (changed.length > 0 || rehearse || ["engine", "memory", "network"].includes(section)) && (
         <div className={`save-bar ${changed.length || rehearse ? "" : "idle"} sticky bottom-0 px-7 py-3 b-t flex items-center justify-between gap-4 flex-wrap`} style={{ background: "var(--bg-canvas)" }}>
           <span className="flex items-center gap-3 flex-wrap">
             <label className="flex items-center gap-2 text-[12px] cursor-pointer" style={{ color: "var(--ink-sec)" }}>

@@ -12,6 +12,11 @@ pub fn fetch(address: &str, path: &str, body: Option<&str>, limit: Duration) -> 
 }
 
 pub fn fetch_as(address: &str, path: &str, body: Option<&str>, limit: Duration, key: &str) -> Option<Json> {
+    Json::parse(&text(address, path, body, limit, key)?)
+}
+
+/// The same call, for an answer that is not JSON.
+pub fn text(address: &str, path: &str, body: Option<&str>, limit: Duration, key: &str) -> Option<String> {
     let auth = if key.is_empty() {
         String::new()
     } else {
@@ -35,5 +40,5 @@ pub fn fetch_as(address: &str, path: &str, body: Option<&str>, limit: Duration, 
     head.split_whitespace()
         .nth(1)?
         .starts_with('2')
-        .then(|| Json::parse(body))?
+        .then(|| body.to_owned())
 }

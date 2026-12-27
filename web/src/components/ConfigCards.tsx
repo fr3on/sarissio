@@ -44,7 +44,11 @@ function Use({ name, value, samples, pick, max }: { name: string; value: string;
 }
 
 /** The right column of Settings: the model and three numbers large, the rest in short cards. */
-export function ConfigCards({ model, edited, pending, tiles, memory, server, hardware, host, samples, graphics }: {
+export function ConfigCards({ note, external, model, edited, pending, tiles, memory, server, hardware, host, samples, graphics }: {
+  /** No model or memory split to show: the engine is run elsewhere. */
+  external?: boolean
+  /** What the memory bar shows, when it is not the engine's own report. */
+  note?: string
   samples: Sample[]
   graphics: number | null
   host?: { cpu: number | null; used: number; total: number } | null
@@ -58,6 +62,7 @@ export function ConfigCards({ model, edited, pending, tiles, memory, server, har
 }) {
   return (
     <>
+      {!external && <>
       <div className="cfg-card">
         <div className="flex justify-between items-start gap-2">
           <div className="min-w-0">
@@ -86,10 +91,11 @@ export function ConfigCards({ model, edited, pending, tiles, memory, server, har
                 <span className="mono ml-auto">{gib.toFixed(1)} GiB</span>
               </div>
             ))}
-            <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>As the engine reported when it last started.</div>
+            <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-mut)" }}>{note ?? "As the engine reported when it last started."}</div>
           </>
         )}
       </div>
+      </>}
       <div className="cfg-card">
         <div className="cfg-label">Server</div>
         <Rows rows={server} />

@@ -8,6 +8,7 @@ mod arch;
 mod certificate;
 mod client;
 mod engine;
+mod engines;
 mod hardware;
 mod hub;
 mod keys;
@@ -16,6 +17,7 @@ mod past;
 mod paths;
 mod services;
 mod settings;
+mod sglang;
 mod status;
 mod system;
 mod token;
@@ -53,6 +55,7 @@ fn command(action: &str) -> Option<Command> {
         "token" => token::token,
         "history" => past::past,
         "update" => update::update,
+        "engines" => engines::engines,
         "hub" => hub::hub,
         _ => return None,
     })

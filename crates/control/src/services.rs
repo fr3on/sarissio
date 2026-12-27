@@ -23,6 +23,9 @@ pub fn unit(args: &Json) -> Result<&'static str> {
 
 /// Start, stop or restart one service; refuses to cut requests unless forced.
 pub fn control(paths: &Paths, args: &Json) -> Result<Json> {
+    if crate::settings::external(paths) {
+        return Err("This server's model engine is not managed by Sarissio.".into());
+    }
     let unit = unit(args)?;
     let verb = args.get("verb").and_then(Json::as_str).unwrap_or("");
     if !["start", "stop", "restart"].contains(&verb) {

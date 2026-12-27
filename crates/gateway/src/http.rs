@@ -2,6 +2,7 @@
 //! response bytes as they arrive so streaming keeps working.
 
 use crate::hold::{Gate, Holder};
+use crate::usage::Usage;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::thread;
@@ -152,22 +153,25 @@ pub fn forward(
     upstream: &str,
     request: &Request,
     keep: Option<&mut Vec<u8>>,
+    usage: &mut Usage,
     on_first: &dyn Fn(),
     gate: Option<Gate>,
 ) -> Outcome {
     let mut outcome = Outcome::default();
-    if let Err(e) = relay(client, upstream, request, &mut outcome, keep, on_first, gate) {
+    if let Err(e) = relay(client, upstream, request, &mut outcome, keep, usage, on_first, gate) {
         outcome.error = Some(e);
     }
     outcome
 }
 
+#[allow(clippy::too_many_arguments)] // one call, all of it its own
 fn relay(
     mut client: &Conn,
     upstream: &str,
     request: &Request,
     outcome: &mut Outcome,
     mut keep: Option<&mut Vec<u8>>,
+    usage: &mut Usage,
     on_first: &dyn Fn(),
     gate: Option<Gate>,
 ) -> io::Result<()> {
@@ -212,6 +216,7 @@ fn relay(
             Ok(0) => break Ok(()),
             Ok(n) => {
                 let data = &buffer[..n];
+                usage.feed(data);
                 if let Some(keep) = keep.as_deref_mut().filter(|k| k.len() < KEPT) {
                     keep.extend_from_slice(data);
                 }

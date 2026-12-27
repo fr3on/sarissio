@@ -2,11 +2,12 @@ import { useState, type ReactNode } from "react"
 import { count } from "@/lib/format"
 import { KINDS, type Chat, type Kind } from "@/lib/chats"
 
-export function Seg<T extends string | number>(props: { value: T; options: [T, ReactNode][]; onChange: (v: T) => void }) {
+/** `off` are choices shown but not to be had here. */
+export function Seg<T extends string | number>(props: { value: T; options: [T, ReactNode][]; onChange: (v: T) => void; off?: T[] }) {
   return (
     <div className="seg">
       {props.options.map(([value, label]) => (
-        <button key={value} type="button" className={props.value === value ? "active" : ""} aria-pressed={props.value === value} onClick={() => props.onChange(value)}>
+        <button key={value} type="button" className={props.value === value ? "active" : ""} aria-pressed={props.value === value} disabled={props.off?.includes(value)} onClick={() => props.onChange(value)}>
           {label}
         </button>
       ))}

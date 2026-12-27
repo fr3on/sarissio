@@ -78,6 +78,11 @@ pub fn hardware() -> Result<Json> {
             link(device),
         )
     });
+    // NVIDIA's own tool names its cards; there are no files to look them up by.
+    let name = match gpu::nvidia().into_iter().next() {
+        Some(first) if card.is_none() => first.name,
+        _ => name,
+    };
     let hipcc = run("hipcc", &["--version"]).or_else(|_| run("/opt/rocm/bin/hipcc", &["--version"]));
     let cpu = field(&line("/proc/cpuinfo"), "model name", ':');
     let memory = field(&line("/proc/meminfo"), "MemTotal", ':');

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use sarissio_common::json::Json;
 
 use crate::rewrite::Report;
+use crate::usage::Usage;
 
 const KEPT: usize = 20;
 
@@ -168,6 +169,35 @@ pub fn entry(
         fields.push(("repeats", number(r.repeats_dropped.to_string())));
     }
     fields
+}
+
+/// What the answer itself said replaces the gateway's estimate, whichever engine gave it.
+pub fn counted(fields: &mut Vec<(&'static str, Json)>, usage: &Usage, first_byte: Option<Duration>, total: Duration) {
+    let (Some(context), Some(output)) = (usage.context(), usage.output) else {
+        return;
+    };
+    fields.retain(|f| f.0 != "context" && (usage.streamed || f.0 != "first"));
+    let number = |n: u64| Json::Number(n.to_string());
+    fields.push(("context", number(context)));
+    fields.push(("output", number(output)));
+    for (name, value) in [("cached", usage.cached), ("reasoning", usage.reasoning)] {
+        if let Some(value) = value {
+            fields.push((name, number(value)));
+        }
+    }
+    if !usage.finish.is_empty() {
+        fields.push(("finish", Json::String(usage.finish.clone())));
+    }
+    // A whole answer arrives at once, so its speed is over all the time it took.
+    let waited = if usage.streamed {
+        first_byte.unwrap_or_default()
+    } else {
+        Duration::ZERO
+    };
+    let writing = total.saturating_sub(waited).as_secs_f64();
+    if writing > 0.05 && output > 0 {
+        fields.push(("speed", Json::Number(format!("{:.1}", output as f64 / writing))));
+    }
 }
 
 #[cfg(test)]

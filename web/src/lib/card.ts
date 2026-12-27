@@ -16,5 +16,7 @@ export function useCard() {
     void asked.then((n) => wanted && setName(n))
     return () => { wanted = false }
   }, [])
-  return { name: name || "Graphics card", short: name.split(" ").pop() || "GPU" }
+  // The model number, such as H100 or R9700: NVIDIA ends its names with the kind of memory.
+  const model = name.match(/\b[A-Z]+\d+\w*\b/)?.[0]
+  return { name: name || "Graphics card", short: model || name.split(" ").pop() || "GPU" }
 }

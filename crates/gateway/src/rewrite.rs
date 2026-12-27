@@ -107,6 +107,8 @@ struct Conversation {
 #[derive(Default)]
 pub struct Rewriter {
     conversations: HashMap<u64, Conversation>,
+    /// The model server is SGLang, which takes some settings differently.
+    pub sglang: bool,
     /// Counts requests, to know which conversation was used last.
     clock: u64,
 }
@@ -463,7 +465,7 @@ fn note_hints(api: Api, messages: &mut [Json]) -> usize {
 
 /// Stop thinking from using up the whole reply: leave a quarter of it for the answer. A budget
 /// the client set stands. The responses API has no field for one.
-fn cap_thinking(api: Api, request: &mut Json) {
+fn cap_thinking(api: Api, request: &mut Json, sglang: bool) {
     let number = |value: Option<&Json>| match value {
         Some(Json::Number(n)) => n.parse::<u64>().ok(),
         _ => None,
@@ -489,7 +491,9 @@ fn cap_thinking(api: Api, request: &mut Json) {
         }
         Api::Anthropic => {
             if let Some(mut thinking) = request.get("thinking").cloned() {
-                if kind(&thinking) != "disabled" && thinking.get("budget_tokens").is_none() {
+                // SGLang refuses a budget beside adaptive thinking; Radiance takes it.
+                let refused = sglang && kind(&thinking) == "adaptive";
+                if kind(&thinking) != "disabled" && !refused && thinking.get("budget_tokens").is_none() {
                     thinking.set("budget_tokens", budget);
                     request.set("thinking", thinking);
                 }
@@ -590,7 +594,7 @@ impl Rewriter {
         report.loops = loops;
         report.hints = hinted;
         request.set(api.history(), Json::Array(out));
-        cap_thinking(api, request);
+        cap_thinking(api, request, self.sglang);
         Some(report)
     }
 }
@@ -924,7 +928,7 @@ mod tests {
     fn thinking_leaves_room_for_the_answer() {
         let budget = |api, text: &str| {
             let mut body = parsed(text);
-            cap_thinking(api, &mut body);
+            cap_thinking(api, &mut body, false);
             let mut out = String::new();
             body.write(&mut out);
             out
@@ -935,5 +939,17 @@ mod tests {
         let adaptive = r#"{"max_tokens":8000,"thinking":{"type":"adaptive"}}"#;
         assert!(budget(Api::Anthropic, adaptive).contains(r#""budget_tokens":6000"#));
         assert!(!budget(Api::Anthropic, r#"{"max_tokens":8000}"#).contains("budget"));
+    }
+
+    #[test]
+    fn sglang_gets_no_budget_beside_adaptive_thinking() {
+        let with = |thinking: &str| {
+            let text = format!(r#"{{"max_tokens":8000,"thinking":{{"type":"{thinking}"}}}}"#);
+            let mut request = Json::parse(&text).unwrap();
+            cap_thinking(Api::Anthropic, &mut request, true);
+            request.get("thinking").unwrap().get("budget_tokens").is_some()
+        };
+        assert!(!with("adaptive"));
+        assert!(with("enabled"));
     }
 }

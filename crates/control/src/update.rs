@@ -21,6 +21,9 @@ use crate::Result;
 /// The unit the installer runs in, so that restarting the web app does not end it.
 const UNIT: &str = "sarissio-update";
 const LOG_LINES: usize = 40;
+const SGLANG_LATEST: &str = "https://pypi.org/pypi/sglang/json";
+const SGLANG_RELEASES: &str = "https://api.github.com/repos/sgl-project/sglang/releases?per_page=5";
+const SGLANG_SCRIPT: &str = include_str!("../../../deploy/sglang-update.sh");
 const LATEST: &str = "https://api.github.com/repos/fr3on/sarissio/releases/latest";
 const RELEASES: &str = "https://api.github.com/repos/fr3on/sarissio/releases?per_page=5";
 
@@ -31,8 +34,33 @@ pub fn update(paths: &Paths, args: &Json) -> Result<Json> {
         "check" => check_release(paths),
         "run" => start(paths),
         "changes" => Ok(changelog(paths)),
+        "engine-check" if crate::sglang::used(paths) => check_sglang(paths),
         "engine-check" => check_engine(paths),
+        "engine-run" if crate::sglang::used(paths) => start_sglang(paths),
         "engine-run" => start_engine(paths),
+        // Asked by the updater once a version is installed. Only a version names it: the
+        // program is one this updater put there.
+        "engine-switch" => {
+            let version = args.get("version").and_then(Json::as_str).unwrap_or_default();
+            numbers(&format!("v{version}")).ok_or("no such version")?;
+            let python = paths.data.join("sglang").join(version).join("bin/python");
+            if !python.is_file() {
+                return Err("that version is not installed".into());
+            }
+            let _lock = apply_lock(paths)?;
+            _lock.lock().map_err(|e| format!("lock: {e}"))?;
+            let python = python.display().to_string();
+            if !crate::sglang::used(paths) {
+                // Installed to be used later: only noted.
+                crate::sglang::keep_python(&crate::engines::set_aside(paths), &python)?;
+                return Ok(obj([("restarted_engine", Json::Bool(false))]));
+            }
+            let done = crate::sglang::switch(paths, python)?;
+            if done.get("restored").is_some() {
+                return Err("The model did not answer with the new version; the old one is back.".into());
+            }
+            Ok(done)
+        }
         _ => Err("unknown action".into()),
     }
 }
@@ -81,7 +109,15 @@ fn state(paths: &Paths) -> Result<Json> {
     };
     Ok(obj([
         ("version", s(shown)),
-        ("engine", engine_version(paths).map_or(Json::Null, s)),
+        (
+            "engine",
+            if crate::sglang::used(paths) {
+                crate::sglang::version(paths)
+            } else {
+                engine_version(paths)
+            }
+            .map_or(Json::Null, s),
+        ),
         ("channel", s(if source(paths).is_some() { "git" } else { "release" })),
         ("running", Json::Bool(running)),
         // How long this run has taken: `update.state` is written as it starts.
@@ -208,9 +244,9 @@ fn check_release(paths: &Paths) -> Result<Json> {
 }
 
 /// The notes of the last releases of Sarissio.
-fn releases() -> Option<Json> {
+fn releases(address: &str) -> Option<Json> {
     let done = Command::new("curl")
-        .args(["-fsS", "-m", "20", "-H", "User-Agent: sarissio", RELEASES])
+        .args(["-fsS", "-m", "20", "-H", "User-Agent: sarissio", address])
         .output()
         .ok()?;
     let Json::Array(found) = Json::parse(&String::from_utf8_lossy(&done.stdout))? else {
@@ -264,8 +300,23 @@ fn newer_than(listed: &str, here: [u32; 3]) -> Vec<&str> {
 
 fn changelog(paths: &Paths) -> Json {
     obj([
-        ("sarissio", releases().unwrap_or(Json::Null)),
-        ("radiance", engine_changes(paths).unwrap_or(Json::Null)),
+        ("sarissio", releases(RELEASES).unwrap_or(Json::Null)),
+        (
+            "radiance",
+            if crate::sglang::used(paths) {
+                Json::Null
+            } else {
+                engine_changes(paths).unwrap_or(Json::Null)
+            },
+        ),
+        (
+            "sglang",
+            if crate::sglang::used(paths) {
+                releases(SGLANG_RELEASES).unwrap_or(Json::Null)
+            } else {
+                Json::Null
+            },
+        ),
     ])
 }
 
@@ -275,6 +326,10 @@ fn radiance(paths: &Paths) -> PathBuf {
         folder if folder.is_empty() => paths.engine_dir.join("radiance"),
         folder => PathBuf::from(folder),
     }
+}
+
+pub fn radiance_version(paths: &Paths) -> Option<String> {
+    engine_version(paths)
 }
 
 fn engine_version(paths: &Paths) -> Option<String> {
@@ -289,6 +344,72 @@ fn newest(listed: &str) -> Option<([u32; 3], &str)> {
         .filter_map(|l| l.split_once("refs/tags/"))
         .filter_map(|(_, tag)| Some((numbers(tag)?, tag)))
         .max()
+}
+
+/// The newest SGLang on PyPI.
+fn check_sglang(paths: &Paths) -> Result<Json> {
+    let here = crate::sglang::version(paths).ok_or("Cannot tell which SGLang is installed.")?;
+    let tag = latest_sglang()?;
+    let new = numbers(&tag).ok_or("SGLang's latest release has no plain version number.")?;
+    let behind = numbers(&format!("v{here}")).is_none_or(|here| new > here);
+    Ok(obj([
+        ("behind", n(usize::from(behind))),
+        ("latest", s(tag)),
+        ("changes", Json::Array(Vec::new())),
+        ("blocked", Json::Null),
+    ]))
+}
+
+fn latest_sglang() -> Result<String> {
+    let done = Command::new("curl")
+        .args([
+            "-fsS",
+            "-m",
+            "20",
+            "--retry",
+            "2",
+            "-H",
+            "User-Agent: sarissio",
+            SGLANG_LATEST,
+        ])
+        .output()
+        .map_err(|e| format!("curl: {e}"))?;
+    let found = Json::parse(&String::from_utf8_lossy(&done.stdout));
+    let latest = found
+        .as_ref()
+        .and_then(|f| f.get("info"))
+        .and_then(|i| i.get("version"))
+        .and_then(Json::as_str)
+        .ok_or("Cannot read SGLang's latest release.")?;
+    let tag = format!("v{latest}");
+    numbers(&tag).ok_or("SGLang's latest release has no plain version number.")?;
+    Ok(tag)
+}
+
+fn start_sglang(paths: &Paths) -> Result<Json> {
+    if running()? {
+        return Err("An update is already running.".into());
+    }
+    let found = check_sglang(paths)?;
+    if found.get("behind") == Some(&n(0)) {
+        return Err("There is nothing to install.".into());
+    }
+    let tag = found.get("latest").and_then(Json::as_str).ok_or("No release found.")?;
+    run_sglang(paths, tag)
+}
+
+/// The first install: the newest release, into a folder of its own.
+pub fn install_sglang(paths: &Paths) -> Result<Json> {
+    if running()? {
+        return Err("An update is already running.".into());
+    }
+    run_sglang(paths, &latest_sglang()?)
+}
+
+fn run_sglang(paths: &Paths, tag: &str) -> Result<Json> {
+    let script = paths.data.join("sglang-update.sh");
+    crate::system::put(&script, SGLANG_SCRIPT)?;
+    launch(paths, &script, Some(tag))
 }
 
 /// The newest Radiance release, and what stands in the way of building it.

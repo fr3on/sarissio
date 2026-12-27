@@ -73,9 +73,9 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
           <h1 className="text-[20px] font-semibold tracking-[-0.025em] m-0">Requests</h1>
           <div className="mono text-[11.5px] mt-1 flex items-center gap-2 flex-wrap" style={{ color: "var(--ink-mut)" }}>
             <span className="inline-flex items-center gap-1.5" style={{ color: active.length ? "var(--ok)" : "var(--ink-mut)" }}>
-              <span className="dot" style={{ width: 6, height: 6, background: active.length ? "var(--ok)" : "var(--idle)" }} />{e?.running ?? 0} / {status.settings.seqs} agents
+              <span className="dot" style={{ width: 6, height: 6, background: active.length ? "var(--ok)" : "var(--idle)" }} />{status.external ? `${active.length} running` : `${e?.running ?? 0} / ${status.settings.seqs} agents`}
             </span>
-            {e && <span>· {k(used)} / {k(total)} ctx{e.running ? ` · ${Math.round(e.decode_tps)} tok/s` : ""} · {Math.round(100 * e.prefix_hit_rate)}% cache hit</span>}
+            {e && !status.external && <span>· {k(used)} / {k(total)} ctx{e.running ? ` · ${Math.round(e.decode_tps)} tok/s` : ""} · {Math.round(100 * e.prefix_hit_rate)}% cache hit</span>}
           </div>
         </div>
         <a href="/logs" className="btn btn-sm h-[30px]">View logs</a>

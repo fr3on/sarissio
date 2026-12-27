@@ -4,6 +4,9 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
+use sarissio_common::json::Json;
+use sarissio_common::prom::metric;
+
 use crate::http::status_of;
 
 /// `GET path` from the model server, giving up quickly. `None` unless it says 200.
@@ -35,11 +38,45 @@ fn ask(upstream: &str, method: &str, path: &str, body: &str, wait: Duration) -> 
     (status_of(head.as_bytes()) == Some(200)).then(|| body.to_owned())
 }
 
-/// The value of one Prometheus line, by metric name.
-fn metric(text: &str, name: &str) -> Option<f64> {
-    text.lines()
-        .find(|l| l.strip_prefix(name).is_some_and(|r| r.starts_with(['{', ' '])))
-        .and_then(|l| l.rsplit(' ').next()?.parse().ok())
+/// Whether the model list says SGLang serves it; `None` while there is no answer.
+pub fn is_sglang(upstream: &str) -> Option<bool> {
+    let list = Json::parse(&get(upstream, "/v1/models")?)?;
+    let Some(Json::Array(data)) = list.get("data") else {
+        return None;
+    };
+    Some(data.first()?.get("owned_by").and_then(Json::as_str) == Some("sglang"))
+}
+
+/// The name SGLang serves its model under; `None` for any other engine.
+pub fn sglang_model(upstream: &str) -> Option<String> {
+    let list = Json::parse(&get(upstream, "/v1/models")?)?;
+    let Some(Json::Array(data)) = list.get("data") else {
+        return None;
+    };
+    let first = data.first()?;
+    (first.get("owned_by")?.as_str()? == "sglang").then(|| first.get("id")?.as_str().map(str::to_owned))?
+}
+
+/// What SGLang's metrics say now.
+#[derive(Clone, Copy)]
+pub struct Load {
+    pub running: f64,
+    /// Tokens written a second.
+    pub speed: f64,
+    /// Context memory in use and in all, in tokens.
+    pub used: f64,
+    pub pool: f64,
+}
+
+pub fn sglang_load(upstream: &str) -> Option<Load> {
+    let metrics = get(upstream, "/metrics")?;
+    let value = |name| metric(&metrics, name).unwrap_or(0.0);
+    Some(Load {
+        running: metric(&metrics, "sglang:num_running_reqs")?,
+        speed: value("sglang:gen_throughput"),
+        used: value("sglang:num_used_tokens"),
+        pool: value("sglang:max_total_num_tokens"),
+    })
 }
 
 /// The model server's state as label and value; only what it reports.
@@ -48,17 +85,35 @@ pub fn facts(upstream: &str) -> Vec<(&'static str, String)> {
         return vec![("Model server", "down".into())];
     }
     let metrics = get(upstream, "/metrics").unwrap_or_default();
-    let name = if metrics.contains("radiance:") {
+    let sglang = metrics.contains("sglang:");
+    let name = if sglang {
+        "SGLang, up"
+    } else if metrics.contains("radiance:") {
         "Radiance, up"
     } else {
         "up"
     };
     let mut rows = vec![("Model server", name.to_owned())];
+    let names = if sglang {
+        [
+            "sglang:num_running_reqs",
+            "sglang:num_queue_reqs",
+            "sglang:token_usage",
+            "sglang:cache_hit_rate",
+        ]
+    } else {
+        [
+            "vllm:num_requests_running",
+            "vllm:num_requests_waiting",
+            "vllm:kv_cache_usage_perc",
+            "vllm:gpu_prefix_cache_hit_rate",
+        ]
+    };
     for (label, key, share) in [
-        ("Requests running", "vllm:num_requests_running", false),
-        ("Requests waiting", "vllm:num_requests_waiting", false),
-        ("Context memory in use", "vllm:kv_cache_usage_perc", true),
-        ("Prompt reused from cache", "vllm:gpu_prefix_cache_hit_rate", true),
+        ("Requests running", names[0], false),
+        ("Requests waiting", names[1], false),
+        ("Context memory in use", names[2], true),
+        ("Prompt reused from cache", names[3], true),
     ] {
         if let Some(v) = metric(&metrics, key) {
             let text = if share {
@@ -70,16 +125,4 @@ pub fn facts(upstream: &str) -> Vec<(&'static str, String)> {
         }
     }
     rows
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_a_metric_by_its_whole_name() {
-        let text = "# HELP a\na_total{m=\"x\"} 5\na{m=\"x\"} 0.25\n";
-        assert_eq!(metric(text, "a"), Some(0.25));
-        assert_eq!(metric(text, "b"), None);
-    }
 }
