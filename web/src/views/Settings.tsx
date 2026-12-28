@@ -280,7 +280,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                   <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["", "Automatic"], ["i8", "i8"], ["fp8", "FP8"], ["bf16", "bf16"]]} off={["i8"]} />
                 </Row>
                 <Row title={<>Guess-ahead tokens<span className="ml-1.5 text-[10.5px] font-normal rounded-[5px] b-all px-1.5" style={{ color: "var(--ink-mut)" }}>AMD only for now</span></>} help="Can speed up repeated text, such as code edits.">
-                  <Seg value={0} onChange={() => {}} options={[[0, "Off"], [2, "2"], [4, "4"], [7, "7"], [8, "8"]]} off={[2, 4, 7, 8]} />
+                  <Seg value={0} onChange={() => {}} options={[[0, "Off"], [2, "2"], [3, "3"], [4, "4"], [7, "7"], [8, "8"]]} off={[2, 3, 4, 7, 8]} />
                 </Row>
               </Group>
             ): <Group title="Serving" help="How the engine shares the card. A change restarts it.">
@@ -292,7 +292,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
                 <Seg value={value.cache} onChange={(cache) => set({ cache })} options={[["i8", "i8"], ["fp8", "FP8"], ["bf16", "bf16"]]} off={["fp8"]} />
               </Row>
               <Row title="Guess-ahead tokens" help={value.guess < 0 ? "The engine chooses. Guessing can speed up repeated text, such as code edits." : "Can speed up repeated text, such as code edits. 0 turns it off. Inkling-2 needs 7."}>
-                <Seg value={value.guess} onChange={(guess) => set({ guess })} options={[[0, "Off"], [2, "2"], [4, "4"], [7, "7"], [8, "8"]]} />
+                <Seg value={value.guess} onChange={(guess) => set({ guess })} options={[[0, "Off"], [2, "2"], [3, "3"], [4, "4"], [7, "7"], [8, "8"]]} />
               </Row>
             </Group>}
             <Group title="Behaviour" help="Cleanup, startup and the look of this app.">

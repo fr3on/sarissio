@@ -89,6 +89,17 @@ pub(super) fn outcome(result: &Json) -> (&'static str, String) {
         return ("busy", "Requests are running. Applying now cuts them off.".into());
     }
     if !yes("restored") {
+        let number = |key: &str| match result.get(key) {
+            Some(Json::Number(n)) => n.parse::<i64>().ok(),
+            _ => None,
+        };
+        if let (Some(seqs), Some(context)) = (number("seqs"), number("context")) {
+            let k = context / 1024;
+            return (
+                "done",
+                format!("Applied with {seqs} agents and {k}k context: the model did not fit with more."),
+            );
+        }
         return ("done", "Applied.".into());
     }
     if !yes("ok") {
