@@ -4,7 +4,11 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 version=$1 bins=$2 out=$3
-name=sarissio-linux-x86_64
+arch=$(uname -m) # of the machine the programs were built on
+name=sarissio-linux-$arch
+# x86_64 keeps the plain name, which installed servers already ask for.
+sums=SHA256SUMS
+[ "$arch" = x86_64 ] || sums=SHA256SUMS-$arch
 stage=$(mktemp -d)
 trap 'rm -rf "${stage:?}"' EXIT
 mkdir -p "$stage/$name/bin" "$stage/$name/deploy" "$out"
@@ -15,5 +19,6 @@ done
 cp "$repo/install.sh" "$repo/LICENSE" "$stage/$name/"
 cp "$repo"/deploy/*.service "$repo/deploy/update-release.sh" "$repo/deploy/radiance-update.sh" "$repo/deploy/sarissio-engine.example.yaml" "$stage/$name/deploy/"
 echo "$version" >"$stage/$name/VERSION"
+echo "$arch" >"$stage/$name/ARCH"
 tar -czf "$out/$name.tar.gz" -C "$stage" "$name"
-(cd "$out" && sha256sum "$name.tar.gz" >SHA256SUMS)
+(cd "$out" && sha256sum "$name.tar.gz" >"$sums")

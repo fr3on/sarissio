@@ -15,8 +15,16 @@ pub(crate) fn downloads() -> Vec<(&'static str, std::path::PathBuf)> {
     let home = std::env::var("HOME").unwrap_or_default();
     let mac = std::path::Path::new(&home).join(".local/share/sarissio/downloads/SarissioSync.dmg");
     let mut found = vec![("SarissioSync.dmg", mac)];
-    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        found.push(("sarissio-linux-x86_64", program));
+    // This program itself, so it runs on the server's kind of processor only.
+    if cfg!(target_os = "linux") {
+        let name = if cfg!(target_arch = "x86_64") {
+            Some("sarissio-linux-x86_64")
+        } else if cfg!(target_arch = "aarch64") {
+            Some("sarissio-linux-aarch64")
+        } else {
+            None
+        };
+        found.extend(name.map(|n| (n, program)));
     }
     found.retain(|f| f.1.is_file());
     found

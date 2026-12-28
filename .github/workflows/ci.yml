@@ -18,7 +18,13 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    # The branch rules ask for a check called "linux".
+    name: ${{ matrix.os == 'ubuntu-latest' && 'linux' || 'linux-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,26 +44,3 @@ jobs:
       - run: cargo test
       - name: Scripts
         run: bash -n install.sh deploy/update.sh deploy/radiance-update.sh tests/install.sh
-
-  # The sync program people download from the web app: built when asked for, since macOS
-  # minutes cost more.
-  macos:
-    if: github.event_name == 'workflow_dispatch'
-    needs: linux
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Rust
-        run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
-      - name: Build
-        run: |
-          (cd web && npm ci --ignore-scripts && npm run build)
-          cargo build --release
-          cp target/release/sarissio sarissio-macos-arm64
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sarissio-macos-arm64
-          path: sarissio-macos-arm64

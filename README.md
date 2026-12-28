@@ -42,7 +42,7 @@ PRO R9700 (32 GB). Reports from other hardware are welcome.
 
 ## Install
 
-On the server (x86_64 Linux), download the latest release:
+On the server (x86_64 Linux; on ARM, replace `x86_64` with `aarch64` below), download the latest release:
 
 ```
 curl -fLO https://github.com/fr3on/sarissio/releases/latest/download/sarissio-linux-x86_64.tar.gz

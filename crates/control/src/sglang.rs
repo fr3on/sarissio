@@ -146,11 +146,17 @@ fn parsers(model_type: &str) -> &'static str {
 /// What Qwen4 is started with: its large embedding table stays in system memory, and the
 /// draft layer that comes in the same files guesses ahead, about doubling writing speed.
 fn extras(card: &Json) -> String {
+    let mut more = String::new();
+    // SGLang's FlashAttention 3 package has x86_64 builds only, and an image encoder
+    // asks for it while the server starts.
+    if cfg!(target_arch = "aarch64") && card.get("vision_config").is_some() {
+        more += " --mm-attention-backend sdpa";
+    }
     let kind = card.get("model_type").and_then(Json::as_str).unwrap_or("");
     if !kind.starts_with("qwen4") {
-        return String::new();
+        return more;
     }
-    let mut more = " --ple-offload-embedding".to_owned();
+    more += " --ple-offload-embedding";
     if card.get("text_config").and_then(|t| t.get("mtp")).is_some() {
         more += " --speculative-algorithm NEXTN --speculative-num-steps 3 --speculative-eagle-topk 1 \
                  --speculative-num-draft-tokens 4";
@@ -560,6 +566,11 @@ mod tests {
         assert!(parsers("qwen4_moe").contains("--reasoning-parser qwen4"));
         let other = Json::parse(r#"{"model_type":"qwen3_5_moe"}"#).unwrap();
         assert!(extras(&other).is_empty());
+        let sees = Json::parse(r#"{"model_type":"qwen3_5_moe","vision_config":{}}"#).unwrap();
+        assert_eq!(
+            extras(&sees).contains("--mm-attention-backend sdpa"),
+            cfg!(target_arch = "aarch64")
+        );
     }
 
     #[test]
