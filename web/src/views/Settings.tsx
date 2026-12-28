@@ -162,7 +162,7 @@ function Choices({ title, help, value, shown, min, max, step, picks, note, foot,
           <button className="px-3 py-1.5 cursor-pointer" aria-label={`${title}: more`} disabled={value >= max} onClick={() => to(value + step)}>+</button>
         </div>
       </div>
-      <div className={`grid gap-2 mt-3 ${picks.length > 4 ? "grid-cols-3 md:grid-cols-6" : "grid-cols-4"}`}>
+      <div className="grid grid-cols-4 gap-2 mt-3">
         {picks.map((n) => (
           <button key={n} aria-pressed={value === n} onClick={() => set(n)} className="rounded-[10px] b-all px-3 py-2.5 text-left cursor-pointer" style={value === n ? { borderColor: "var(--ink)", boxShadow: "0 0 0 1px var(--ink)" } : undefined}>
             <span className="block mono text-[22px] font-semibold leading-tight">{shown(n)}</span>
@@ -178,7 +178,7 @@ function Choices({ title, help, value, shown, min, max, step, picks, note, foot,
 function AgentsAtOnce({ value, model, pool, most = 32, set }: { value: number; model: string; pool: number; most?: number; set: (seqs: number) => void }) {
   const measured = MEASURED[model]
   return <Choices title="Agents at once" help="More agents, less context and speed for each. Above 16, a big model may not fit; the change is then undone."
-    value={value} shown={String} min={1} max={most} step={1} picks={most > 32 ? [16, 32, 48, 64, 96, 128] : [16, 20, 24, 32]} set={set}
+    value={value} shown={String} min={1} max={most} step={1} picks={most > 32 ? [16, 32, 48, 64] : [16, 20, 24, 32]} set={set}
     note={(n) => measured?.[n] ? <>{measured[n][0]} tok/s each<br />{measured[n][1]} shared</> : pool ? `about ${k(pool / n)} each` : "not measured"}
     foot={measured && "Measured on one Radeon AI PRO R9700 with this model, in short requests."} />
 }
@@ -272,7 +272,7 @@ export function Settings(props: { session: Session; status: Status; ui: Ui; them
           {!status.external && <>
             {status.sglang ? (
               <Group title="Serving" help="How the engine shares the card. A change restarts it.">
-                <AgentsAtOnce value={value.seqs} model={String(value.model)} pool={pool} most={128} set={(seqs) => set({ seqs })} />
+                <AgentsAtOnce value={value.seqs} model={String(value.model)} pool={pool} most={64} set={(seqs) => set({ seqs })} />
                 <Row title="Largest request" help={value.context > 262144 ? "512k is past the 256k this model was trained on. It is stretched to fit, which can weaken answers, in short chats too." : status.limit && status.limit < 524288 ? `The longest one chat can grow. This model goes up to ${k(status.limit)}.` : "The longest one chat can grow. Past 256k, some models are stretched to fit."}>
                   <Seg value={value.context} onChange={(context) => set({ context })} options={[[65536, "64k"], [131072, "128k"], [262144, "256k"], [524288, "512k"]]} off={[131072, 262144, 524288].filter((n) => !!status.limit && n > status.limit)} />
                 </Row>
