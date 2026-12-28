@@ -107,7 +107,7 @@ fn program(words: &[String]) -> usize {
             "timeout" => Some(&["-s", "-k"][..]),
             "ionice" => Some(&["-c", "-n"][..]),
             "stdbuf" => Some(&["-i", "-o", "-e"][..]),
-            "nohup" | "time" | "command" | "setsid" => Some(&[][..]),
+            "nohup" | "time" | "command" | "setsid" | "exec" => Some(&[][..]),
             _ => None,
         } {
             valued = options;
@@ -232,12 +232,18 @@ pub fn destroys(command: &str) -> bool {
         && runs
             .iter()
             .any(|w| w.len() == 1 && matches!(w[0].as_str(), "sh" | "bash" | "zsh"));
-    // `-D` forces where `-d` refuses to lose work, so this one is read as written.
-    let drops_branch = unwrapped(command, 0).iter().any(|words| {
-        words[0].rsplit('/').next() == Some("git") && subcommand(words) == "branch" && words.iter().any(|w| w == "-D")
+    // Judged as written: `-D` forces where `-d` does not, and `-S` is `--staged`, `-s` is not.
+    let forced = unwrapped(command, 0).iter().any(|words| {
+        let has = |flag: &str| words.iter().any(|w| w == flag);
+        words[0].rsplit('/').next() == Some("git")
+            && match subcommand(words) {
+                "branch" => has("-D"),
+                "restore" => !(has("--staged") || has("-S")) || has("--worktree") || has("-W"),
+                _ => false,
+            }
     });
     pipes_to_shell
-        || drops_branch
+        || forced
         || runs.iter().any(|words| {
             let has = |w: &str| words.iter().any(|x| x == w);
             let short = |c: char| {
@@ -250,7 +256,9 @@ pub fn destroys(command: &str) -> bool {
                 "rm" => (short('r') || has("--recursive")) && !only_temporary(words, &temps),
                 "find" => {
                     let removes = has("-delete") || words.windows(2).any(|w| w[0] == "-exec" && w[1] == "rm");
-                    let cache = words.iter().any(|w| {
+                    // What is named before `-prune` is left alone, so it says nothing about the rest.
+                    let tests = words.iter().rposition(|w| w == "-prune").map_or(0, |at| at + 1);
+                    let cache = words[tests..].iter().any(|w| {
                         ["__pycache__", "*.pyc", ".pytest_cache", "node_modules", ".next"].contains(&w.as_str())
                     });
                     // The folders it searches are named before the first test.
@@ -260,7 +268,6 @@ pub fn destroys(command: &str) -> bool {
                 "git" => {
                     let what = subcommand(words);
                     (what == "checkout" && (has("--") || has(".")))
-                        || (what == "restore" && (!has("--staged") || has("--worktree")))
                         || (has("push")
                             && (short('f') || words.iter().any(|w| w.starts_with("--force") || w.starts_with('+'))))
                         || (has("reset") && has("--hard"))
@@ -1055,6 +1062,10 @@ mod wrapped_tests {
             "git checkout .",
             "git -C sub restore .",
             "git branch -D main",
+            "exec rm -rf src",
+            "sudo -u root rm -rf src",
+            "git restore -s HEAD~1 .",
+            "find . -name node_modules -prune -o -name '*.ts' -delete",
         ] {
             assert!(destroys(command), "{command}");
         }
@@ -1062,6 +1073,7 @@ mod wrapped_tests {
             "git checkout -b fix",
             "git checkout main",
             "git restore --staged .",
+            "git restore -S file",
             "git branch -d merged",
             "git commit -m 'restore the branch'",
             "find . -name '*.pyc' -delete",
