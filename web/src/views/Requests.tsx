@@ -52,7 +52,7 @@ export function Requests({ status, ui, tab }: { status: Status; ui: Ui; tab: "li
   const [query, setQuery] = useState("")
   const [range, setRange] = useState(0)
   const [picked, setPicked] = useState<number | null>(null)
-  const past = usePast(tab === "finished" ? range : null)
+  const past = usePast(tab === "finished" ? range : null, 3000) // a finished request shows at once
   const active = status.gateway?.active ?? []
   const e = status.engine
   const writing = active.filter((r) => r.writing).length
