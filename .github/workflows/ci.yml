@@ -18,6 +18,8 @@ env:
 
 jobs:
   linux:
+    # The branch rules ask for a check called "linux".
+    name: ${{ matrix.os == 'ubuntu-latest' && 'linux' || 'linux-arm' }}
     strategy:
       fail-fast: false
       matrix:
