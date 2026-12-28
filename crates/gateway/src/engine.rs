@@ -20,6 +20,11 @@ pub fn post(upstream: &str, path: &str, body: &str) -> Option<String> {
     ask(upstream, "POST", path, body, Duration::from_secs(5))
 }
 
+/// As `post`, for the writing model, which may be busy answering others.
+pub fn review(upstream: &str, path: &str, body: &str) -> Option<String> {
+    ask(upstream, "POST", path, body, Duration::from_secs(30))
+}
+
 fn ask(upstream: &str, method: &str, path: &str, body: &str, wait: Duration) -> Option<String> {
     let address = upstream.to_socket_addrs().ok()?.next()?;
     let mut server = TcpStream::connect_timeout(&address, wait).ok()?;

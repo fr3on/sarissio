@@ -25,7 +25,8 @@ for a; do
   u=$a
 done
 case $u in
-  */metrics) echo 'radiance:x 1'; echo 'vllm:num_requests_running{m="q"} 0.0' ;;
+  */metrics) echo 'radiance:x 1'; echo 'vllm:num_requests_running{m="q"} 0.0'
+    if [ -n "${SGLANG_BUSY:-}" ]; then echo 'sglang:num_running_reqs{m="q"} 2.0'; fi ;;
   */health) [ ! -f "$FAIL" ] ;;
   */releases/download/*) cp "$RELEASE/${u##*/}" "$5" ;;
 esac
@@ -63,6 +64,10 @@ check "services start at boot" called enable --quiet sarissio-engine sarissio-ga
 check "no update source for a copy" test ! -e "$data/checkout"
 check "updates" run "$T/src"
 check "an update leaves boot as it is" not grep -q enable "$LOG"
+
+echo "a busy SGLang"
+check "waits for its requests" not env SGLANG_BUSY=1 bash -c "cd '$T/src' && ./install.sh >'$T/out' 2>&1"
+check "says why" grep -q "answering 2" "$T/out"
 
 echo "failed update"
 echo marker >"$HOME/.local/bin/sarissio"
