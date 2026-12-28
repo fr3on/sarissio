@@ -101,7 +101,7 @@ export function Logs({ ui, view }: { ui: Ui; view: LogView }) {
   const [picked, setPicked] = useState<string | null>(null)
   const [note, setNote] = useState("Loading…")
   const box = useRef<HTMLDivElement>(null)
-  const past = usePast(paused ? null : 0) // events and recorded requests, every half minute
+  const past = usePast(paused ? null : 0, 3000) // events and recorded requests, as they happen
   const [kept, setKept] = useState(past) // what was last read stays on screen while paused
 
   useEffect(() => {

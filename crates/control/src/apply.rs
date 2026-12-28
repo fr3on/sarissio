@@ -13,8 +13,8 @@ use sarissio_common::jv::{n, obj};
 use crate::client::fetch;
 use crate::engine::{busy, engine_stats, gateway_status};
 use crate::paths::Paths;
-use crate::settings::{checked, settings, with_room, with_size, without_room, write, Settings};
-use crate::system::{put, read, run_checked, service, systemctl};
+use crate::settings::{checked, settings, with_room, with_size, without_room, write, Settings, CONTEXTS};
+use crate::system::{put, read, run, run_checked, service, systemctl};
 use crate::Result;
 
 /// The engine is up and answers a real question.
@@ -254,11 +254,36 @@ fn put_in_place(
     restore: &dyn Fn() -> Result<()>,
 ) -> Result<Json> {
     write(paths, value)?;
+    let mut lowered = None;
     if engine_changed {
         // Worked out again below, for the models as they are now.
         put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
+        let mut since = now();
         restart_engine()?;
-        if rehearse || !wait_for_engine(paths)? {
+        let mut up = !rehearse && wait_for_engine(paths)?;
+        // A new model that runs out of memory is tried again with less, before giving up.
+        if !up && !rehearse && value.model != old.model {
+            for (seqs, context) in smaller(value.seqs, value.context) {
+                if !out_of_memory(since) {
+                    break;
+                }
+                let less = Settings {
+                    seqs,
+                    context,
+                    ..value.clone()
+                };
+                write(paths, &less)?;
+                put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
+                since = now();
+                restart_engine()?;
+                up = wait_for_engine(paths)?;
+                if up {
+                    lowered = Some(less);
+                    break;
+                }
+            }
+        }
+        if !up {
             restore()?;
             restart_engine()?;
             let ok = Json::Bool(wait_for_engine(paths)?);
@@ -268,6 +293,7 @@ fn put_in_place(
                 ("ok", ok),
             ]));
         }
+        let value = lowered.as_ref().unwrap_or(value);
         // On a card of its own the second model takes nothing from the first.
         if !value.second.is_empty() && value.split != "each" {
             if value.room > 0 {
@@ -277,7 +303,9 @@ fn put_in_place(
             }
         }
     }
-    if gateway_changed {
+    // The gateway is told the context, so a shorter one restarts it too.
+    let shorter = lowered.as_ref().is_some_and(|l| l.context != value.context);
+    if gateway_changed || shorter {
         restart_gateway()?;
     }
     // Where agents connect, or how: make sure the gateway still answers there.
@@ -301,14 +329,55 @@ fn put_in_place(
             ]));
         }
     }
-    Ok(obj([
-        ("ok", Json::Bool(true)),
-        ("restarted_engine", Json::Bool(engine_changed)),
-    ]))
+    let ok = ("ok", Json::Bool(true));
+    let restarted = ("restarted_engine", Json::Bool(engine_changed));
+    Ok(match lowered {
+        Some(less) => obj([ok, restarted, ("seqs", n(less.seqs)), ("context", n(less.context))]),
+        None => obj([ok, restarted]),
+    })
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Whether the engine said it ran out of memory since then.
+fn out_of_memory(since: u64) -> bool {
+    let since = format!("@{since}");
+    let args = ["--user", "-u", ENGINE_UNIT, "--no-pager", "--since", &since];
+    run("journalctl", &args).is_ok_and(|log| log.to_lowercase().contains("out of memory"))
+}
+
+/// What to try instead, in order: fewer agents first, then shorter chats.
+fn smaller(seqs: i64, context: i64) -> Vec<(i64, i64)> {
+    let mut tries = Vec::new();
+    let mut fewer = seqs;
+    for _ in 0..2 {
+        if fewer > 8 {
+            fewer = (fewer / 2).max(8);
+            tries.push((fewer, context));
+        }
+    }
+    let shorter = CONTEXTS.iter().rev().filter(|c| **c < context);
+    for (i, c) in shorter.take(2).enumerate() {
+        tries.push((if i == 0 { seqs } else { fewer }, *c));
+    }
+    tries
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fewer_agents_are_tried_before_shorter_chats() {
+        assert_eq!(
+            super::smaller(32, 524288),
+            [(16, 524288), (8, 524288), (32, 262144), (8, 131072)]
+        );
+        assert_eq!(super::smaller(8, 65536), []);
+    }
+
     #[test]
     fn the_largest_size_that_fits_is_found_in_four_tries() {
         for limit in 16..32 {
