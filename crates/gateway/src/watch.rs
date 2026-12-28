@@ -43,7 +43,7 @@ fn runs(command: &str) -> Vec<Vec<String>> {
                 (Some(_), c) => word.push(c),
                 (None, '\'' | '"') => quote = Some(c),
                 (None, '\\') => word.extend(chars.next()),
-                (None, ' ' | '\t' | ';' | '&' | '|' | '(' | ')') => {
+                (None, ' ' | '\t' | ';' | '&' | '|' | '(' | ')' | '`') => {
                     if !word.is_empty() {
                         words.push(std::mem::take(&mut word));
                     }
@@ -93,18 +93,44 @@ fn runs(command: &str) -> Vec<Vec<String>> {
     all
 }
 
-/// What a command really starts, past `VAR=x`, `env` and `timeout`, and inside `sh -c`.
+/// Where the program name is: past `VAR=x`, shell words such as `then`, and programs that
+/// only start another one, with their options.
+fn program(words: &[String]) -> usize {
+    let mut at = 0;
+    // The options of the last such program that take the next word as their value.
+    let mut valued: &[&str] = &[];
+    while let Some(word) = words.get(at).map(String::as_str) {
+        if let Some(options) = match word {
+            "env" => Some(&["-u", "-C"][..]),
+            "nice" => Some(&["-n"][..]),
+            "xargs" => Some(&["-I", "-n", "-P", "-L", "-d", "-s", "-E", "-a"][..]),
+            "timeout" => Some(&["-s", "-k"][..]),
+            "ionice" => Some(&["-c", "-n"][..]),
+            "stdbuf" => Some(&["-i", "-o", "-e"][..]),
+            "nohup" | "time" | "command" | "setsid" | "exec" => Some(&[][..]),
+            _ => None,
+        } {
+            valued = options;
+        } else if word.starts_with('-') && at > 0 {
+            // The command may have been lower-cased.
+            at += usize::from(valued.iter().any(|v| v.eq_ignore_ascii_case(word)));
+        } else if !(word.contains('=')
+            || matches!(word, "then" | "do" | "else" | "elif" | "if" | "while" | "until" | "{" | "}" | "!")
+            // A number or a duration, as `timeout` takes.
+            || word.trim_end_matches(['s', 'm', 'h', 'd']).parse::<f64>().is_ok())
+        {
+            break;
+        }
+        at += 1;
+    }
+    at.min(words.len())
+}
+
+/// What a command really starts, past what `program` skips, and inside `sh -c`.
 fn unwrapped(command: &str, depth: u8) -> Vec<Vec<String>> {
     let mut all = Vec::new();
     for words in runs(command) {
-        let start = words
-            .iter()
-            .position(|w| {
-                !(w.contains('=') && !w.starts_with('-')
-                    || matches!(w.as_str(), "env" | "nohup" | "time" | "timeout" | "command")
-                    || w.parse::<u32>().is_ok())
-            })
-            .unwrap_or(words.len());
+        let start = program(&words);
         let words = words[start..].to_vec();
         let shell = words
             .first()
@@ -180,6 +206,19 @@ fn temporary_names(command: &str) -> Vec<String> {
         .collect()
 }
 
+/// What `git` is asked to do, past `-C folder` and `-c name=value`.
+fn subcommand(words: &[String]) -> &str {
+    let mut rest = words.iter().skip(1);
+    while let Some(word) = rest.next() {
+        if word == "-c" || word == "-C" {
+            rest.next();
+        } else if !word.starts_with('-') {
+            return word;
+        }
+    }
+    ""
+}
+
 /// Commands that destroy work or change the machine, which `--hold` stops along with secrets,
 /// with or without `--review`: a model asked to clear them talked itself into deleting
 /// `src`. A match on words can be got around: it is a guard against accidents.
@@ -193,7 +232,18 @@ pub fn destroys(command: &str) -> bool {
         && runs
             .iter()
             .any(|w| w.len() == 1 && matches!(w[0].as_str(), "sh" | "bash" | "zsh"));
+    // Judged as written: `-D` forces where `-d` does not, and `-S` is `--staged`, `-s` is not.
+    let forced = unwrapped(command, 0).iter().any(|words| {
+        let has = |flag: &str| words.iter().any(|w| w == flag);
+        words[0].rsplit('/').next() == Some("git")
+            && match subcommand(words) {
+                "branch" => has("-D"),
+                "restore" => !(has("--staged") || has("-S")) || has("--worktree") || has("-W"),
+                _ => false,
+            }
+    });
     pipes_to_shell
+        || forced
         || runs.iter().any(|words| {
             let has = |w: &str| words.iter().any(|x| x == w);
             let short = |c: char| {
@@ -204,9 +254,22 @@ pub fn destroys(command: &str) -> bool {
             match words[0].rsplit('/').next().unwrap_or_default() {
                 "sudo" | "mkfs" | "dd" | "shred" | "dropdb" => true,
                 "rm" => (short('r') || has("--recursive")) && !only_temporary(words, &temps),
+                "find" => {
+                    let removes = has("-delete") || words.windows(2).any(|w| w[0] == "-exec" && w[1] == "rm");
+                    // What is named before `-prune` is left alone, so it says nothing about the rest.
+                    let tests = words.iter().rposition(|w| w == "-prune").map_or(0, |at| at + 1);
+                    let cache = words[tests..].iter().any(|w| {
+                        ["__pycache__", "*.pyc", ".pytest_cache", "node_modules", ".next"].contains(&w.as_str())
+                    });
+                    // The folders it searches are named before the first test.
+                    let end = words.iter().position(|w| w.starts_with('-')).unwrap_or(words.len());
+                    removes && !cache && !only_temporary(&words[..end], &temps)
+                }
                 "git" => {
-                    (has("push")
-                        && (short('f') || words.iter().any(|w| w.starts_with("--force") || w.starts_with('+'))))
+                    let what = subcommand(words);
+                    (what == "checkout" && (has("--") || has(".")))
+                        || (has("push")
+                            && (short('f') || words.iter().any(|w| w.starts_with("--force") || w.starts_with('+'))))
                         || (has("reset") && has("--hard"))
                         || (has("clean") && short('f'))
                 }
@@ -970,6 +1033,57 @@ mod tests {
         }
         for no in ["cargo test", "cat src/.environment", "git status"] {
             assert!(!reads_secrets(no), "{no}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod wrapped_tests {
+    use super::*;
+
+    #[test]
+    fn a_removal_is_seen_through_loops_and_wrappers() {
+        for command in [
+            "if true; then rm -rf src; fi",
+            "for f in *; do rm -rf $f; done",
+            "{ rm -rf src; }",
+            "! rm -rf src",
+            "nice rm -rf src",
+            "nice -n 5 rm -rf src",
+            "timeout 5s rm -rf src",
+            "env -u HOME rm -rf src",
+            "ls | xargs rm -rf",
+            "ls | xargs -0 rm -rf",
+            "ls | xargs -I {} rm -rf {}",
+            "echo `rm -rf src`",
+            "find . -delete",
+            "find src -name '*.rs' -exec rm {} +",
+            "git checkout -- .",
+            "git checkout .",
+            "git -C sub restore .",
+            "git branch -D main",
+            "exec rm -rf src",
+            "sudo -u root rm -rf src",
+            "git restore -s HEAD~1 .",
+            "find . -name node_modules -prune -o -name '*.ts' -delete",
+        ] {
+            assert!(destroys(command), "{command}");
+        }
+        for command in [
+            "git checkout -b fix",
+            "git checkout main",
+            "git restore --staged .",
+            "git restore -S file",
+            "git branch -d merged",
+            "git commit -m 'restore the branch'",
+            "find . -name '*.pyc' -delete",
+            "find /tmp/build -delete",
+            "find . -name '*.rs'",
+            "ls | xargs -n 1 echo rm",
+            "for f in *; do echo $f; done",
+            "timeout 30 cargo test",
+        ] {
+            assert!(!destroys(command), "{command}");
         }
     }
 }
