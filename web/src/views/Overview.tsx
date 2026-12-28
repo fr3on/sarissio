@@ -140,6 +140,12 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
   const { engine, gateway, settings } = status
   const active = gateway?.active ?? []
   const live = !!active.length
+  // More requests than slots: the engine holds the rest in line. Those writing are surely in a slot,
+  // and of those reading the ones that have run longest.
+  const inSlot = new Set([...active].sort((a, b) => Number(b.writing) - Number(a.writing) || b.seconds - a.seconds).slice(0, settings.seqs))
+  const served = active.filter((r) => inSlot.has(r))
+  const waiting = active.filter((r) => !inSlot.has(r))
+  const small = settings.seqs > 32
   const used = engine?.kv_tokens_used ?? 0
   const total = engine?.kv_tokens_total || 1
   const running = active.reduce((sum, r) => sum + r.context, 0)
@@ -319,16 +325,16 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
 
             <div className="slots-section">
               <Head title="Live requests">
-                <span className="sec-meta">{!ui.blocked && !live && `Waiting for requests${recent[0] ? ` · last one ${ago(recent[0].t)}` : ""} · `}{active.length} of {settings.seqs} slots busy</span>
+                <span className="sec-meta">{!ui.blocked && !live && `Waiting for requests${recent[0] ? ` · last one ${ago(recent[0].t)}` : ""} · `}{served.length} of {settings.seqs} slots busy{waiting.length ? ` · ${waiting.length} waiting` : ""}</span>
                 <div className="slot-filter" role="group" aria-label="Filter live requests" style={{ marginLeft: "auto" }}>
                   {["all", "writing", "reading", "idle"].map((f) => <button key={f} type="button" className={shown === f ? "active" : ""} onClick={() => setShown(f)}>{f[0].toUpperCase() + f.slice(1)}</button>)}
                 </div>
               </Head>
               {ui.blocked ?? (
-                <div className="slots-strip">
+                <div className={`slots-strip ${small ? "small" : ""}`}>
                   {/* One tile for every slot; the busy ones are filled, in the order they are listed. */}
-                  {Array.from({ length: Math.max(settings.seqs, active.length) }, (_, i) => {
-                    const r = active[i]
+                  {Array.from({ length: settings.seqs }, (_, i) => {
+                    const r = served[i]
                     const number = String(i + 1).padStart(2, "0")
                     const what = !r ? "idle" : r.writing ? "writing" : "reading"
                     return (
@@ -342,6 +348,12 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
                       </button>
                     )
                   })}
+                </div>
+              )}
+              {!ui.blocked && waiting.length > 0 && (
+                <div className="slot-line">
+                  <SlotFace awake={false} />
+                  <span>{waiting.length} more waiting for a slot · longest wait {Math.round(Math.max(...waiting.map((r) => r.seconds)))}s</span>
                 </div>
               )}
             </div>
