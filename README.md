@@ -85,6 +85,9 @@ Point your coding agents at `http://<server>:25601/v1`, or run one against the s
 
 ## Security
 
+- **Own domain name:** with no API key, the models port answers only to addresses and local
+  names. To reach it by a domain of yours, turn on **API key**, or add `--name your.domain` to
+  `GATEWAY_EXTRA` in `~/.config/sarissio/sarissio-gateway.env`.
 - **The models port (25601) has no API key by default:** anyone who can reach it can use and
   switch the model. Turn on **API key** in Settings.
 - **HTTPS is off by default.** Turn it on in Settings; it encrypts the app and the models port.

@@ -1,9 +1,11 @@
 //! Loading the model a request names. One model is in memory at a time, so a switch waits for
 //! nothing to be running, and everyone who wants the new one waits for it.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::{Condvar, Mutex};
+use std::sync::{mpsc, Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use sarissio_common::json::Json;
 
@@ -16,6 +18,8 @@ pub const SERVED: &str = "qwen4";
 pub const LISTED: &str = "sarissio";
 
 /// What the control helper says is on disk and in memory.
+const ASK: Duration = Duration::from_secs(10);
+
 pub struct Local {
     loaded: String,
     files: Vec<String>,
@@ -96,8 +100,26 @@ impl Models {
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(input.as_bytes()).map_err(failed)?;
         }
-        let out = child.wait_with_output().map_err(failed)?;
-        let answer = Json::parse(String::from_utf8_lossy(&out.stdout).trim());
+        let mut stdout = child.stdout.take().ok_or("the control helper gave no answer")?;
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let mut out = Vec::new();
+            let _ = stdout.read_to_end(&mut out);
+            let _ = send.send(out);
+        });
+        // Loading a model takes as long as it takes; asking what there is does not.
+        let out = if action == "apply" {
+            receive.recv().ok()
+        } else {
+            receive.recv_timeout(ASK).ok()
+        };
+        let Some(out) = out else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("the control helper did not answer".into());
+        };
+        child.wait().map_err(failed)?;
+        let answer = Json::parse(String::from_utf8_lossy(&out).trim());
         let answer = answer.ok_or("the control helper gave no answer")?;
         match answer.get("error").and_then(Json::as_str) {
             Some(error) => Err(error.to_owned()),
@@ -156,7 +178,15 @@ impl Models {
                 continue;
             }
             let Some(file) = file else { break };
-            if self.local()?.loaded == file {
+            // Asking runs a program: every other request must not wait on the lock for it.
+            let before = state.done;
+            drop(state);
+            let loaded = self.local().map(|l| l.loaded);
+            state = lock(&self.state);
+            if state.switching.is_some() || state.done != before {
+                continue; // the answer may be out of date
+            }
+            if loaded? == file {
                 break;
             }
             if state.running > 0 {
@@ -178,5 +208,31 @@ impl Models {
         }
         state.running += 1;
         Ok(Hold(self))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    #[test]
+    fn a_slow_helper_does_not_hold_up_other_requests() {
+        let helper = std::env::temp_dir().join(format!("sarissio-slow-helper-{}", std::process::id()));
+        std::fs::write(&helper, "#!/bin/sh\nsleep 3\necho '{\"loaded\":\"a.rad\"}'\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let models = Arc::new(Models::new(helper.display().to_string()));
+        let held = models.enter(None).unwrap();
+        let other = Arc::clone(&models);
+        let asking = thread::spawn(move || other.enter(Some("a.rad")).map(drop));
+        thread::sleep(Duration::from_millis(500));
+        let start = Instant::now();
+        drop(models.enter(None).unwrap());
+        drop(held);
+        assert!(start.elapsed() < Duration::from_secs(1));
+        asking.join().unwrap().unwrap();
+        std::fs::remove_file(helper).unwrap();
     }
 }

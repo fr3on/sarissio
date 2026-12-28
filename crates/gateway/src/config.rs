@@ -10,6 +10,7 @@ use crate::rewrite::Options;
 pub const USAGE: &str = "\
 sarissio-gateway --upstream HOST:PORT [options]
   --listen HOST:PORT   where clients connect (127.0.0.1:25601)
+  --name HOST          a domain this server is also reached by (repeatable)
   --control PATH       sarissio-control, to load the model a request names
   --context TOKENS     the model's context size (262144)
   --threshold SHARE    prune when the context passes this share (0.6)
@@ -57,6 +58,7 @@ pub struct Config {
     pub limits: Limits,
     /// The password clients must send, if any.
     pub key: Option<String>,
+    pub names: Vec<String>,
     /// Where the keys of persons and devices are, beside the password's file.
     pub named: Option<PathBuf>,
     /// Where the history is kept, if at all.
@@ -85,6 +87,7 @@ impl Config {
             },
             limits: Limits::default(),
             key: None,
+            names: Vec::new(),
             named: None,
             history: None,
             knowledge: None,
@@ -101,6 +104,7 @@ impl Config {
             let mut value = || args.next().ok_or(format!("{arg} needs a value"));
             match arg.as_str() {
                 "--listen" => config.listen = value()?,
+                "--name" => config.names.push(value()?),
                 "--upstream" => config.upstream = value()?,
                 "--context" => {
                     config.options.context = value()?

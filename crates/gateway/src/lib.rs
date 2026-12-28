@@ -9,6 +9,7 @@ pub mod engine;
 pub mod engine_log;
 mod hints;
 mod hold;
+mod host;
 pub mod http;
 mod knowledge;
 pub mod rewrite;
@@ -97,6 +98,16 @@ impl Gateway {
                 );
                 return http::linger(client);
             }
+        }
+        // A web page can point its own domain at this server, and then its requests look like
+        // they come from here (DNS rebinding). A key stops that; without one the name must.
+        if self.config.key.is_none() && !host::ours(&head.host, &self.config.names) {
+            http::respond_error(
+                client,
+                "403 Forbidden",
+                "unknown host name; use the address, or start the gateway with --name",
+            );
+            return http::linger(client);
         }
         if limited && !auth::inference(&head.path) {
             http::respond_error(client, "403 Forbidden", "this key may only ask the model");
