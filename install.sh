@@ -39,7 +39,8 @@ prebuilt=0
 if [ -x bin/sarissio ]; then prebuilt=1; fi
 tools="curl systemctl"
 if [ "$prebuilt" = 1 ]; then
-  [ "$(uname -m)" = x86_64 ] || die "this release is for x86_64; build from the source instead"
+  built=$(cat ARCH 2>/dev/null || echo x86_64)
+  [ "$(uname -m)" = "$built" ] || die "this release is for $built; download the one for $(uname -m)"
 else
   tools="cargo $tools"
 fi

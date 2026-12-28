@@ -3,16 +3,19 @@
 # it, and run its installer. The result is left for the page to read.
 # usage: update-release.sh vX.Y.Z
 set -u
-name=sarissio-linux-x86_64
+arch=$(uname -m)
+name=sarissio-linux-$arch
+sums=SHA256SUMS
+[ "$arch" = x86_64 ] || sums=SHA256SUMS-$arch
 
 install_release() { # tag, work folder
   local base=https://github.com/fr3on/sarissio/releases/download/$1 file
   cd "$2" || return 1
-  for file in "$name.tar.gz" SHA256SUMS; do
+  for file in "$name.tar.gz" "$sums"; do
     echo "==> Downloading $file from $1"
     curl -fsSL -m 600 -o "$file" "$base/$file" || return 1
   done
-  sha256sum -c SHA256SUMS && tar -xzf "$name.tar.gz" || return 1
+  sha256sum -c "$sums" && tar -xzf "$name.tar.gz" || return 1
   # The Mac sync app, for the web app to hand out. It is signed and added by hand,
   # so a release may not have it; the server's update does not wait for it.
   local mac=SarissioSync.dmg

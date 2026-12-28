@@ -13,7 +13,10 @@ export function SyncAgent() {
 
   // The program talks to the app on the server, also when this page is the one on your computer.
   const host = session.server ? location.host : `${session.ssh.split("@").pop() || "<server>"}:25600`
-  const name = os === "macos" ? "SarissioSync.dmg" : "sarissio-linux-x86_64"
+  // The server gives out its own program, so it is for the server's kind of processor.
+  const linux = session.downloads.find((d) => d.startsWith("sarissio-linux-")) ?? "sarissio-linux-x86_64"
+  const arch = linux.slice("sarissio-linux-".length)
+  const name = os === "macos" ? "SarissioSync.dmg" : linux
   const there = session.downloads.includes(name)
   // The app on your computer cannot tell; its server is then taken to speak plain HTTP.
   const secure = session.server && location.protocol === "https:"
@@ -23,10 +26,10 @@ export function SyncAgent() {
   // The key is typed once, is not shown, and stays out of the shell's history and the process list.
   const command = [
     // Pasted on a Mac by mistake, it should say so and not fetch a program that cannot run there.
-    `{ [ "$(uname -sm)" = "Linux x86_64" ] || { echo 'This command is for Linux (x86_64). On a Mac, download Sarissio Sync.'; false; }; }`,
+    `{ [ "$(uname -sm)" = "Linux ${arch}" ] || { echo 'This command is for Linux (${arch}). On a Mac, download Sarissio Sync.'; false; }; }`,
     `mkdir -p ~/.local/bin`,
     `printf 'Sync key: ' && read -rs K && echo`,
-    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS${secure ? " --cacert ~/Downloads/sarissio-ca.pem" : ""} -H @- -o ~/.local/bin/sarissio-sync ${address}/download/sarissio-linux-x86_64`,
+    `printf 'Authorization: Bearer %s\\n' "$K" | curl -fsS${secure ? " --cacert ~/Downloads/sarissio-ca.pem" : ""} -H @- -o ~/.local/bin/sarissio-sync ${address}/download/${linux}`,
     `chmod +x ~/.local/bin/sarissio-sync`,
     `printf '%s\\n' "$K" | ${run} --new-key`,
   ].join(" && \\\n") + "; unset K"
@@ -59,7 +62,7 @@ export function SyncAgent() {
       {step(1, "Make a sync key",
         !key && <button className="btn btn-sm" onClick={make}>Make sync key</button>,
         key && <><Code text={key} />{note("Shown once. A new key stops the old one.", true)}</>)}
-      {!there ? <div className="pt-3">{note(`This server has no ${os === "macos" ? "Mac app" : "Linux (x86_64) program"} to give out.`, true)}</div>
+      {!there ? <div className="pt-3">{note(`This server has no ${os === "macos" ? "Mac app" : "Linux program"} to give out.`, true)}</div>
         : os === "macos" ? <>
           {step(2, "Get the app", <a className="btn btn-sm btn-primary" href={`/download/${name}`} download>Download Sarissio Sync</a>,
             note("For Apple silicon. Open the download and drag Sarissio Sync onto Applications."))}
