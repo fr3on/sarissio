@@ -183,6 +183,17 @@
 .ov .slot-btn.dim { opacity: 0.16; }
 .ov .slot-btn.hl { box-shadow: 0 0 0 2px var(--accent); }
 .ov .slot-btn.reading.hl { box-shadow: 0 0 0 2px var(--warn); }
+/* Many slots: the face over its number, sixteen to a row. */
+.ov .slots-strip.small { grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 4px; }
+.ov .small .slot-btn { height: 48px; padding: 0; flex-direction: column; justify-content: center; gap: 2px; border-radius: 6px; }
+.ov .small .slot-l { flex-direction: column; gap: 1px; }
+.ov .small .slot-tok { display: none; }
+.ov .small .slot-btn .eq { position: absolute; right: 3px; bottom: 5px; height: 7px; }
+.ov .small .eq i:nth-child(1) { height: 4px; }
+.ov .small .eq i:nth-child(2) { height: 7px; }
+.ov .small .eq i:nth-child(3) { height: 3px; }
+@media (max-width: 900px) { .ov .slots-strip.small { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+.ov .slot-line { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: 9px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
 .ov .slot-l { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .ov .slot-ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .ov .slot-meta { min-width: 0; line-height: 1.15; }

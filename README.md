@@ -14,7 +14,7 @@ Sarissio puts a gateway, a control helper and a web app around an inference engi
 [SGLang](https://github.com/sgl-project/sglang) on NVIDIA cards. Both are separate projects and
 are not part of this repository.
 
-![Coding agents reach Radiance through the Sarissio gateway and use the server's tools, such as searching past chats; the web studio manages the server through a control helper](docs/architecture.svg)
+![Coding agents, a browser and the sync program connect to Sarissio on your server, which runs the engine on your GPU: Radiance on AMD or SGLang on NVIDIA](docs/architecture.svg)
 
 ## Features
 

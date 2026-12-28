@@ -438,7 +438,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--ca" => ca = Some(value()?),
             "--prompts" => prompts = sizes(&value()?)?,
             "--runs" => runs = count(value()?, 20)?,
-            "--agents" => agents = count(value()?, 64)?,
+            "--agents" => agents = count(value()?, 128)?,
             _ => return Err(USAGE.into()),
         }
     }

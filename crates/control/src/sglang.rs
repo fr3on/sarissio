@@ -23,7 +23,7 @@ use crate::Result;
 const QSA_PATCH: &str = include_str!("../../../deploy/sglang-qsa-patch.py");
 
 /// The most requests at once that can be chosen.
-const MOST: i64 = 64;
+const MOST: i64 = 128;
 
 pub fn file(paths: &Paths) -> PathBuf {
     paths.env.with_file_name("sglang.json")

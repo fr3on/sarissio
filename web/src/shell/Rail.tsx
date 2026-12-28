@@ -1,4 +1,4 @@
-import { Search as SearchIcon } from "lucide-react"
+import { Search as SearchIcon, FolderPlus } from "lucide-react"
 import { useState } from "react"
 import { useCard } from "@/lib/card"
 import { projectOf, GENERAL, type Chat } from "@/lib/chats"
@@ -103,7 +103,7 @@ export function Rail({ page, project, chats, status, now, search, go, setProject
         ))}
       </nav>
 
-      {!projects.length && <div id="rail-projects" className="proj-section"><div className="side-lbl"><span>Projects</span></div><div className="px-2 py-2 text-[11.5px]" style={{ color: "var(--ink-mut)" }}>No projects yet.</div></div>}
+      {!projects.length && <div id="rail-projects" className="proj-section"><div className="side-lbl"><span>Projects</span></div><a href={to("settings", "import")} className="proj-empty"><FolderPlus size={16} /><span><b>Add your chats</b>Sync or import them, and your projects show up here.</span></a></div>}
       {!!projects.length && (
         <div id="rail-projects" className="proj-section">
           <div className="side-lbl"><span>Projects</span>{errors > 0 && <span style={{ color: "var(--err)" }}>{errors} {errors === 1 ? "error" : "errors"}</span>}</div>
