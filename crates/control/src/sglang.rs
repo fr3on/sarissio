@@ -157,6 +157,9 @@ fn extras(card: &Json) -> String {
         return more;
     }
     more += " --ple-offload-embedding";
+    // Its recurrent layers can only take up a cached prompt where their state was saved. By
+    // default that is a request's end, which the next turn of a chat often does not reach.
+    more += " --hybrid-cache-checkpoints-level 3";
     if card.get("text_config").and_then(|t| t.get("mtp")).is_some() {
         more += " --speculative-algorithm NEXTN --speculative-num-steps 3 --speculative-eagle-topk 1 \
                  --speculative-num-draft-tokens 4";
@@ -562,7 +565,11 @@ mod tests {
     fn qwen4_is_started_with_its_draft_layer() {
         let card = Json::parse(r#"{"model_type":"qwen4_moe","text_config":{"mtp":{"num_hidden_layers":1}}}"#).unwrap();
         let args = extras(&card);
-        assert!(args.contains("--ple-offload-embedding") && args.contains("--speculative-algorithm NEXTN"));
+        assert!(
+            args.contains("--ple-offload-embedding")
+                && args.contains("--hybrid-cache-checkpoints-level 3")
+                && args.contains("--speculative-algorithm NEXTN")
+        );
         assert!(parsers("qwen4_moe").contains("--reasoning-parser qwen4"));
         let other = Json::parse(r#"{"model_type":"qwen3_5_moe"}"#).unwrap();
         assert!(extras(&other).is_empty());
