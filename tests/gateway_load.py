@@ -367,6 +367,96 @@ def pressure():
     check("the engine is free afterwards", settles(), f"running {running()}")
 
 
+def turn(messages, output):
+    """One streamed turn of a chat: what it took and what it wrote."""
+    body = {"model": "sarissio", "messages": messages, "max_tokens": output, "stream": True,
+            "stream_options": {"include_usage": True}, "ignore_eos": True}
+    conn = connect(900)
+    start = time.time()
+    got = {"ok": False, "first": None, "prompt": 0, "cached": 0, "written": 0, "text": ""}
+    try:
+        conn.request("POST", "/v1/chat/completions", json.dumps(body),
+                     {"Authorization": "Bearer " + args.key, "Content-Type": "application/json"})
+        r = conn.getresponse()
+        if r.status != 200:
+            r.read()
+            return got
+        for line in r:
+            if not line.startswith(b"data:"):
+                continue
+            if b"[DONE]" in line:
+                got["ok"] = True
+                continue
+            event = json.loads(line[5:])
+            for choice in event.get("choices") or []:
+                delta = choice.get("delta") or {}
+                word = delta.get("content") or delta.get("reasoning_content")
+                if word:
+                    got["first"] = got["first"] or time.time() - start
+                    got["text"] += word
+            used = event.get("usage")
+            if used:
+                got["prompt"] = used.get("prompt_tokens", 0)
+                got["written"] = used.get("completion_tokens", 0)
+                got["cached"] = (used.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+    finally:
+        conn.close()
+    got["took"] = time.time() - start
+    return got
+
+
+def agent(name, context, turns, output):
+    """An agent at work: its own long history, growing by one exchange each turn."""
+    line = f"Agent {name} run {time.time():.0f}: the build log says step {{}} passed. "
+    history = "".join(line.format(i) for i in range(max(1, context // 28)))
+    messages = [{"role": "user", "content": history + "Summarise the log."}]
+    done = []
+    for i in range(turns):
+        got = turn(messages, output)
+        done.append(got)
+        if not got["ok"]:
+            break
+        messages += [{"role": "assistant", "content": got["text"] or "ok"},
+                     {"role": "user", "content": f"Go on, part {i + 2}."}]
+    return done
+
+
+def middle(values):
+    return statistics.median(values) if values else 0.0
+
+
+def step(agents, context, turns, output, label):
+    began = time.time()
+    with ThreadPoolExecutor(agents) as pool:
+        runs = list(pool.map(lambda i: agent(f"{label}-{i}", context, turns, output), range(agents)))
+    took = time.time() - began
+    every = [t for run in runs for t in run]
+    ok = [t for t in every if t["ok"] and t["first"]]
+    failed = agents * turns - len(ok)
+    firsts = [run[0]["first"] for run in runs if run and run[0]["first"]]
+    later = [t["first"] for run in runs for t in run[1:] if t["first"]]
+    speeds = [(t["written"] - 1) / (t["took"] - t["first"]) for t in ok if t["took"] > t["first"]]
+    prompt = sum(t["prompt"] for run in runs for t in run[1:])
+    cached = sum(t["cached"] for run in runs for t in run[1:])
+    print(f"  {agents:6} {context // 1000:6}k {sum(t['written'] for t in ok) / took:9.0f} "
+          f"{middle(speeds):9.0f} {middle(firsts):8.2f} {middle(later):8.2f} "
+          f"{100 * cached / prompt if prompt else 0:6.0f}% {took:7.1f} {failed:6}", flush=True)
+    check(f"{agents} agents at {context // 1000}k: every turn finishes", failed == 0, failed or "")
+
+
+def scale():
+    head = "  agents context  total t/s  each t/s  first s  later s  reused  took s failed"
+    print("Scaling: more agents, 8k chats, 3 turns of 256 tokens\n" + head)
+    for n in args.levels:
+        step(n, 8000, 3, 256, f"a{n}")
+    print("Scaling: longer chats, 3 turns of 256 tokens\n" + head)
+    for agents in (1, 8):
+        for context in (2000, 32000, 128000):
+            step(agents, context, 3, 256, f"c{context}-{agents}")
+
+
 def main():
     global args
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -375,13 +465,14 @@ def main():
     p.add_argument("--ca", help="certificate authority of a self-signed server")
     p.add_argument("--levels", type=int, nargs="+", default=[1, 8, 32, 64, 96])
     p.add_argument("--flood", type=int, default=600)
-    p.add_argument("--only", choices=["rules", "apis", "load", "odd", "pressure"])
+    p.add_argument("--only", choices=["rules", "apis", "load", "odd", "pressure", "scale"])
     args = p.parse_args()
     with open(os.path.expanduser(args.key_file)) as f:
         args.key = f.read().strip()
     args.ca = args.ca and os.path.expanduser(args.ca)
-    for name, part in (("rules", rules), ("apis", apis), ("load", load), ("odd", odd), ("pressure", pressure)):
-        if args.only in (None, name):
+    for name, part in (("rules", rules), ("apis", apis), ("load", load), ("odd", odd), ("pressure", pressure), ("scale", scale)):
+        # Scaling measures more than it tests, and takes long: only when asked for.
+        if args.only == name or (args.only is None and name != "scale"):
             part()
     print(f"\n{sum(results)} passed, {len(results) - sum(results)} failed")
     sys.exit(0 if all(results) else 1)

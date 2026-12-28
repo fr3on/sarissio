@@ -65,17 +65,16 @@ impl Gateway {
         })
     }
 
-    fn handle(&self, client: &Conn) {
+    /// The request line and headers. Read before a place is taken, so that a connection
+    /// which sends nothing holds none.
+    fn hear<'a>(&self, client: &'a Conn) -> io::Result<http::Head<'a>> {
         let limits = self.config.limits;
-        if client.tcp().set_read_timeout(Some(limits.read)).is_err()
-            || client.tcp().set_write_timeout(Some(limits.write)).is_err()
-        {
-            return;
-        }
-        let head = match http::read_head(client) {
-            Ok(head) => head,
-            Err(e) => return refuse(client, &e),
-        };
+        client.tcp().set_read_timeout(Some(limits.read))?;
+        client.tcp().set_write_timeout(Some(limits.write))?;
+        http::read_head(client)
+    }
+
+    fn handle(&self, client: &Conn, head: http::Head<'_>) {
         // The password is checked before the body is read.
         let mut who = None;
         let mut limited = false;
