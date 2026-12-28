@@ -168,8 +168,11 @@ fn a_server_that_hangs_up_gives_502() {
     assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
 }
 
+/// A client being served: its headers are in, its body never comes.
+const NO_BODY: &[u8] = b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n";
+
 #[test]
-fn a_silent_client_is_dropped_and_the_limit_holds() {
+fn a_silent_client_holds_no_place_and_is_dropped() {
     let mut config = Config::new("127.0.0.1:9");
     config.limits.connections = 1;
     config.limits.read = Duration::from_millis(500);
@@ -177,11 +180,26 @@ fn a_silent_client_is_dropped_and_the_limit_holds() {
     let gateway = start(config);
     let mut idle = TcpStream::connect(gateway).unwrap();
     thread::sleep(Duration::from_millis(100));
-    let turned_away = ask(gateway, HELLO);
-    assert!(turned_away.starts_with("HTTP/1.1 503"), "{turned_away}");
+    // Served at once: the model server here is not there.
+    let reply = ask(gateway, HELLO);
+    assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
     let mut reply = String::new();
     idle.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+}
+
+#[test]
+fn the_limit_holds() {
+    let mut config = Config::new("127.0.0.1:9");
+    config.limits.connections = 1;
+    config.limits.read = Duration::from_millis(500);
+    config.limits.wait = Duration::from_millis(100);
+    let gateway = start(config);
+    let mut slow = TcpStream::connect(gateway).unwrap();
+    slow.write_all(NO_BODY).unwrap();
+    thread::sleep(Duration::from_millis(100));
+    let turned_away = ask(gateway, HELLO);
+    assert!(turned_away.starts_with("HTTP/1.1 503"), "{turned_away}");
 }
 
 #[test]
@@ -190,9 +208,10 @@ fn one_over_the_limit_waits_its_turn() {
     config.limits.connections = 1;
     config.limits.read = Duration::from_millis(300);
     let gateway = start(config);
-    let _idle = TcpStream::connect(gateway).unwrap();
+    let mut slow = TcpStream::connect(gateway).unwrap();
+    slow.write_all(NO_BODY).unwrap();
     thread::sleep(Duration::from_millis(50));
-    // Served when the silent client is dropped: the model server here is not there.
+    // Served when the slow client is dropped.
     let reply = ask(gateway, HELLO);
     assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
 }

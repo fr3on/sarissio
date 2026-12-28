@@ -15,6 +15,9 @@ Contributions are accepted under the project's [Apache License 2.0](LICENSE).
 
 ## Build and test
 
+You need Rust (CI uses 1.94.1), Node.js 22 with npm, and the SQLite and OpenSSL development
+packages.
+
 The web page is built first, because it is compiled into the program.
 
 ```

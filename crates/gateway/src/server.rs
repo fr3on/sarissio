@@ -58,6 +58,18 @@ impl Door {
         true
     }
 
+    /// Leave the line without having been served.
+    fn leave(&self, from: IpAddr) {
+        let mut counts = lock(&self.counts);
+        counts.waiting -= 1;
+        if let Some(own) = counts.by.get_mut(&from) {
+            own.1 -= 1;
+            if *own == (0, 0) {
+                counts.by.remove(&from);
+            }
+        }
+    }
+
     /// Wait for a place to be served in. `false`, and out of the line, if none came in time.
     fn enter(&self, from: IpAddr) -> bool {
         let most = self.limits.connections;
@@ -177,22 +189,29 @@ impl Gateway {
             let (door, gateway) = (Arc::clone(&door), Arc::clone(&self));
             let certificates = Arc::clone(&certificates);
             let started = thread::Builder::new().spawn(move || {
-                let entered = door.enter(from);
-                let _slot = entered.then(|| Slot(door, from));
-                match Conn::accept(client, &certificates) {
-                    Ok(Accepted::Ready(client)) if entered => {
-                        gateway.handle(&client);
-                        // Over TLS an end that was not announced looks like a cut to the client.
-                        if client.secure() {
-                            client.shutdown(Shutdown::Write);
-                        }
-                    }
-                    Ok(Accepted::Ready(client)) => say_full(&client),
+                let client = match Conn::accept(client, &certificates) {
+                    Ok(Accepted::Ready(client)) => client,
                     Ok(Accepted::Refused(client)) => {
+                        door.leave(from);
                         http::respond_error(&client, "403 Forbidden", "use https:// for this server");
-                        http::linger(&client);
+                        return http::linger(&client);
                     }
-                    Err(_) => {}
+                    Err(_) => return door.leave(from),
+                };
+                match gateway.hear(&client) {
+                    Ok(head) if door.enter(from) => {
+                        let _slot = Slot(door, from);
+                        gateway.handle(&client, head);
+                    }
+                    Ok(_) => turn_away(&client),
+                    Err(e) => {
+                        door.leave(from);
+                        crate::refuse(&client, &e);
+                    }
+                }
+                // Over TLS an end that was not announced looks like a cut to the client.
+                if client.secure() {
+                    client.shutdown(Shutdown::Write);
                 }
             });
             if let Err(e) = started {
