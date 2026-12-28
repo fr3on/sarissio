@@ -1,7 +1,7 @@
 //! Accepting connections: one thread each. Those over the limit wait their turn.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Shutdown, TcpListener};
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -15,6 +15,8 @@ use crate::{http, lock, sampler, Gateway};
 
 /// Places in the line for each place being served.
 const LINE: usize = 3;
+/// Clients over HTTPS being told there is no room, at once. Past this they are just closed.
+const REFUSALS: usize = 1024;
 
 /// How many are served and how many wait, in all and from each address.
 #[derive(Default)]
@@ -106,6 +108,23 @@ fn turn_away(client: &Conn) {
     http::linger(client);
 }
 
+/// Tell a client there is no room, once it has said what it wants.
+fn say_full(client: &Conn) {
+    // Reading first completes a TLS handshake, or the answer never leaves.
+    let _ = client.tcp().set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = http::read_head(client);
+    turn_away(client);
+    if client.secure() {
+        client.shutdown(Shutdown::Write);
+    }
+}
+
+fn refuse_turn(client: TcpStream, certificates: &Certificates) {
+    if let Ok(Accepted::Ready(client)) = Conn::accept(client, certificates) {
+        say_full(&client);
+    }
+}
+
 impl Gateway {
     /// Accept connections forever.
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
@@ -124,6 +143,7 @@ impl Gateway {
             left: Condvar::new(),
         });
         let certificates = Arc::new(Certificates::new(self.config.tls.clone()));
+        let refusing = Arc::new(());
         for client in listener.incoming() {
             let client = match client {
                 Ok(client) => client,
@@ -145,6 +165,12 @@ impl Gateway {
                 // Over TLS an answer needs a handshake, which must not hold up this loop.
                 if certificates.current().is_none() {
                     turn_away(&Conn::plain(client));
+                } else if Arc::strong_count(&refusing) <= REFUSALS {
+                    let (place, certificates) = (Arc::clone(&refusing), Arc::clone(&certificates));
+                    let _ = thread::Builder::new().spawn(move || {
+                        let _place = place;
+                        refuse_turn(client, &certificates);
+                    });
                 }
                 continue;
             }
@@ -161,12 +187,7 @@ impl Gateway {
                             client.shutdown(Shutdown::Write);
                         }
                     }
-                    Ok(Accepted::Ready(client)) => {
-                        // Reading first completes a TLS handshake, or the answer never leaves.
-                        let _ = client.tcp().set_read_timeout(Some(Duration::from_secs(5)));
-                        let _ = http::read_head(&client);
-                        turn_away(&client)
-                    }
+                    Ok(Accepted::Ready(client)) => say_full(&client),
                     Ok(Accepted::Refused(client)) => {
                         http::respond_error(&client, "403 Forbidden", "use https:// for this server");
                         http::linger(&client);

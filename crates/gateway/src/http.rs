@@ -31,6 +31,8 @@ pub struct Head<'a> {
     pub path: String,
     pub headers: Vec<String>,
     length: usize,
+    /// The client holds the body back until it is told to send it.
+    pub continues: bool,
     reader: BufReader<Deadline<'a, Conn>>,
     pub host: String,
 }
@@ -50,6 +52,7 @@ pub fn read_head(stream: &Conn) -> io::Result<Head<'_>> {
     let path = parts.next().ok_or_else(|| invalid("no path"))?.to_owned();
 
     let (mut headers, mut length, mut host) = (Vec::new(), None, String::new());
+    let mut continues = false;
     loop {
         line.clear();
         if head.read_line(&mut line)? == 0 {
@@ -81,7 +84,8 @@ pub fn read_head(stream: &Conn) -> io::Result<Head<'_>> {
             }
             "transfer-encoding" => return Err(invalid("chunked requests are not supported")),
             "host" => host = value.trim().to_owned(),
-            "connection" | "expect" => {}
+            "connection" => {}
+            "expect" => continues = value.trim().eq_ignore_ascii_case("100-continue"),
             _ => headers.push(header.to_owned()),
         }
     }
@@ -94,6 +98,7 @@ pub fn read_head(stream: &Conn) -> io::Result<Head<'_>> {
         path,
         headers,
         length,
+        continues,
         reader,
         host,
     })
