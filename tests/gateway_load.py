@@ -247,6 +247,126 @@ def load():
     check("still healthy at the end", request("GET", "/health", key=False)[0] == 200 and settles())
 
 
+def answered(path, body, headers=None):
+    """Status of a POST; anything but a connection cut or a 5xx is a handled request."""
+    h = {"Content-Type": "application/json", **(headers or {})}
+    return request("POST", path, body, headers=h, timeout=120)[0]
+
+
+def odd():
+    print("Odd requests")
+    paths = ("/v1/chat/completions", "/v1/messages", "/v1/responses", "/v1/completions")
+    deep = 200_000
+    shapes = {
+        "deeply nested JSON": '{"model":"sarissio","messages":' + "[" * deep + "]" * deep + "}",
+        "messages as a string": '{"model":"sarissio","messages":"hi","input":5,"prompt":{},"max_tokens":8}',
+        "content as a number": '{"model":"sarissio","max_tokens":8,"messages":[{"role":"user","content":7}],"input":[7]}',
+        "nulls everywhere": '{"model":null,"messages":[null],"input":[null],"tools":[null],"max_tokens":null}',
+        "negative max_tokens": '{"model":"sarissio","max_tokens":-1,"max_output_tokens":-1,"messages":[{"role":"user","content":"hi"}],"input":"hi","prompt":"hi"}',
+        "bytes that are not text": b'{"model":"sarissio","messages":[{"role":"user","content":"\xff\xfe"}],"max_tokens":8}',
+        "half a surrogate pair": '{"model":"sarissio","max_tokens":8,"messages":[{"role":"user","content":"\\ud800"}],"input":"\\ud800","prompt":"\\ud800"}',
+        "a huge number": '{"model":"sarissio","max_tokens":1e999,"messages":[{"role":"user","content":"hi"}]}',
+        "cut off JSON": '{"model":"sarissio","messages":[{"role":"user","content":"hi',
+        "an array, not an object": "[1,2,3]",
+    }
+    for name, body in shapes.items():
+        codes = [answered(p, body) for p in paths]
+        check(f"{name}: no cut or 5xx", all(200 <= c < 500 for c in codes), codes)
+
+    many = [{"role": "user" if i % 2 == 0 else "assistant", "content": "ok"} for i in range(4001)]
+    code = answered("/v1/chat/completions", {"model": "sarissio", "messages": many, "max_tokens": 8})
+    check("4001 messages", code == 200, code)
+    code = answered("/v1/chat/completions", chat("word " * 1_500_000, 8))
+    check("a prompt far past the context is refused cleanly", 400 <= code < 500, code)
+
+    text = "Copy this line and write nothing else: héllo 世界 مرحبا 🚀"
+    body = chat(text, 200, chat_template_kwargs={"enable_thinking": False}, temperature=0)
+    status, _, answer = request("POST", "/v1/chat/completions", body)
+    said = status == 200 and json.loads(answer)["choices"][0]["message"]["content"] or ""
+    check("non-Latin text comes back whole", "世界" in said and "مرحبا" in said, said[:60])
+
+    for name, path in (("dot segments", "/v1/../metrics"), ("a double slash", "//v1/models"),
+                       ("an escaped slash", "/v1%2Fmodels")):
+        code = request("GET", path)[0]
+        check(f"{name} is not a way round", code in (400, 404), code)
+
+    # One request with a second hidden behind its body: only the first may be answered.
+    url = urlparse(args.url)
+    s = socket.create_connection((url.hostname, url.port), timeout=20)
+    if url.scheme == "https":
+        s = ssl.create_default_context(cafile=args.ca).wrap_socket(s, server_hostname=url.hostname)
+    auth = f"Authorization: Bearer {args.key}\r\n"
+    one = f"GET /v1/models HTTP/1.1\r\nHost: x\r\n{auth}\r\n"
+    s.sendall((one + one).encode())
+    got = b""
+    try:
+        while more := s.recv(65536):
+            got += more
+    except OSError:
+        pass
+    s.close()
+    check("a second request sent behind the first is ignored", got.count(b"HTTP/1.1 ") == 1,
+          got.count(b"HTTP/1.1 "))
+
+    # curl waits a second for "100 Continue" before a large body.
+    began = time.time()
+    s = socket.create_connection((url.hostname, url.port), timeout=10)
+    if url.scheme == "https":
+        s = ssl.create_default_context(cafile=args.ca).wrap_socket(s, server_hostname=url.hostname)
+    s.settimeout(3)
+    s.sendall(f"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n{auth}"
+              "Expect: 100-continue\r\nContent-Length: 2000000\r\n\r\n".encode())
+    try:
+        line = s.recv(100)
+    except OSError:
+        line = b""
+    s.close()
+    check("Expect: 100-continue is answered", b" 100 " in line, f"{time.time() - began:.1f} s")
+
+
+def pressure():
+    print("Pressure")
+    url = urlparse(args.url)
+    idle = []
+    for _ in range(600):
+        try:
+            idle.append(socket.create_connection((url.hostname, url.port), timeout=5))
+        except OSError:
+            break
+    began = time.time()
+    code = request("GET", "/v1/models", timeout=60)[0]
+    check(f"answers while {len(idle)} connections sit silent", code == 200 and time.time() - began < 10,
+          f"{code} after {time.time() - began:.1f} s")
+    for s in idle:
+        s.close()
+    time.sleep(2)
+
+    big = chat("x " * 4_000_000, 8)  # 8 MB each
+    with ThreadPoolExecutor(32) as pool:
+        codes = list(pool.map(lambda _: answered("/v1/chat/completions", big), range(32)))
+    check("32 bodies of 8 MB at once are refused cleanly", all(400 <= c < 500 or c == 503 for c in codes),
+          {c: codes.count(c) for c in set(codes)})
+
+    long = "The quick brown fox jumps over the lazy dog. " * 6000
+    with ThreadPoolExecutor(32) as pool:
+        codes = list(pool.map(lambda i: answered("/v1/chat/completions", chat(f"{i} {long} Say ok.", 8)), range(32)))
+    check("32 prompts of 60k tokens at once", codes.count(200) == 32, {c: codes.count(c) for c in set(codes)})
+
+    end = time.time() + 45
+    def churn(i):
+        bad = 0
+        while time.time() < end:
+            if i % 2:
+                stream(chat("write a story", 300, stream=True), leave_after=1 + i % 5)
+            else:
+                bad += stream(chat(f"{i}: count to 20", 48, stream=True))[0] != 200
+        return bad
+    with ThreadPoolExecutor(48) as pool:
+        bad = sum(pool.map(churn, range(48)))
+    check("45 s of clients arriving and leaving: no failures", bad == 0, bad or "")
+    check("the engine is free afterwards", settles(), f"running {running()}")
+
+
 def main():
     global args
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -255,12 +375,12 @@ def main():
     p.add_argument("--ca", help="certificate authority of a self-signed server")
     p.add_argument("--levels", type=int, nargs="+", default=[1, 8, 32, 64, 96])
     p.add_argument("--flood", type=int, default=600)
-    p.add_argument("--only", choices=["rules", "apis", "load"])
+    p.add_argument("--only", choices=["rules", "apis", "load", "odd", "pressure"])
     args = p.parse_args()
     with open(os.path.expanduser(args.key_file)) as f:
         args.key = f.read().strip()
     args.ca = args.ca and os.path.expanduser(args.ca)
-    for name, part in (("rules", rules), ("apis", apis), ("load", load)):
+    for name, part in (("rules", rules), ("apis", apis), ("load", load), ("odd", odd), ("pressure", pressure)):
         if args.only in (None, name):
             part()
     print(f"\n{sum(results)} passed, {len(results) - sum(results)} failed")

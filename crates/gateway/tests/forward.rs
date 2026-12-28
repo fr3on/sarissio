@@ -628,3 +628,26 @@ fn another_web_page_cannot_post() {
     );
     assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
 }
+
+#[test]
+fn a_client_waiting_to_send_its_body_is_told_to() {
+    let address = start_gateway(echo());
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let head = "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n";
+    stream.write_all(head.as_bytes()).unwrap();
+    let mut got = [0u8; 25];
+    stream.read_exact(&mut got).unwrap();
+    assert!(got.starts_with(b"HTTP/1.1 100 Continue"));
+    stream.write_all(b"{}").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+
+#[test]
+fn a_body_that_is_not_an_object_is_refused() {
+    let address = start_gateway(echo());
+    let answer = post(address, "/v1/chat/completions", "[1,2,3]");
+    assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+}

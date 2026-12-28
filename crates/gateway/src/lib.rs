@@ -109,6 +109,10 @@ impl Gateway {
             http::respond_error(client, "403 Forbidden", "not from another web page");
             return http::linger(client);
         }
+        // curl waits a second for this before it sends a large body.
+        if head.continues && std::io::Write::write_all(&mut &*client, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() {
+            return;
+        }
         let mut request = match head.read_body() {
             Ok(request) => request,
             Err(e) => return refuse(client, &e),
@@ -294,6 +298,12 @@ impl Gateway {
     }
 
     fn pass_on(&self, client: &Conn, mut request: http::Request, who: Option<String>) {
+        // The engine answers JSON that is not an object with a server error.
+        let asks = request.method == "POST" && rewrite::Api::of(&request.path).is_some();
+        let json = || std::str::from_utf8(&request.body).ok().and_then(Json::parse);
+        if asks && json().is_some_and(|j| !matches!(j, Json::Object(_))) {
+            return http::respond_error(client, "400 Bad Request", "the request body must be a JSON object");
+        }
         // Not a status that agents retry: a retry would hide why, then swap models under
         // another agent as soon as it paused.
         let _model = match self.choose(&mut request) {
