@@ -188,6 +188,8 @@ impl Gateway {
             }
             let (door, gateway) = (Arc::clone(&door), Arc::clone(&self));
             let certificates = Arc::clone(&certificates);
+            // The thread takes `door` with it; this one gives the place back if none starts.
+            let line = Arc::clone(&door);
             let started = thread::Builder::new().spawn(move || {
                 let client = match Conn::accept(client, &certificates) {
                     Ok(Accepted::Ready(client)) => client,
@@ -215,6 +217,7 @@ impl Gateway {
                 }
             });
             if let Err(e) = started {
+                line.leave(from);
                 eprintln!("cannot start a thread: {e}");
             }
         }

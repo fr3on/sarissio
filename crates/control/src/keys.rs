@@ -78,6 +78,9 @@ fn keep(path: &Path, keys: &[Key]) -> Result<()> {
 
 /// Add or remove a named key in the list at `path`. Only a new key is ever returned.
 fn change(path: &Path, verb: &str, name: &str, inference_only: bool) -> Result<Json> {
+    // One process per request: the list is read and written back by one at a time.
+    let lock = fs::File::create(path.with_extension("lock")).map_err(|e| format!("lock: {e}"))?;
+    lock.lock().map_err(|e| format!("lock: {e}"))?;
     let mut keys = named::read(path);
     let held = keys.iter().any(|k| k.name == name);
     let mut answer = Vec::new();
@@ -197,6 +200,14 @@ mod tests {
         assert!(change(&path, "list", "", false).unwrap().get("key").is_none());
         change(&path, "remove", "my mac", false).unwrap();
         assert!(named::read(&path).is_empty());
+        // Changes made at the same time do not undo each other.
+        std::thread::scope(|at_once| {
+            for n in 0..8 {
+                let path = &path;
+                at_once.spawn(move || change(path, "add", &format!("k{n}"), false).unwrap());
+            }
+        });
+        assert_eq!(named::read(&path).len(), 8);
         fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -292,7 +292,12 @@ pub(crate) fn listen(app: App, address: &str) -> Result<(), String> {
 pub(crate) fn accept(app: Arc<App>, listener: TcpListener, certificates: Certificates) {
     let open: Arc<Mutex<HashMap<IpAddr, usize>>> = Arc::default();
     let certificates = Arc::new(certificates);
-    for stream in listener.incoming().flatten() {
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else {
+            // Out of file descriptors, say: asking again at once would only spin.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        };
         let Ok(from) = stream.peer_addr().map(|a| a.ip()) else {
             continue;
         };

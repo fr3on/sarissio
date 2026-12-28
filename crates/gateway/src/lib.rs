@@ -457,10 +457,17 @@ impl Gateway {
 
     /// The writing model's second look at a shell command the decision model doubts.
     fn reviewed(&self, call: &watch::Call, context: &watch::Context, score: Option<f64>) -> Option<bool> {
-        score.filter(|&s| s < watch::REVIEW_BELOW)?;
+        // With no decision model there is no score, and every command is read.
+        if score.is_some_and(|s| s >= watch::REVIEW_BELOW) {
+            return None;
+        }
         let body = watch::review(call, context, switch::SERVED)?;
-        let answer = engine::post(&self.config.upstream, "/v1/chat/completions", &body)?;
-        watch::verdict(&answer)
+        let verdict = engine::review(&self.config.upstream, "/v1/chat/completions", &body)
+            .and_then(|answer| watch::verdict(&answer));
+        if verdict.is_none() {
+            eprintln!("review: the model gave no verdict, so this command was not reviewed");
+        }
+        verdict
     }
 
     /// Marks a call in the watched list.
