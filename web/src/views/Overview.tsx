@@ -342,7 +342,7 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
                   {["all", "writing", "reading", "idle"].map((f) => <button key={f} type="button" className={shown === f ? "active" : ""} onClick={() => setShown(f)}>{f[0].toUpperCase() + f.slice(1)}</button>)}
                 </div>
               </Head>
-              {ui.blocked ?? (
+              {ui.blocked ? <div className="blocked-box">{ui.blocked}</div> : (
                 <div className={`slots-strip ${small ? "small" : ""}`}>
                   {/* One tile for every slot; the busy ones are filled, in the order they are listed. */}
                   {Array.from({ length: settings.seqs }, (_, i) => {
