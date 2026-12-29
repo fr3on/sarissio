@@ -29,7 +29,7 @@ fn engine(yaml: std::path::PathBuf) -> String {
                 "resident"
             };
             let health_body = format!(r#"{{"models":{{"d1":"{second}"}}}}"#);
-            let total = if file.contains("min-tokens") { 2000 } else { 1000 };
+            let total = if file.contains("# set by Sarissio") { 2000 } else { 1000 };
             let stats = format!(r#"{{"running":0,"version":"t","kv_tokens_total":{total}}}"#);
             let body = match (chat, broken) {
                 (false, _) if health => &health_body,
@@ -214,6 +214,11 @@ fn settings_are_checked_applied_and_restored() {
     assert!(done.contains(r#""restarted_engine":true"#), "{done}");
     let now = fs::read_to_string(&yaml).unwrap();
     assert!(now.contains("  d1:\n") && now.contains("engine/d.rad\n"), "{now}");
+    // It is given a minimum of its own cache, or long prompts are refused.
+    assert!(
+        now.contains("max-num-seqs: 4\n    flex: {kv: {min-tokens: 8192}}\n"),
+        "{now}"
+    );
     // The first model asks for more room: the bigger try lost the second, so the smaller holds.
     assert!(
         now.contains("    flex: {kv: {min-tokens: 327680}}  # set by Sarissio"),
@@ -231,7 +236,7 @@ fn settings_are_checked_applied_and_restored() {
     run("apply", r#"{"settings":{"spare":false}}"#);
     let left = fs::read_to_string(&yaml).unwrap();
     assert!(
-        left.starts_with("# Sarissio: spare memory left unused") && !left.contains("min-tokens"),
+        left.starts_with("# Sarissio: spare memory left unused") && !left.contains("# set by Sarissio"),
         "{left}"
     );
     assert!(run("status", "").contains(r#""spare":false"#));
@@ -244,7 +249,7 @@ fn settings_are_checked_applied_and_restored() {
         each.contains("cards: [0]  # Sarissio split: each") && each.contains("cards: [1]  # Sarissio split: each"),
         "{each}"
     );
-    assert!(!each.contains("min-tokens"), "{each}");
+    assert!(!each.contains("# set by Sarissio"), "{each}");
     assert!(run("status", "").contains(r#""split":"each""#));
     run("apply", r#"{"settings":{"split":"pool"}}"#);
     let pool = fs::read_to_string(&yaml).unwrap();
