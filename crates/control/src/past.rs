@@ -16,9 +16,27 @@ pub fn number_in(entry: &Json, key: &str) -> Option<f64> {
     }
 }
 
+/// Tokens of the last `minutes` by API key and agent, in quarter hours, so that the page can
+/// add them into hours or days of its own time zone. Only requests the engine counted.
+fn ledger(paths: &Paths, minutes: u64) -> Result<Json> {
+    let db = history::open(&paths.history)?;
+    let since = history::now().saturating_sub(minutes * 60);
+    let rows = history::rows(
+        &db,
+        "SELECT json_object('t', at / 900 * 900, 'who', who, 'agent', agent, 'requests', count(*),
+           'read', coalesce(sum(context), 0), 'cached', coalesce(sum(cached), 0), 'written', sum(output))
+         FROM requests WHERE at >= ?1 AND output IS NOT NULL GROUP BY at / 900, who, agent ORDER BY at / 900",
+        &[Value::Int(since as i64)],
+    )?;
+    Ok(obj([("rows", Json::Array(rows))]))
+}
+
 /// What was recorded in the last `minutes` (0: everything): the charts in at most 300 steps,
 /// the latest requests and events, and how many requests there were.
 pub fn past(paths: &Paths, args: &Json) -> Result<Json> {
+    if let Some(minutes) = number_in(args, "ledger") {
+        return ledger(paths, minutes.max(0.0) as u64);
+    }
     const STEPS: u64 = 300;
     let minutes = number_in(args, "minutes").unwrap_or(1440.0).max(0.0) as u64;
     let since = if minutes == 0 {
