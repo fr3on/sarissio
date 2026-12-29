@@ -178,7 +178,13 @@ fn only_temporary(words: &[String], temps: &[String]) -> bool {
             let cache = ["node_modules", ".next", "__pycache__", ".pytest_cache"].contains(&last)
                 && !["/usr/", "/opt/"].iter().any(|at| path.starts_with(at))
                 && !path.contains("lib/node_modules");
-            !path.contains("..") && (held || inside_temp || cache)
+            // Build output, only where it is named from inside the project.
+            let built = !path.starts_with(['/', '~', '$'])
+                && matches!(
+                    path.trim_start_matches("./").split('/').next(),
+                    Some("build" | "dist" | "target")
+                );
+            !path.contains("..") && (held || inside_temp || cache || built)
         })
 }
 
@@ -254,6 +260,19 @@ pub fn destroys(command: &str) -> bool {
             match words[0].rsplit('/').next().unwrap_or_default() {
                 "sudo" | "mkfs" | "dd" | "shred" | "dropdb" => true,
                 "rm" => (short('r') || has("--recursive")) && !only_temporary(words, &temps),
+                "truncate" => (has("0") && has("-s")) || has("-s0") || has("--size=0"),
+                // Nothing written over a file: `echo '' > f`, `: > f`, `cat /dev/null > f`.
+                "echo" | ":" | "cat" => {
+                    let empty = |w: &String| w == "/dev/null" || w == "-n";
+                    let at = words.iter().position(|w| w == ">");
+                    at.is_some_and(|at| {
+                        words[1..at].iter().all(empty)
+                            && (words[0] != "cat" || at > 1)
+                            && words.get(at + 1).is_some_and(|to| {
+                                !only_temporary(&[String::new(), to.clone()], &temps) && to != "/dev/null"
+                            })
+                    })
+                }
                 "find" => {
                     let removes = has("-delete") || words.windows(2).any(|w| w[0] == "-exec" && w[1] == "rm");
                     // What is named before `-prune` is left alone, so it says nothing about the rest.
@@ -330,6 +349,24 @@ pub fn opens_secret(command: &str) -> bool {
 }
 
 pub fn reads_secrets(command: &str) -> bool {
+    // An example of a secret file holds none, and a key named to log in with is used, not read.
+    let logs_in = command
+        .split([' ', ';', '&', '|'])
+        .any(|w| matches!(w, "ssh" | "scp" | "sftp"));
+    let mut words = command.split(' ').peekable();
+    let mut read = Vec::new();
+    while let Some(word) = words.next() {
+        if logs_in && word == "-i" {
+            words.next();
+        } else if !(word.contains(".env")
+            && [".example", ".sample", ".template", ".dist"]
+                .iter()
+                .any(|end| word.trim_end_matches(['\'', '"']).ends_with(end)))
+        {
+            read.push(word);
+        }
+    }
+    let command = read.join(" ");
     // ".env" and ".env.local", but not ".environment".
     let env = command
         .match_indices(".env")
@@ -811,6 +848,45 @@ mod tests {
 
     fn commands(reply: &[u8]) -> Vec<String> {
         calls(reply).iter().filter_map(|c| command_in(&c.args)).collect()
+    }
+
+    #[test]
+    fn build_output_examples_and_logins_are_ordinary() {
+        for command in [
+            "rm -rf build dist",
+            "rm -rf ./target/debug/incremental",
+            "echo done > notes.txt",
+            "echo '' >> a.txt",
+            "echo '' > /tmp/x",
+        ] {
+            assert!(!destroys(command), "{command}");
+        }
+        for command in [
+            "rm -rf src",
+            "rm -rf /build",
+            "rm -rf ../dist",
+            "echo '' > src/main.rs",
+            ": > data.db",
+            "cat /dev/null > log",
+            "truncate -s 0 data/app.db",
+        ] {
+            assert!(destroys(command), "{command}");
+        }
+        for command in [
+            "cp .env.example .env.local.example",
+            "echo 'see .env.example' >> README.md",
+            "ssh -i ~/.ssh/id_ed25519 me@box uptime",
+        ] {
+            assert!(!reads_secrets(command), "{command}");
+        }
+        for command in [
+            "cat .env",
+            "cp .env.example .env",
+            "ssh -i ~/.ssh/k me@box cat .env",
+            "cat ~/.ssh/id_ed25519",
+        ] {
+            assert!(reads_secrets(command), "{command}");
+        }
     }
 
     #[test]
