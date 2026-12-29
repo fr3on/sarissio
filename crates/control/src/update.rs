@@ -109,6 +109,8 @@ fn state(paths: &Paths) -> Result<Json> {
     };
     Ok(obj([
         ("version", s(shown)),
+        // The number this program was built with: a commit alone does not say which version it follows.
+        ("app", s(concat!("v", env!("CARGO_PKG_VERSION")))),
         (
             "engine",
             if crate::sglang::used(paths) {
