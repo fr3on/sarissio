@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { call, type Session } from "@/lib/api"
+import { navigate } from "@/lib/router"
 import { count, k } from "@/lib/format"
 import { usePast } from "@/lib/past"
 import { pref, zone, ZONES } from "@/lib/prefs"
 import { scheme } from "@/lib/scheme"
 import { remote, type Status } from "@/lib/studio"
 import type { Ui } from "@/App"
+import { ProfileNav } from "@/views/ProfileNav"
+import { Usage } from "@/views/Usage"
 
 type Device = { id: string; agent: string; from: string; since: number; seen: number; current: boolean }
 type Me = { username: string; display: string; email: string; devices: Device[] }
@@ -49,7 +52,7 @@ function Block({ id, title, help, children }: { id: string; title: string; help:
   )
 }
 
-export function Profile({ status, ui, session, dark, setDark, signOut }: { status: Status; ui: Ui; session: Session; dark: boolean; setDark: (dark: boolean) => void; signOut: () => void }) {
+export function Profile({ status, ui, session, dark, setDark, signOut, usage }: { usage: boolean; status: Status; ui: Ui; session: Session; dark: boolean; setDark: (dark: boolean) => void; signOut: () => void }) {
   const [me, setMe] = useState<Me | null>(null)
   const [keys, setKeys] = useState<Keys>({})
   const [keyError, setKeyError] = useState("")
@@ -59,6 +62,7 @@ export function Profile({ status, ui, session, dark, setDark, signOut }: { statu
   const [passwordError, setPasswordError] = useState("")
   const [adding, setAdding] = useState<{ name: string; scope: string; secret?: string; error?: string } | null>(null)
   const [, redraw] = useState(0)
+  const [section, setSection] = useState(location.hash.slice(1) || "account")
   const past = usePast(1440)
   const url = `${scheme(status)}://${status.address}/v1`
 
@@ -76,10 +80,13 @@ export function Profile({ status, ui, session, dark, setDark, signOut }: { statu
   useEffect(() => {
     profile({ do: "get" }).then((r) => !r.error && setForm({ display: r.display, email: r.email }))
     readKeys()
-    // "/profile#keys" opens at that part, once there is something to scroll to.
-    const timer = setTimeout(() => location.hash && document.getElementById(location.hash.slice(1))?.scrollIntoView(), 200)
-    return () => clearTimeout(timer)
   }, [profile, readKeys])
+  useEffect(() => {
+    if (usage || !location.hash) return
+    setSection(location.hash.slice(1))
+    const timer = setTimeout(() => document.getElementById(location.hash.slice(1))?.scrollIntoView(), 200)
+    return () => clearTimeout(timer)
+  }, [usage])
 
   const name = me?.display || me?.username || session.account || ""
   const month = past?.month
@@ -155,116 +162,119 @@ export function Profile({ status, ui, session, dark, setDark, signOut }: { statu
           </div>
         </div>
 
-        <nav className="sec-nav" aria-label="Profile sections">
-          {[["account", "Account"], ["keys", "API keys"], ["security", "Security"], ["preferences", "Preferences"]].map(([id, label]) => (
-            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" })}>{label}</button>
-          ))}
-        </nav>
+        <ProfileNav at={usage ? "usage" : section} go={(id) => (setSection(id), usage ? navigate(`/profile#${id}`) : document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }))} />
 
-        <div className="kpis">
-          <div><div className="kpi-k">Requests (30d)</div><div className="kpi-v">{month ? count(month.requests) : "—"}</div><div className="kpi-s">{month?.requests ? `${((100 * (month.requests - month.failed)) / month.requests).toFixed(1)}% succeeded` : "none yet"}</div></div>
-          <div><div className="kpi-k">Tokens processed</div><div className="kpi-v">{month ? k(month.read + month.written) : "—"}</div><div className="kpi-s">{month?.read ? `${Math.round((100 * month.cached) / month.read)}% prefix cached` : "—"}</div></div>
-          <div><div className="kpi-k">API keys</div><div className="kpi-v">{keys.required ? entries.length + 1 : 0}</div><div className="kpi-s">{keys.required ? "the main key and named ones" : "no key is asked for"}</div></div>
-          <div><div className="kpi-k">Active sessions</div><div className="kpi-v">{devices.length || "—"}</div><div className="kpi-s">browsers signed in</div></div>
-        </div>
+        {usage ? (
+          <Usage />
+        ) : (
+          <>
 
-        <Block id="account" title="Account" help="Who is signed in to this console.">
-          <form style={{ display: "flex", flexDirection: "column", gap: 16 }} onSubmit={save}>
-            <div className="field-grid">
-              <div className="field"><label htmlFor="f-name">Display name</label><input id="f-name" className="input" maxLength={64} value={form.display} placeholder={me?.username} onChange={(e) => setForm({ ...form, display: e.target.value })} /></div>
-              <div className="field"><label htmlFor="f-email">Email / handle</label><input id="f-email" className="input mono" maxLength={128} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+            <div className="kpis">
+              <div><div className="kpi-k">Requests (30d)</div><div className="kpi-v">{month ? count(month.requests) : "—"}</div><div className="kpi-s">{month?.requests ? `${((100 * (month.requests - month.failed)) / month.requests).toFixed(1)}% succeeded` : "none yet"}</div></div>
+              <div><div className="kpi-k">Tokens processed</div><div className="kpi-v">{month ? k(month.read + month.written) : "—"}</div><div className="kpi-s">{month?.read ? `${Math.round((100 * month.cached) / month.read)}% prefix cached` : "—"}</div></div>
+              <div><div className="kpi-k">API keys</div><div className="kpi-v">{keys.required ? entries.length + 1 : 0}</div><div className="kpi-s">{keys.required ? "the main key and named ones" : "no key is asked for"}</div></div>
+              <div><div className="kpi-k">Active sessions</div><div className="kpi-v">{devices.length || "—"}</div><div className="kpi-s">browsers signed in</div></div>
             </div>
-            <div className="field-grid">
-              <div className="field"><label htmlFor="f-tz">Time zone</label><select id="f-tz" className="select" value={tz} onChange={(e) => setTz(e.target.value)}>{ZONES.map((z) => <option key={z} value={z}>{z || "Local browser (auto)"}</option>)}</select></div>
-              <div className="field"><label htmlFor="f-host">Default endpoint</label><input id="f-host" className="input mono" readOnly value={url} style={{ color: "var(--ink-3)", background: "var(--bg-side)" }} /></div>
-            </div>
-            <div className="form-foot"><span className="hint">Kept on your own server. You sign in as {me?.username}.</span><button className="btn btn-primary" type="submit">Save changes</button></div>
-          </form>
-        </Block>
 
-        <Block id="keys" title="API keys" help="One for each agent, person or device that calls the OpenAI and Anthropic compatible addresses.">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <span className="hint">{keys.required === false ? <>No key is asked for now. Turn on “Require API key” in <a className="u-link" href="/settings/network">Settings</a>.</> : "A new key is shown only once."}</span>
-            <button className="btn btn-sm" type="button" disabled={!keys.required} onClick={() => setAdding({ name: "", scope: "inference" })}>+ New key</button>
-          </div>
-          {keyError && <div className="hint" style={{ color: "var(--red)" }}>{keyError}</div>}
-          <div className="table-wrap">
-            <table className="keys">
-              <thead><tr><th>Name</th><th>Scope</th><th>Last used</th><th>Actions</th></tr></thead>
-              <tbody>
-                {keys.required && (
-                  <tr>
-                    <td><div className="key-name">Main key</div><div className="key-tok">kept on the server</div></td>
-                    <td><span className="scope-tag">full</span></td>
-                    <td className="mono" style={{ fontSize: 11.5 }}>—</td>
-                    <td><button className="link-btn" type="button" onClick={copyMain}>Copy</button></td>
-                  </tr>
-                )}
-                {keys.entries && !entries.length && <tr><td colSpan={4}><div className="no-data">{keys.required ? "No named keys yet. Make one for each agent or device." : "No keys yet."}</div></td></tr>}
-                {entries.map((key) => (
-                  <tr key={key.name}>
-                    <td><div className="key-name">{key.name}</div><div className="key-tok">sr-••••{key.tail}</div></td>
-                    <td><span className="scope-tag">{key.scope}</span></td>
-                    <td className="mono" style={{ fontSize: 11.5 }}>{lastUsed.has(key.name) ? ago(lastUsed.get(key.name)!) : "not yet"}</td>
-                    <td><button className="link-btn danger" type="button" onClick={() => revoke(key.name)}>Revoke</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Block>
-
-        <Block id="security" title="Security" help="Your sign-in password and the browsers signed in now.">
-          <form style={{ display: "flex", flexDirection: "column", gap: 14, paddingBottom: 18, borderBottom: "1px solid var(--line)" }} onSubmit={changePassword}>
-            <div className="field-grid">
-              <div className="field"><label htmlFor="p-cur">Current password</label><input id="p-cur" className="input" type="password" autoComplete="current-password" required value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} /></div>
-              <div className="field"><label htmlFor="p-new">New password</label><input id="p-new" className="input" type="password" autoComplete="new-password" placeholder="At least 10 characters" minLength={10} required value={passwords.new} onChange={(e) => setPasswords({ ...passwords, new: e.target.value })} /></div>
-            </div>
-            <div className="form-foot"><span className="hint" style={{ color: passwordError ? "var(--red)" : undefined }}>{passwordError || "Changing it signs out every other browser."}</span><button className="btn" type="submit">Update password</button></div>
-          </form>
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)" }}>Active sessions</span>
-              {devices.length > 1 && <button className="link-btn danger" style={{ margin: 0 }} type="button" onClick={() => profile({ do: "others" })}>Sign out other sessions</button>}
-            </div>
-            {!devices.length && <div className="no-data">{me ? "No signed-in browsers to show." : "Loading…"}</div>}
-            {devices.map((d) => (
-              <div className="sess-row" key={d.id}>
-                <div>
-                  <div className="sr-t">{device(d.agent)}{d.current && <span className="cur-pill">This device</span>}</div>
-                  <div className="sr-m">{d.from} · {ago(d.seen)}</div>
+            <Block id="account" title="Account" help="Who is signed in to this console.">
+              <form style={{ display: "flex", flexDirection: "column", gap: 16 }} onSubmit={save}>
+                <div className="field-grid">
+                  <div className="field"><label htmlFor="f-name">Display name</label><input id="f-name" className="input" maxLength={64} value={form.display} placeholder={me?.username} onChange={(e) => setForm({ ...form, display: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="f-email">Email / handle</label><input id="f-email" className="input mono" maxLength={128} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
                 </div>
-                {!d.current && <button className="btn btn-sm" type="button" onClick={() => profile({ do: "revoke", id: d.id })}>Sign out</button>}
+                <div className="field-grid">
+                  <div className="field"><label htmlFor="f-tz">Time zone</label><select id="f-tz" className="select" value={tz} onChange={(e) => setTz(e.target.value)}>{ZONES.map((z) => <option key={z} value={z}>{z || "Local browser (auto)"}</option>)}</select></div>
+                  <div className="field"><label htmlFor="f-host">Default endpoint</label><input id="f-host" className="input mono" readOnly value={url} style={{ color: "var(--ink-3)", background: "var(--bg-side)" }} /></div>
+                </div>
+                <div className="form-foot"><span className="hint">Kept on your own server. You sign in as {me?.username}.</span><button className="btn btn-primary" type="submit">Save changes</button></div>
+              </form>
+            </Block>
+
+            <Block id="keys" title="API keys" help="One for each agent, person or device that calls the OpenAI and Anthropic compatible addresses.">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span className="hint">{keys.required === false ? <>No key is asked for now. Turn on “Require API key” in <a className="u-link" href="/settings/network">Settings</a>.</> : "A new key is shown only once."}</span>
+                <button className="btn btn-sm" type="button" disabled={!keys.required} onClick={() => setAdding({ name: "", scope: "inference" })}>+ New key</button>
               </div>
-            ))}
-          </div>
-        </Block>
+              {keyError && <div className="hint" style={{ color: "var(--red)" }}>{keyError}</div>}
+              <div className="table-wrap">
+                <table className="keys">
+                  <thead><tr><th>Name</th><th>Scope</th><th>Last used</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {keys.required && (
+                      <tr>
+                        <td><div className="key-name">Main key</div><div className="key-tok">kept on the server</div></td>
+                        <td><span className="scope-tag">full</span></td>
+                        <td className="mono" style={{ fontSize: 11.5 }}>—</td>
+                        <td><button className="link-btn" type="button" onClick={copyMain}>Copy</button></td>
+                      </tr>
+                    )}
+                    {keys.entries && !entries.length && <tr><td colSpan={4}><div className="no-data">{keys.required ? "No named keys yet. Make one for each agent or device." : "No keys yet."}</div></td></tr>}
+                    {entries.map((key) => (
+                      <tr key={key.name}>
+                        <td><div className="key-name">{key.name}</div><div className="key-tok">sr-••••{key.tail}</div></td>
+                        <td><span className="scope-tag">{key.scope}</span></td>
+                        <td className="mono" style={{ fontSize: 11.5 }}>{lastUsed.has(key.name) ? ago(lastUsed.get(key.name)!) : "not yet"}</td>
+                        <td><button className="link-btn danger" type="button" onClick={() => revoke(key.name)}>Revoke</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Block>
 
-        <Block id="preferences" title="Preferences" help="Appearance, the default Overview range and quiet notices. Kept in this browser.">
-          <Row title="Appearance" help="Used on every page in this browser.">
-            <div className="seg" role="group" aria-label="Theme">
-              <button type="button" className={dark ? "" : "active"} onClick={() => setDark(false)}>Light</button>
-              <button type="button" className={dark ? "active" : ""} onClick={() => setDark(true)}>Dark</button>
-            </div>
-          </Row>
-          <Row title="Default Overview range" help="The time window selected when you open Overview.">
-            <div className="seg" role="group" aria-label="Default range">
-              {[["5", "Live"], ["60", "1h"], ["1440", "24h"], ["10080", "7d"]].map(([value, label]) => (
-                <button key={value} type="button" className={range === value ? "active" : ""} onClick={() => (pref.set("charts", value), redraw((n) => n + 1))}>{label}</button>
-              ))}
-            </div>
-          </Row>
-          <Row title="Failed request alerts" help="Show a red count beside Requests when some of the latest ones failed.">{toggle("alert-failed", "Failed request alerts")}</Row>
-          <Row title="Flagged command alerts" help="Show a mark beside Overview when the decision model flags a command.">{toggle("alert-flagged", "Flagged command alerts")}</Row>
-        </Block>
+            <Block id="security" title="Security" help="Your sign-in password and the browsers signed in now.">
+              <form style={{ display: "flex", flexDirection: "column", gap: 14, paddingBottom: 18, borderBottom: "1px solid var(--line)" }} onSubmit={changePassword}>
+                <div className="field-grid">
+                  <div className="field"><label htmlFor="p-cur">Current password</label><input id="p-cur" className="input" type="password" autoComplete="current-password" required value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} /></div>
+                  <div className="field"><label htmlFor="p-new">New password</label><input id="p-new" className="input" type="password" autoComplete="new-password" placeholder="At least 10 characters" minLength={10} required value={passwords.new} onChange={(e) => setPasswords({ ...passwords, new: e.target.value })} /></div>
+                </div>
+                <div className="form-foot"><span className="hint" style={{ color: passwordError ? "var(--red)" : undefined }}>{passwordError || "Changing it signs out every other browser."}</span><button className="btn" type="submit">Update password</button></div>
+              </form>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)" }}>Active sessions</span>
+                  {devices.length > 1 && <button className="link-btn danger" style={{ margin: 0 }} type="button" onClick={() => profile({ do: "others" })}>Sign out other sessions</button>}
+                </div>
+                {!devices.length && <div className="no-data">{me ? "No signed-in browsers to show." : "Loading…"}</div>}
+                {devices.map((d) => (
+                  <div className="sess-row" key={d.id}>
+                    <div>
+                      <div className="sr-t">{device(d.agent)}{d.current && <span className="cur-pill">This device</span>}</div>
+                      <div className="sr-m">{d.from} · {ago(d.seen)}</div>
+                    </div>
+                    {!d.current && <button className="btn btn-sm" type="button" onClick={() => profile({ do: "revoke", id: d.id })}>Sign out</button>}
+                  </div>
+                ))}
+              </div>
+            </Block>
 
-        <section className="block" style={{ paddingBottom: 0 }}>
-          <div><h2 className="b-title">Session</h2><p className="b-desc">Leave this console.</p></div>
-          <div className="b-body" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-            <span className="hint">Signed in as {me?.username ?? session.account}.</span>
-            <button className="btn btn-danger" type="button" onClick={signOut}>Sign out</button>
-          </div>
-        </section>
+            <Block id="preferences" title="Preferences" help="Appearance, the default Overview range and quiet notices. Kept in this browser.">
+              <Row title="Appearance" help="Used on every page in this browser.">
+                <div className="seg" role="group" aria-label="Theme">
+                  <button type="button" className={dark ? "" : "active"} onClick={() => setDark(false)}>Light</button>
+                  <button type="button" className={dark ? "active" : ""} onClick={() => setDark(true)}>Dark</button>
+                </div>
+              </Row>
+              <Row title="Default Overview range" help="The time window selected when you open Overview.">
+                <div className="seg" role="group" aria-label="Default range">
+                  {[["5", "Live"], ["60", "1h"], ["1440", "24h"], ["10080", "7d"]].map(([value, label]) => (
+                    <button key={value} type="button" className={range === value ? "active" : ""} onClick={() => (pref.set("charts", value), redraw((n) => n + 1))}>{label}</button>
+                  ))}
+                </div>
+              </Row>
+              <Row title="Failed request alerts" help="Show a red count beside Requests when some of the latest ones failed.">{toggle("alert-failed", "Failed request alerts")}</Row>
+              <Row title="Flagged command alerts" help="Show a mark beside Overview when the decision model flags a command.">{toggle("alert-flagged", "Flagged command alerts")}</Row>
+            </Block>
+
+            <section className="block" style={{ paddingBottom: 0 }}>
+              <div><h2 className="b-title">Session</h2><p className="b-desc">Leave this console.</p></div>
+              <div className="b-body" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+                <span className="hint">Signed in as {me?.username ?? session.account}.</span>
+                <button className="btn btn-danger" type="button" onClick={signOut}>Sign out</button>
+              </div>
+            </section>
+          </>
+        )}
       </div>
 
       {adding && (

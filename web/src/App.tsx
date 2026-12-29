@@ -191,7 +191,7 @@ export default function App({ name, session, reloadSession }: { name: string; se
           {page === "map" && <GraphMap chats={chats.chats} error={chats.error} ui={ui} />}
           {page === "logs" && <Logs ui={ui} view={(["raw", "engine", "gateway", "events"] as const).find((s) => s === route.arg) ?? "requests"} />}
           {!status && !["search", "pool", "map", "logs", "projects"].includes(page) && <Empty title={error || "Connecting to the server…"} />}
-          {status && page === "profile" && <Profile status={status} ui={ui} session={session} dark={dark} setDark={(on) => setTheme(on ? "dark" : "light")} signOut={async () => (await call("logout"), reloadSession())} />}
+          {status && page === "profile" && <Profile usage={route.arg === "usage"} status={status} ui={ui} session={session} dark={dark} setDark={(on) => setTheme(on ? "dark" : "light")} signOut={async () => (await call("logout"), reloadSession())} />}
           {status && page === "overview" && <Overview status={status} samples={samples} ui={ui} chats={chats.chats} />}
           {status && page === "requests" && <Requests status={status} ui={ui} tab={route.arg === "finished" ? "finished" : "live"} />}
           {status && page === "models" && (route.arg ? <ModelDetail file={route.arg} status={status} ui={ui} /> : <Models status={status} ui={ui} />)}
