@@ -10,6 +10,9 @@ use sarissio_common::jv::{n, obj, s};
 
 const HEADER: usize = 88;
 const ROW: usize = 24;
+/// A row of the file's tensor directory (`RadFileEntry`), and where its size is in it.
+const ENTRY: usize = 136;
+const BYTES: usize = 112;
 const INT: u32 = 1;
 const STR: u32 = 2;
 
@@ -29,6 +32,31 @@ fn text(file: &mut File, table: u64, offset: u64) -> Option<String> {
     let bytes = read(file, table.checked_add(offset)?, 120)?;
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     Some(String::from_utf8_lossy(&bytes[..end]).into_owned())
+}
+
+/// The bytes of a model's n-gram tables, which the engine can keep off the card. 0 if the file
+/// has none or cannot be read.
+pub fn lookup_bytes(path: &Path) -> u64 {
+    tables(path).unwrap_or(0)
+}
+
+fn tables(path: &Path) -> Option<u64> {
+    let mut file = File::open(path).ok()?;
+    let header = read(&mut file, 0, 104)?;
+    if header.len() < 104 || &header[..4] != b"RAD1" {
+        return None;
+    }
+    let (strings, rows, count) = (at(&header, 56), at(&header, 88), at(&header, 96).min(200_000));
+    let entries = read(&mut file, rows, count as usize * ENTRY)?;
+    let mut total = 0u64;
+    for entry in entries.chunks_exact(ENTRY) {
+        let size = at(entry, BYTES);
+        // Only a large tensor can matter, so the others' names are not read.
+        if size >= 1 << 28 && text(&mut file, strings, at(entry, 0))?.ends_with("ple_ngram.weight") {
+            total = total.saturating_add(size);
+        }
+    }
+    Some(total)
 }
 
 /// `null` for a file that is not a readable model.
@@ -100,6 +128,28 @@ fn parse(path: &Path) -> Option<Json> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_n_gram_table() {
+        let strings = b"\0blk.1.ple_ngram.weight\0token_embd.weight\0";
+        let mut file = vec![0u8; 104];
+        file[..4].copy_from_slice(b"RAD1");
+        let rows = 104 + strings.len() as u64;
+        for (offset, value) in [(56, 104u64), (88, rows), (96, 2)] {
+            file[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        file.extend_from_slice(strings);
+        for (name, size) in [(1u64, 3u64 << 30), (24, 1 << 30)] {
+            let mut entry = [0u8; ENTRY];
+            entry[..8].copy_from_slice(&name.to_le_bytes());
+            entry[BYTES..BYTES + 8].copy_from_slice(&size.to_le_bytes());
+            file.extend_from_slice(&entry);
+        }
+        let path = std::env::temp_dir().join(format!("arch-table-{}.rad", std::process::id()));
+        std::fs::write(&path, file).unwrap();
+        assert_eq!(lookup_bytes(&path), 3 << 30);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn reads_the_facts_from_a_header() {
