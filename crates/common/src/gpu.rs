@@ -204,6 +204,8 @@ fn readings(total: u64, device: &Path) -> Json {
         ("busy", number(&device.join("gpu_busy_percent"), 1.0)),
         ("temp", number(&hwmon.join("temp1_input"), 1000.0)),
         ("watts", number(&hwmon.join("power1_average"), 1e6)),
+        // Revolutions a minute; NVIDIA's tool gives a percentage only, so its cards have none.
+        ("fan", number(&hwmon.join("fan1_input"), 1.0)),
     ];
     Json::Object(fields.map(|(k, v)| (k.to_owned(), v)).into())
 }
