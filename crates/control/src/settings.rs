@@ -491,7 +491,11 @@ fn set_second(paths: &Paths, text: &mut String, file: &str) -> Result<()> {
     let end = first_model(text).end;
     let first = if text[..end].ends_with('\n') { "" } else { "\n" };
     let path = paths.engine_dir.join(file).display().to_string();
-    let block = format!("{first}  {SECOND}:\n    model: {path}\n    max-model-len: 4096\n    max-num-seqs: 4\n");
+    // Without a minimum of its own, the engine leaves a decision model beside a large one so
+    // little cache that it refuses prompts of a couple of hundred tokens.
+    let block = format!(
+        "{first}  {SECOND}:\n    model: {path}\n    max-model-len: 4096\n    max-num-seqs: 4\n    flex: {{kv: {{min-tokens: 8192}}}}\n"
+    );
     text.insert_str(end, &block);
     Ok(())
 }
