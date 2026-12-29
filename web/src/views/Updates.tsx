@@ -186,7 +186,7 @@ export function Updates({ status, children }: { status: Status; children?: React
               : <button className="btn btn-sm btn-primary" disabled={busy !== ""} onClick={() => setAsking(true)}>Update</button>)}
           </span>
         </>}>
-        <Row title="Installed version"><Mono>{state?.version || "unknown"}</Mono></Row>
+        <Row title="Installed version"><Mono>{/^[0-9a-f]{7,40}$/.test(state?.version ?? "") && state?.app && `${state.app} · `}{/^[0-9a-f]{7,40}$/.test(state?.version ?? "") ? <a className="underline underline-offset-4" href={`https://github.com/fr3on/sarissio/commit/${state!.version}`} target="_blank" rel="noopener noreferrer">{state!.version}</a> : state?.version || "unknown"}</Mono></Row>
         {asking && <Row title="Before you update" help="The gateway and this app restart, so agents lose their connection for a moment and you sign in again. If the new version does not answer, the previous one is put back."><Mono>{found?.latest ?? `${found?.behind} to install`}</Mono></Row>}
         {!!found?.changes.length && (
           <div className="px-5 py-4">

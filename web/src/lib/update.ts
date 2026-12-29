@@ -1,4 +1,4 @@
-export type State = { version: string; engine: string | null; channel: "git" | "release"; running: boolean; last: "ok" | "failed" | null; seconds?: number | null; lastBuild?: number | null; log: string[]; error?: string }
+export type State = { app?: string; version: string; engine: string | null; channel: "git" | "release"; running: boolean; last: "ok" | "failed" | null; seconds?: number | null; lastBuild?: number | null; log: string[]; error?: string }
 
 export const minutes = (seconds: number) => seconds < 90 ? "about a minute" : `about ${Math.round(seconds / 60)} min`
 
