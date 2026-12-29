@@ -1,5 +1,6 @@
 //! The settings: reading them, checking a change, writing it.
 
+use crate::arch;
 use std::fs::{self, File};
 use std::io::Read as _;
 use std::net::{SocketAddr, TcpListener};
@@ -229,14 +230,25 @@ fn guess_for(paths: &Paths, old: &str, model: &str, guess: i64) -> i64 {
     guess
 }
 
-/// Whether the two model files are together smaller than the card, when its size is known.
+/// Whether what the two model files put on the card is smaller than it, when its size is known.
+/// An n-gram table the settings keep off the card is not counted.
 fn fit(paths: &Paths, value: &Settings) -> bool {
     let said = std::env::var("STUDIO_VRAM").ok().and_then(|n| n.parse().ok());
     let Some(card) = said.or_else(|| gpu::card().map(|c| c.0)) else {
         return true;
     };
     let size = |file: &str| models(paths).iter().find(|m| m.0 == file).map_or(0, |m| m.1);
-    size(&value.model) + size(&value.second) <= card
+    let text = read(&paths.yaml).unwrap_or_default();
+    let off = matches!(
+        yaml_value(&text[first_model(&text)], "ngram-placement"),
+        Some("ram" | "disk")
+    );
+    let table = if off {
+        arch::lookup_bytes(&paths.engine_dir.join(&value.model))
+    } else {
+        0
+    };
+    size(&value.model).saturating_sub(table) + size(&value.second) <= card
 }
 
 /// The settings asked for, if every one is allowed.
