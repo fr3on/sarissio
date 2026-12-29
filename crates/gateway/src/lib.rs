@@ -495,7 +495,8 @@ impl Gateway {
             score.is_some_and(|s| s < line)
         });
         let flagged = secrets || destroys || doubted;
-        if score.is_some() || secrets || destroys {
+        // A command too long for the decision model has no score, but the reviewer still read it.
+        if score.is_some() || reviewed.is_some() || secrets || destroys {
             let shown = redact(sarissio_common::jv::head(&call.shown(), 300));
             lock(&self.stats).saw(shown, score, secrets, flagged);
         }

@@ -670,3 +670,45 @@ fn a_body_that_is_not_an_object_is_refused() {
     let answer = post(address, "/v1/chat/completions", "[1,2,3]");
     assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
 }
+
+#[test]
+fn a_reviewed_call_is_listed_with_no_decision_score() {
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = upstream.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        let call = r#"{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"bash","arguments":"{\"command\":\"npm publish\"}"}}]}}]}"#;
+        for stream in upstream.incoming() {
+            let stream = stream.unwrap();
+            let (_, body) = take(&stream);
+            let body = String::from_utf8(body).unwrap();
+            // The decision model refuses, as it does a prompt it has no room for.
+            let (status, answer) = if body.contains("\"questions\"") {
+                ("500 Internal Server Error", "{}")
+            } else if body.contains("You review one command") {
+                ("200 OK", r#"{"choices":[{"message":{"content":"PUBLISH"}}]}"#)
+            } else {
+                ("200 OK", call)
+            };
+            let conn = sarissio_common::tls::Conn::plain(stream.try_clone().unwrap());
+            sarissio_gateway::http::respond(&conn, status, "", answer);
+        }
+    });
+    let mut config = Config::new(address);
+    config.review = true;
+    let gateway = start(config);
+
+    let body = r#"{"messages":[{"role":"user","content":"hi"}]}"#;
+    ask(
+        gateway,
+        &format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    );
+    let listed = (0..50).any(|_| {
+        thread::sleep(Duration::from_millis(100));
+        let status = ask(gateway, "GET /status.json HTTP/1.1\r\nHost: x");
+        status.contains("npm publish") && status.contains("\"flagged\":true")
+    });
+    assert!(listed);
+}
