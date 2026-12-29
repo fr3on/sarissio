@@ -110,6 +110,9 @@ const Nothing = ({ children, tall }: { children: ReactNode; tall?: boolean }) =>
 
 const Line = ({ name, children }: { name: string; children: ReactNode }) => <div className="kv"><span>{name}</span><span>{children}</span></div>
 
+/** The fan's speed in words, then the number. */
+const fanText = (rpm: number) => (rpm <= 0 ? "fan stopped" : `${rpm < 2000 ? "quiet" : rpm < 3500 ? "moderate" : rpm < 4800 ? "loud" : "very loud"} · ${Math.round(rpm)} rpm`)
+
 function GpuCard({ card, index, name, role, busy }: { card: Card; index: number; name: string; role: string; busy: boolean }) {
   const load = card.busy ?? 0
   const used = card.used ?? 0
@@ -186,6 +189,8 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
   const room = sum((c) => c.total)
   const watts = sum((c) => c.watts)
   const temp = Math.max(0, ...cards.map((c) => c.temp ?? 0))
+  // The fastest fan of those reported; a card with none says nothing, a stopped fan says 0.
+  const fans = cards.flatMap((c) => (c.fan == null ? [] : [c.fan]))
   const cardName = (c: Card, i: number) => c.name?.replace(/^NVIDIA /, "") ?? (i === 0 ? gpuCard.short : c.vendor === "amd" ? "AMD card" : "NVIDIA card")
 
   const recent = finished?.requests ?? []
@@ -243,7 +248,14 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
           </div>
         </div>
 
-        {!engine && <Nothing>No model is loaded. The models at work show up here.</Nothing>}
+        {!engine && (
+          <div className="ghost">
+            <div className="ghost-head"><i className="ghost-bar" style={{ width: 130, height: 10 }} /><span>No model loaded. The models at work show up here.</span></div>
+            <div className="ghost-cols">
+              {[["Speed", "70%"], ["Context", "55%"], ["Requests", "40%"]].map(([name, width]) => <div key={name}>{name}<i className="ghost-bar" style={{ width }} /></div>)}
+            </div>
+          </div>
+        )}
         {engine && (
           <div className="mix-strip" aria-label="Active model mix" style={{ gridTemplateColumns: tiles === 1 ? "1fr" : tiles === 2 ? "1.48fr 1fr" : undefined }}>
             <Mixed primary mark={<BaseLogo base={writer?.base ?? ""} name={writerName} size="size-[34px]" />} href={to("models", settings.model)} name={writerName} role="Writes" busy={live} state={live ? "Working" : "Ready"} meta={<><span>{held("qwen4") || (writer ? `${gb(writer.bytes)} GB file` : "")}</span><span>·</span><span>{active.length} of {settings.seqs} busy</span></>} />
@@ -281,7 +293,7 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
             <div className="v-k"><span>Power &amp; temp</span></div>
             <div className="v-num">{cards.length ? `${Math.round(watts)} W` : "—"}<small>{temp ? `· ${Math.round(temp)}°C` : ""}</small></div>
             <div className="v-bar"><div className="v-seg" style={{ width: `${Math.min(100, watts / (cards.length * 3.5 || 1))}%`, background: live ? "var(--accent)" : "var(--ok)" }} /></div>
-            <div className="v-sub">{live ? `busy ${cards.map((c) => `${c.busy ?? 0}%`).join(" / ")}` : "quiet"}</div>
+            <div className="v-sub">{[live && `busy ${cards.map((c) => `${c.busy ?? 0}%`).join(" / ")}`, fans.length ? fanText(Math.max(...fans)) : !live && "quiet"].filter(Boolean).join(" · ")}</div>
           </div>
           <div>
             <div className="v-k"><span>Recent TTFT</span><span className="mono">{recent.length} req</span></div>
@@ -299,7 +311,7 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
             {cards.length === 1 && (
               <div className="gpu-card empty">
                 <div className="gpu-head"><span className="gl-l"><span className="live-dot" style={{ background: "var(--line-strong)" }} /><span className="gl-idx">GPU 1</span><span className="gl-name">Empty slot</span></span></div>
-                <div className="gpu-none">A second card shows up here once one is installed.</div>
+                <div className="ghost ghost-row" title="A second card shows up here once one is installed."><span>VRAM</span><i className="ghost-bar" /><span>No card</span></div>
               </div>
             )}
           </div>
@@ -330,7 +342,7 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
                   {["all", "writing", "reading", "idle"].map((f) => <button key={f} type="button" className={shown === f ? "active" : ""} onClick={() => setShown(f)}>{f[0].toUpperCase() + f.slice(1)}</button>)}
                 </div>
               </Head>
-              {ui.blocked ?? (
+              {ui.blocked ? <div className="blocked-box">{ui.blocked}</div> : (
                 <div className={`slots-strip ${small ? "small" : ""}`}>
                   {/* One tile for every slot; the busy ones are filled, in the order they are listed. */}
                   {Array.from({ length: settings.seqs }, (_, i) => {
@@ -426,7 +438,12 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
 
             <div className="rail-sec">
               <Head title="Connected agents"><span className="sec-meta">{active.length} active</span></Head>
-              {agents.length ? bars(agents) : <Nothing>No agent is asking right now.</Nothing>}
+              {agents.length ? bars(agents) : (
+                <div className="ghost">
+                  {[["52%", "60%"], ["38%", "35%"], ["45%", "20%"]].map(([name, bar]) => <div key={name} className="ghost-line"><i className="ghost-bar" style={{ width: name }} /><i className="ghost-bar" style={{ width: bar }} /></div>)}
+                  <div className="ghost-note">No agent is asking right now</div>
+                </div>
+              )}
             </div>
 
             <div className="rail-sec">

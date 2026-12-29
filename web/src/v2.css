@@ -457,7 +457,16 @@
 .v2 .no-data.tall { min-height: 140px; display: flex; align-items: center; justify-content: center; }
 .ov .status-pill.sp-off { color: var(--ink-3); background: var(--surface-2); }
 .ov .gpu-card.empty .gl-name { color: var(--ink-3); }
-.ov .gpu-none { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--ink-3); text-align: center; }
+.ov .blocked-box { border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; }
+.ov .ghost { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 8px; font-size: 12px; color: var(--ink-3); }
+.ov .ghost-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.ov .ghost-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ov .ghost-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); }
+.ov .ghost-cols .ghost-bar { margin-top: 6px; }
+.ov .ghost-line { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px; }
+.ov .ghost-note { border-top: 1px solid var(--line); margin: 0 -16px -14px; padding: 10px 16px; text-align: center; font-size: 11.5px; }
+.ov .ghost-row { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
+.ov .ghost-row .ghost-bar { flex: 1; }
 .ov .slot-btn.idle { border-color: var(--line); }
 .ov .power-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 20px; }
 

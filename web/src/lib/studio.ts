@@ -64,7 +64,7 @@ export type Status = {
   address: string
   password: boolean
 }
-export type Card = { vendor: "amd" | "nvidia"; name: string | null; used: number | null; total: number; busy: number | null; temp: number | null; watts: number | null }
+export type Card = { vendor: "amd" | "nvidia"; name: string | null; used: number | null; total: number; busy: number | null; temp: number | null; watts: number | null; fan?: number | null }
 /** `cpu` and `mem` are only in what this tab has watched: the server does not record them. */
 export type Sample = { at: number; busy: number; speed: number; read: number; context: number; watts?: number | null; cpu?: number | null; mem?: number | null }
 
