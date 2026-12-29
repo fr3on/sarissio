@@ -463,6 +463,8 @@
 .ov .ghost-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .ov .ghost-bar { display: block; height: 6px; border-radius: 3px; background: var(--line); }
 .ov .ghost-cols .ghost-bar { margin-top: 6px; }
+.ov .ghost-line { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px; }
+.ov .ghost-note { border-top: 1px solid var(--line); margin: 0 -16px -14px; padding: 10px 16px; text-align: center; font-size: 11.5px; }
 .ov .ghost-row { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
 .ov .ghost-row .ghost-bar { flex: 1; }
 .ov .slot-btn.idle { border-color: var(--line); }

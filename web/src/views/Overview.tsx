@@ -438,7 +438,12 @@ export function Overview({ status, samples, ui, chats }: { status: Status; sampl
 
             <div className="rail-sec">
               <Head title="Connected agents"><span className="sec-meta">{active.length} active</span></Head>
-              {agents.length ? bars(agents) : <Nothing>No agent is asking right now.</Nothing>}
+              {agents.length ? bars(agents) : (
+                <div className="ghost">
+                  {[["52%", "60%"], ["38%", "35%"], ["45%", "20%"]].map(([name, bar]) => <div key={name} className="ghost-line"><i className="ghost-bar" style={{ width: name }} /><i className="ghost-bar" style={{ width: bar }} /></div>)}
+                  <div className="ghost-note">No agent is asking right now</div>
+                </div>
+              )}
             </div>
 
             <div className="rail-sec">
