@@ -153,6 +153,7 @@ fn connect(upstream: &str) -> io::Result<TcpStream> {
 
 /// Send the request to `upstream` and copy the whole response to `client`.
 /// The client stays open, so the caller can still answer if nothing came back.
+#[allow(clippy::too_many_arguments)] // one call, all of it its own
 pub fn forward(
     client: &Conn,
     upstream: &str,
@@ -161,9 +162,20 @@ pub fn forward(
     usage: &mut Usage,
     on_first: &dyn Fn(),
     gate: Option<Gate>,
+    stand_in: Option<char>,
 ) -> Outcome {
     let mut outcome = Outcome::default();
-    if let Err(e) = relay(client, upstream, request, &mut outcome, keep, usage, on_first, gate) {
+    if let Err(e) = relay(
+        client,
+        upstream,
+        request,
+        &mut outcome,
+        keep,
+        usage,
+        on_first,
+        gate,
+        stand_in,
+    ) {
         outcome.error = Some(e);
     }
     outcome
@@ -179,7 +191,9 @@ fn relay(
     usage: &mut Usage,
     on_first: &dyn Fn(),
     gate: Option<Gate>,
+    stand_in: Option<char>,
 ) -> io::Result<()> {
+    let mut restorer = stand_in.map(Holder::restoring);
     let mut holder = gate.map(Holder::new);
     let start = Instant::now();
     let mut server = connect(upstream)?;
@@ -222,9 +236,6 @@ fn relay(
             Ok(n) => {
                 let data = &buffer[..n];
                 usage.feed(data);
-                if let Some(keep) = keep.as_deref_mut().filter(|k| k.len() < KEPT) {
-                    keep.extend_from_slice(data);
-                }
                 if !in_body {
                     // Headers can arrive long before the answer itself.
                     seen.extend_from_slice(data);
@@ -240,6 +251,21 @@ fn relay(
                     }
                 } else {
                     outcome.first_byte.get_or_insert_with(|| start.elapsed());
+                }
+                let restored;
+                let data = match &mut restorer {
+                    Some(restorer) => {
+                        restored = restorer.feed(data);
+                        if restorer.too_large() {
+                            break Err(invalid("answer too large to restore"));
+                        }
+                        &restored[..]
+                    }
+                    None => data,
+                };
+                // Kept as the agent will run it: restored, and before any of it is held back.
+                if let Some(keep) = keep.as_deref_mut().filter(|k| k.len() < KEPT) {
+                    keep.extend_from_slice(data);
                 }
                 let ready;
                 let data = match &mut holder {
@@ -264,9 +290,16 @@ fn relay(
         }
     };
     // A reply cut short is not judged, so what was kept back of it is not sent.
-    let relayed = relayed.and_then(|()| match holder {
-        Some(holder) => client.write_all(&holder.finish()),
-        None => Ok(()),
+    let relayed = relayed.and_then(|()| {
+        let mut last = restorer.map(Holder::finish).unwrap_or_default();
+        if let Some(keep) = keep.filter(|k| k.len() < KEPT) {
+            keep.extend_from_slice(&last);
+        }
+        if let Some(mut holder) = holder {
+            last = holder.feed(&last);
+            last.extend(holder.finish());
+        }
+        client.write_all(&last)
     });
     // Stops the watcher without closing our side to the client.
     client.shutdown(Shutdown::Read);

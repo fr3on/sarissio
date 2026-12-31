@@ -56,7 +56,7 @@ impl Api {
     }
 
     /// Where the history is in a request.
-    fn history(self) -> &'static str {
+    pub(crate) fn history(self) -> &'static str {
         match self {
             Api::Responses => "input",
             _ => "messages",

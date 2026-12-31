@@ -12,6 +12,7 @@ mod hold;
 mod host;
 pub mod http;
 mod knowledge;
+mod markers;
 pub mod rewrite;
 pub mod routes;
 mod sampler;
@@ -324,6 +325,8 @@ impl Gateway {
         let context = watch::Context::of(&request.body);
         let api = rewrite::Api::of(&request.path).filter(|_| request.method == "POST");
         let report = api.and_then(|api| self.rewrite(api, &mut request.body));
+        // After the rewrite, which compares one turn's messages with the next's.
+        let stand_in = api.and_then(|api| self.hide_markers(api, &mut request.body));
         // The answer may take minutes to start, and the same socket is watched
         // for the client leaving, so the read timeout has to go.
         if client.tcp().set_read_timeout(None).is_err() {
@@ -370,6 +373,7 @@ impl Gateway {
                 }
             },
             hold.then_some(&gate),
+            stand_in,
         );
         if let Some(id) = id {
             lock(&self.stats).finish(id);
@@ -511,6 +515,19 @@ impl Gateway {
             Some(answer) => *self.sglang.get_or_init(|| answer),
             None => false,
         }
+    }
+
+    /// Only for SGLang, which reads a marker in any text as the model's own.
+    fn hide_markers(&self, api: rewrite::Api, body: &mut Vec<u8>) -> Option<char> {
+        let mut json = std::str::from_utf8(body).ok().and_then(Json::parse)?;
+        let stand_in = markers::hide(api, &mut json)?;
+        if !self.is_sglang() {
+            return None;
+        }
+        let mut out = String::with_capacity(body.len());
+        json.write(&mut out);
+        *body = out.into_bytes();
+        Some(stand_in)
     }
 
     /// A body that cannot be understood is passed on as it is.

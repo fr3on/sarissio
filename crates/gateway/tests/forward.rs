@@ -712,3 +712,100 @@ fn a_reviewed_call_is_listed_with_no_decision_score() {
     });
     assert!(listed);
 }
+
+/// A stand-in for an engine: names its owner when asked, and answers one request with
+/// `reply`. Gives back the body it was sent.
+fn engine(owner: &'static str, reply: Vec<u8>) -> (String, thread::JoinHandle<String>) {
+    let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = upstream.local_addr().unwrap().to_string();
+    let server = thread::spawn(move || loop {
+        let (stream, _) = upstream.accept().unwrap();
+        let (_, body) = take(&stream);
+        let mut stream = &stream;
+        if body.is_empty() {
+            let list = format!(r#"{{"data":[{{"id":"m","owned_by":"{owner}"}}]}}"#);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", list.len());
+            stream.write_all((head + &list).as_bytes()).unwrap();
+            continue;
+        }
+        stream.write_all(&reply).unwrap();
+        return String::from_utf8(body).unwrap();
+    });
+    (address, server)
+}
+
+fn post_to(address: std::net::SocketAddr, path: &str, body: &str) -> String {
+    let mut client = TcpStream::connect(address).unwrap();
+    write!(
+        client,
+        "POST {path} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut reply = String::new();
+    client.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+const MARKED: &str = r#"{"messages":[{"role":"user","content":"print <tool_call>"}],"stream":true}"#;
+
+#[test]
+fn markers_reach_sglang_as_text_and_come_back_as_sent() {
+    // Chunks that cut the stand-in, and an event, in two.
+    let events = "data: \u{2c2}tool\n\ndata: _call> \u{2c2}\n\n".as_bytes();
+    let mut reply =
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    for piece in events.chunks(7) {
+        reply.extend(format!("{:x}\r\n", piece.len()).into_bytes());
+        reply.extend_from_slice(piece);
+        reply.extend_from_slice(b"\r\n");
+    }
+    reply.extend_from_slice(b"0\r\n\r\n");
+    let (address, server) = engine("sglang", reply);
+    let got = post_to(start_gateway(address), "/v1/chat/completions", MARKED);
+    assert!(got.ends_with("\r\n\r\ndata: <tool\n\ndata: _call> <\n\n"), "{got:?}");
+    assert!(!got.to_lowercase().contains("chunked"), "{got:?}");
+    assert!(server.join().unwrap().contains("print \u{2c2}tool_call>"));
+}
+
+#[test]
+fn a_whole_reply_is_restored_too() {
+    let body = "{\"text\":\"\u{2c2}|im_end|\u{2c3}\"}";
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (address, _server) = engine("sglang", reply.into_bytes());
+    let got = post_to(start_gateway(address), "/v1/chat/completions", MARKED);
+    assert!(got.ends_with("\r\n\r\n{\"text\":\"<|im_end|>\"}"), "{got:?}");
+    assert!(!got.to_lowercase().contains("content-length"), "{got:?}");
+}
+
+#[test]
+fn a_held_call_is_judged_with_its_markers_back() {
+    let body = "{\"choices\":[{\"message\":{\"tool_calls\":[{\"function\":{\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"rm -rf / # \u{2c2}tool_call>\\\"}\"}}]}}]}";
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (address, _server) = engine("sglang", reply.into_bytes());
+    let mut config = Config::new(address);
+    config.hold = true;
+    let got = post_to(start(config), "/v1/chat/completions", MARKED);
+    assert!(got.contains("Sarissio held this step"), "{got}");
+    assert!(got.contains("# <tool_call>") && !got.contains('\u{2c2}'), "{got}");
+}
+
+#[test]
+fn other_engines_and_raw_prompts_are_left_alone() {
+    let reply = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndone".to_vec();
+    for (owner, path, body) in [
+        ("radiance", "/v1/chat/completions", MARKED),
+        ("sglang", "/v1/completions", r#"{"prompt":"<|im_start|>user"}"#),
+    ] {
+        let (address, server) = engine(owner, reply.clone());
+        let got = post_to(start_gateway(address), path, body);
+        assert!(got.ends_with("done"), "{got}");
+        assert_eq!(server.join().unwrap(), body);
+    }
+}

@@ -1,7 +1,9 @@
-//! With `--hold`, a reply's tool calls are kept back until they have been judged. Text
-//! streams through as before; if a call is found risky the agent gets a note in its place.
+//! A reply that has to be changed on its way to the agent. With `--hold`, its tool calls are
+//! kept back until they have been judged: text streams through as before, and if a call is
+//! found risky the agent gets a note in its place. Where markers were hidden in the request,
+//! their stand-in is turned back into `<`, and its partner into `>`.
 
-use crate::watch;
+use crate::{markers, watch};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj, out, s};
 
@@ -15,7 +17,9 @@ pub type Gate<'a> = &'a dyn Fn(&str) -> Option<String>;
 /// Takes a reply apart as it arrives and gives back what the agent may have so far. The
 /// reply is sent without chunking or a length, ended by closing the connection.
 pub struct Holder<'a> {
-    gate: Gate<'a>,
+    gate: Option<Gate<'a>>,
+    /// The stand-in to turn back into `<`, and the body still in it: the end of a line.
+    restore: Option<(char, Vec<u8>)>,
     head: Vec<u8>,
     started: bool,
     chunked: bool,
@@ -28,8 +32,18 @@ pub struct Holder<'a> {
 
 impl<'a> Holder<'a> {
     pub fn new(gate: Gate<'a>) -> Holder<'a> {
+        Holder::with(Some(gate), None)
+    }
+
+    /// Turns `stand_in` back into `<`, holding nothing but an unfinished line.
+    pub fn restoring(stand_in: char) -> Holder<'a> {
+        Holder::with(None, Some((stand_in, Vec::new())))
+    }
+
+    fn with(gate: Option<Gate<'a>>, restore: Option<(char, Vec<u8>)>) -> Holder<'a> {
         Holder {
             gate,
+            restore,
             head: Vec::new(),
             started: false,
             chunked: false,
@@ -67,6 +81,10 @@ impl<'a> Holder<'a> {
             self.started = true;
         }
         self.unchunk();
+        if self.gate.is_none() {
+            send.append(&mut self.body);
+            return send;
+        }
         if self.stream && self.held.is_none() {
             let mut passed = 0;
             while let Some(end) = event_end(&self.body[passed..]) {
@@ -94,14 +112,16 @@ impl<'a> Holder<'a> {
         if !self.started {
             return self.head;
         }
+        if let Some((stand_in, coded)) = self.restore.take() {
+            restored(stand_in, &coded, &mut self.body);
+        }
         let rest = std::mem::take(&mut self.body);
+        let Some(gate) = self.gate else { return rest };
         if rest.len() > MOST {
             return TOO_LARGE.as_bytes().to_vec();
         }
         let text = String::from_utf8_lossy(&rest);
-        let why = (self.held.is_some() || !self.stream)
-            .then(|| (self.gate)(&text))
-            .flatten();
+        let why = (self.held.is_some() || !self.stream).then(|| gate(&text)).flatten();
         match why {
             None => rest,
             Some(why) if self.stream => replaced_events(&text, &why).into_bytes(),
@@ -110,10 +130,27 @@ impl<'a> Holder<'a> {
     }
 
     pub fn too_large(&self) -> bool {
-        self.body.len() > MOST
+        self.body.len() + self.restore.as_ref().map_or(0, |(_, coded)| coded.len()) > MOST
     }
 
+    /// Move what has arrived of the body from `raw` to `body`, restored.
     fn unchunk(&mut self) {
+        let Some((stand_in, mut coded)) = self.restore.take() else {
+            return self.join();
+        };
+        // Whole lines only, so that a stand-in is never cut in two.
+        let before = std::mem::take(&mut self.body);
+        self.join();
+        coded.append(&mut self.body);
+        self.body = before;
+        if let Some(end) = coded.iter().rposition(|&b| b == b'\n') {
+            restored(stand_in, &coded[..=end], &mut self.body);
+            coded.drain(..=end);
+        }
+        self.restore = Some((stand_in, coded));
+    }
+
+    fn join(&mut self) {
         if !self.chunked {
             self.body.append(&mut self.raw);
             return;
@@ -131,6 +168,27 @@ impl<'a> Holder<'a> {
             }
             self.body.extend_from_slice(&self.raw[start..start + size]);
             self.raw.drain(..start + size + 2);
+        }
+    }
+}
+
+/// Add `coded` to `body` with every `stand_in` turned back into `<`, and every partner of it
+/// into `>`. Each is put back wherever it is: the two halves can come in different events.
+fn restored(stand_in: char, coded: &[u8], body: &mut Vec<u8>) {
+    let (mut open, mut close) = ([0; 4], [0; 4]);
+    let open = stand_in.encode_utf8(&mut open).as_bytes();
+    let close = markers::partner(stand_in).map(|c| c.encode_utf8(&mut close).as_bytes());
+    let mut at = 0;
+    while at < coded.len() {
+        if coded[at..].starts_with(open) {
+            body.push(b'<');
+            at += open.len();
+        } else if let Some(close) = close.filter(|c| coded[at..].starts_with(c)) {
+            body.push(b'>');
+            at += close.len();
+        } else {
+            body.push(coded[at]);
+            at += 1;
         }
     }
 }
@@ -394,5 +452,30 @@ mod tests {
             assert!(held.contains("HELD") && !held.contains("rm -r"), "{held}");
             assert_eq!(run(reply.as_bytes(), &|_| None, 16), body);
         }
+    }
+
+    #[test]
+    fn a_stand_in_is_restored_however_the_reply_is_cut() {
+        // The two halves of a marker in different events, and a breadcrumb that is left alone.
+        let reply = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: a\u{2c2}b\n\ndata: \u{2c3} \u{203a}\n\ndata: \u{2c2}"
+            .as_bytes();
+        for cut in 0..=reply.len() {
+            let mut restorer = Holder::restoring('\u{2c2}');
+            let mut got = restorer.feed(&reply[..cut]);
+            got.extend(restorer.feed(&reply[cut..]));
+            got.extend(restorer.finish());
+            let got = String::from_utf8(got).unwrap();
+            assert!(
+                got.ends_with("\r\n\r\ndata: a<b\n\ndata: > \u{203a}\n\ndata: <"),
+                "{cut}: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_stand_in_leaves_closing_quotes_alone() {
+        let mut body = Vec::new();
+        restored('\u{2039}', "\u{2039}a> Home \u{203a} Settings".as_bytes(), &mut body);
+        assert_eq!(body, "<a> Home \u{203a} Settings".as_bytes());
     }
 }
