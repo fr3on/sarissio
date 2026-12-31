@@ -45,7 +45,12 @@ You need a Linux server with systemd user services, and:
 - **AMD:** Radiance, built, and a model converted to its format.
 - **NVIDIA:** the driver, and Python 3 with `venv`. SGLang is installed from the app.
 
-On the server, download the latest release (on ARM, replace `x86_64` with `aarch64`):
+On an ARM server there is nothing to download yet: release 0.3.0 is x86_64 only. Run
+`curl -fsSL https://sarissio.com/get.sh | sh` instead of the steps in this section. It builds
+from the source, which needs git, curl, Rust, Node.js 22 with npm, and the SQLite and OpenSSL
+development packages.
+
+On an x86_64 server, download the latest release:
 
 ```bash
 curl -fLO https://github.com/fr3on/sarissio/releases/latest/download/sarissio-linux-x86_64.tar.gz
