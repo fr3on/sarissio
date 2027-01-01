@@ -18,6 +18,7 @@ function Steps({ job, status, at, dropped }: { job: Job; status: Status | null; 
   const file = model ?? second
   const bytes = status?.models.find((m) => m.file === file)?.bytes
   const gpu = status?.gpu
+  const last = status?.loads?.[`${model ?? status.settings.model}|${second ?? status.settings.second}`]
   return (
     <>
       {file && <div className="mono text-[11.5px] mt-1.5 break-all">{bare(file)}{bytes ? <span style={{ color: "var(--ink-mut)" }}> · {(bytes / 1e9).toFixed(1)} GB</span> : null}</div>}
@@ -32,7 +33,7 @@ function Steps({ job, status, at, dropped }: { job: Job; status: Status | null; 
       </ol>
       {dropped && <div className="text-[11.5px] mt-2 px-2.5 py-2 rounded-[6px]" style={{ background: "var(--bg-hover)" }}>{bare(dropped)} is taken out of the mix: it does not fit beside this model.</div>}
       <div className="flex items-center justify-between gap-2 mt-2.5 text-[11px]" style={{ color: "var(--ink-mut)" }}>
-        <span>If it fails, your old settings come back.</span>
+        <span>{last !== undefined && `Last time this took ${clock(last)}. `}If it fails, your old settings come back.</span>
         <a href="/logs/engine" className="btn btn-sm shrink-0">View log</a>
       </div>
     </>

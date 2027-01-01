@@ -141,6 +141,7 @@ pub fn status(paths: &Paths) -> Result<Json> {
         ("engine", engine.unwrap_or(Json::Null)),
         ("gateway", gateway.unwrap_or(Json::Null)),
         ("settings", value.json()),
+        ("loads", crate::apply::load_times(paths)),
         ("models", Json::Array(models.collect())),
         (
             "disk",

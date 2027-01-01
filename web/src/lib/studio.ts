@@ -58,6 +58,8 @@ export type Status = {
   /** SGLang: the longest request the loaded model takes, in tokens. */
   limit?: number | null
   models: Model[]
+  /** Seconds the last load took, by "model|second model"; older servers do not send it. */
+  loads?: Record<string, number>
   disk: { total: number; free: number } | null
   versions: { gateway: string }
   services: { engine: Service; gateway: Service }

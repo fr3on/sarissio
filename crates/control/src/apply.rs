@@ -25,6 +25,7 @@ fn load_limit() -> Duration {
     Duration::from_secs(set.unwrap_or(240))
 }
 const ROOMS: &str = "room.json";
+const LOADS: &str = "load-times.json";
 
 /// The engine is up and answers a real question.
 pub fn wait_for_engine(paths: &Paths) -> Result<bool> {
@@ -123,6 +124,16 @@ fn recall(paths: &Paths, pair: &str) -> Option<i64> {
         Some(Json::Number(sixteenths)) => sixteenths.parse().ok(),
         _ => None,
     }
+}
+
+pub fn record_load(paths: &Paths, value: &Settings, started: Instant) {
+    let loaded = format!("{}|{}", value.model, value.second);
+    record(paths, LOADS, &loaded, started.elapsed().as_secs() as i64);
+}
+
+/// How many seconds the last successful load took, by "model|second model".
+pub fn load_times(paths: &Paths) -> Json {
+    table(paths, LOADS)
 }
 
 /// What a search leaves to remember: the size found, or zero for nothing larger. A try with
@@ -332,6 +343,7 @@ fn put_in_place(
     write(paths, value)?;
     let mut lowered = None;
     if engine_changed {
+        let started = Instant::now();
         // Worked out again below, for the models as they are now.
         put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
         let mut since = now();
@@ -382,6 +394,10 @@ fn put_in_place(
             } else if value.spare {
                 make_room(paths, value, limit)?;
             }
+        }
+        // All of it, the search for room included: that is what the owner waits through.
+        if !rehearse && lowered.is_none() {
+            record_load(paths, value, started);
         }
     }
     // The gateway is told the context, so a shorter one restarts it too.
