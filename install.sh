@@ -30,6 +30,8 @@ units="$HOME/.config/systemd/user"
 link="$data/engine"
 programs="sarissio sarissio-gateway sarissio-control"
 services="sarissio-engine sarissio-gateway sarissio-web"
+# The Radiance this version is meant for. An older build still installs, with a note.
+radiance_wanted=2.14.0
 export PATH="$HOME/.cargo/bin:$PATH"
 
 say "Checking this machine"
@@ -233,6 +235,14 @@ echo
 echo "Web app:  http://$web_at/"
 echo "Models:   http://$gateway_at/v1"
 if [ "$radiance" = 0 ] && [ ! -f "$conf/sglang.json" ]; then echo "No engine yet: install SGLang on the app's Engine page."; fi
+if [ "$radiance" = 1 ]; then
+  # The engine in use is the one the app last switched to, or else the one beside the models.
+  running=$(cat "$data/radiance-active" 2>/dev/null || echo "$engine_dir/radiance")
+  have=$(sed -n 's/^CMAKE_PROJECT_VERSION:[A-Z]*=//p' "$running/build/CMakeCache.txt" 2>/dev/null || true)
+  if [ -n "$have" ] && [ "$(printf '%s\n' "$have" "$radiance_wanted" | sort -V | head -n 1)" != "$radiance_wanted" ]; then
+    echo "Radiance $have is older than $radiance_wanted, which this version is meant for. Build $radiance_wanted, or update on the app's Updates page."
+  fi
+fi
 if [ -n "$old" ]; then echo "Replaced the old services:$old. Their unit files are kept as *.replaced in $units."; fi
 if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" = no ]; then
   echo "To start at boot without signing in: loginctl enable-linger $(id -un)"

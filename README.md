@@ -42,7 +42,8 @@ Early software. Reports from other hardware are welcome.
 
 You need a Linux server with systemd user services, and:
 
-- **AMD:** Radiance, built, and a model converted to its format.
+- **AMD:** Radiance 2.14.0, built, and a model converted to its format. The installer says
+  so if your build is older, and carries on.
 - **NVIDIA:** the driver, and Python 3 with `venv`. SGLang is installed from the app.
 
 On an ARM server there is nothing to download yet: release 0.3.0 is x86_64 only. Run

@@ -135,6 +135,21 @@ RELEASE=$T/out_release "$data/update-release.sh" v9.9.9 >"$T/out" 2>&1
 check "a damaged download is refused" grep -qx failed "$data/update.state"
 check "and nothing is installed" grep -qx v0.0.1 "$data/version"
 
+echo "the Radiance version"
+server version
+cache=$HOME/engine_trials/radiance/build/CMakeCache.txt
+echo "CMAKE_PROJECT_VERSION:STATIC=2.13.0" >"$cache"
+check "installs an older one" run "$T/src"
+check "and says it is older" grep -q "Radiance 2.13.0 is older than" "$T/out"
+echo "CMAKE_PROJECT_VERSION:STATIC=2.14.0" >"$cache"
+check "installs the one meant" run "$T/src"
+check "and says nothing" not grep -q "is older than" "$T/out"
+mkdir -p "$HOME/switched/build"
+echo "CMAKE_PROJECT_VERSION:STATIC=2.9.0" >"$HOME/switched/build/CMakeCache.txt"
+echo "$HOME/switched" >"$data/radiance-active"
+check "installs after a switch in the app" run "$T/src"
+check "and reads the build in use" grep -q "Radiance 2.9.0 is older than" "$T/out"
+
 echo "update from the git checkout"
 server git
 g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c init.defaultBranch=main "$@"; }
