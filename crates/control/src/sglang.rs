@@ -465,6 +465,7 @@ fn change(paths: &Paths, args: &Json, old: &Settings, value: &Settings, python: 
         install(paths)
     };
     let restart_gateway = || run_checked("systemctl", &["--user", "restart", GATEWAY_UNIT]);
+    let started = Instant::now();
     let put_in_place = || -> Result<bool> {
         save(paths, &next)?;
         write_env(paths, value)?;
@@ -489,6 +490,9 @@ fn change(paths: &Paths, args: &Json, old: &Settings, value: &Settings, python: 
     };
     match put_in_place() {
         Ok(true) => {
+            if engine_changed {
+                crate::apply::record_load(paths, value, started);
+            }
             if value.https && (!old.https || value.listen != old.listen) {
                 certificate::make(paths, &value.listen)?;
             } else if old.https && !value.https {

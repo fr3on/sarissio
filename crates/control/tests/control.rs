@@ -136,6 +136,9 @@ fn settings_are_checked_applied_and_restored() {
         now.contains("max-model-len: 131072\n") && now.contains(".local/share/sarissio/engine/b.rad\n"),
         "{now}"
     );
+    // How long that took is kept for the next time this is loaded.
+    let status = run("status", "");
+    assert!(status.contains(r#""loads":{"b.rad|":"#), "{status}");
 
     // A setting the engine cannot answer with is undone.
     let done = run("apply", r#"{"settings":{"seqs":16}}"#);
