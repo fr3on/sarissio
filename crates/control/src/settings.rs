@@ -294,7 +294,9 @@ pub fn checked(paths: &Paths, old: &Settings, new: &Json) -> Result<Settings> {
     if let Some(model) = new.get("model") {
         value.model = model.as_str().ok_or("no such model file")?.to_owned();
     }
-    if !models(paths).iter().any(|m| m.0 == value.model) || decides(paths, &value.model) {
+    // The kind is checked when the model changes: a card can be read anew while it is loaded.
+    let chats = value.model == old.model || !decides(paths, &value.model);
+    if !models(paths).iter().any(|m| m.0 == value.model) || !chats {
         return Err("no such model file".into());
     }
     value.guess = guess_for(paths, &old.model, &value.model, value.guess);
@@ -697,6 +699,48 @@ mod tests {
 #[cfg(test)]
 mod guess_tests {
     use super::*;
+
+    fn plain_settings() -> Settings {
+        Settings {
+            seqs: 8,
+            context: CONTEXTS[0],
+            cache: "i8".into(),
+            guess: -1,
+            split: String::new(),
+            spare: true,
+            room: 0,
+            headroom: 512,
+            share: 0,
+            tp: 1,
+            model: "a.rad".into(),
+            second: String::new(),
+            threshold: 0.8,
+            listen: "127.0.0.1".into(),
+            timeout: 600,
+            keepalive: 15,
+            auth: false,
+            https: false,
+        }
+    }
+
+    #[test]
+    fn a_loaded_model_can_be_relabelled_but_a_decision_model_cannot_be_switched_to() {
+        let folder = std::env::temp_dir().join(format!("sarissio-kind-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["a.rad", "b.rad"] {
+            std::fs::write(folder.join(file), "RAD1 architectures Qwen").unwrap();
+            let card = folder.join(file).with_extension("json");
+            std::fs::write(card, r#"{"task":"decision"}"#).unwrap();
+        }
+        let mut paths = Paths::new();
+        paths.engine_dir = folder.clone();
+        let old = plain_settings();
+        let asked = |text: &str| checked(&paths, &old, &Json::parse(text).unwrap());
+
+        assert_eq!(asked(r#"{"seqs":4}"#).map(|v| v.seqs), Ok(4));
+        assert!(asked(r#"{"model":"b.rad"}"#).is_err());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn loading_a_model_sets_the_guess_ahead_it_needs() {

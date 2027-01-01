@@ -337,10 +337,27 @@ fn models(paths: &Paths, age: Duration) -> Result<Vec<(String, Json)>> {
         .collect())
 }
 
+/// The card saved beside a model at download time misses what the repository has said since,
+/// such as a new tag, so a listing writes it again. The size tells apart two files of one name.
+fn refresh_card(paths: &Paths, file: &File, about: &Json) {
+    let model = paths.engine_dir.join(&file.name);
+    if !fs::metadata(&model).is_ok_and(|m| m.len() == file.bytes) {
+        return;
+    }
+    let mut card = String::new();
+    about.write(&mut card);
+    let kept = model.with_extension("json");
+    if !fs::read_to_string(&kept).is_ok_and(|old| old == card) {
+        // Listing must not fail over this: the next one tries again.
+        let _ = put(&kept, &card);
+    }
+}
+
 fn published(paths: &Paths, age: Duration) -> Result<Json> {
     let mut rows = Vec::new();
     for (repo, about) in models(paths, age)? {
         for file in files(paths, &repo, age)? {
+            refresh_card(paths, &file, &about);
             let mut row = about.clone();
             row.set("repo", s(repo.as_str()));
             row.set("installed", Json::Bool(paths.engine_dir.join(&file.name).exists()));
@@ -667,7 +684,7 @@ fn cancel(paths: &Paths) -> Result<Json> {
 mod tests {
     use std::time::Duration;
 
-    use super::{base64, card, kept, Json, KEEP};
+    use super::{base64, card, kept, refresh_card, File, Json, KEEP};
     use crate::paths::Paths;
 
     #[test]
@@ -691,6 +708,35 @@ mod tests {
         assert_eq!(ask(Duration::from_nanos(1), Box::new(down)).unwrap(), "two");
         assert!(ask(Duration::ZERO, Box::new(down)).is_err());
         std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_downloaded_model_gets_the_card_its_repository_has_now() {
+        let folder = std::env::temp_dir().join(format!("sarissio-hub-card-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let paths = Paths {
+            engine_dir: folder.clone(),
+            ..Paths::new()
+        };
+        let model = folder.join("d.rad");
+        std::fs::write(&model, "1234").unwrap();
+        std::fs::write(folder.join("d.json"), r#"{"task":"text-generation"}"#).unwrap();
+        let about = card(&Json::parse(r#"{"tags":["decision-model"]}"#).unwrap());
+        let file = |name: &str, bytes| File {
+            name: name.to_owned(),
+            bytes,
+            sha256: String::new(),
+        };
+
+        // Another file of the same name, and a model that is not here, change nothing.
+        refresh_card(&paths, &file("d.rad", 5), &about);
+        refresh_card(&paths, &file("e.rad", 4), &about);
+        assert!(!folder.join("e.json").exists());
+        assert!(!crate::engine::decides(&paths, "d.rad"));
+
+        refresh_card(&paths, &file("d.rad", 4), &about);
+        assert!(crate::engine::decides(&paths, "d.rad"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
