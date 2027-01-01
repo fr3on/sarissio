@@ -18,6 +18,14 @@ fn engine(yaml: std::path::PathBuf) -> String {
             let len = stream.read(&mut request).unwrap();
             let chat = request[..len].starts_with(b"POST");
             let file = fs::read_to_string(&yaml).unwrap();
+            // A pair that hangs: no answer until the first model is loaded ahead.
+            if chat && file.contains("hang.rad") && !file.contains("preload: true") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    drop(stream);
+                });
+                continue;
+            }
             let broken = file.contains("max-num-seqs: 16");
             let health = request[..len].starts_with(b"GET /health ");
             let unnamed = !chat && !health && !request[..len].starts_with(b"GET /stats?model=qwen4 ");
@@ -53,6 +61,7 @@ fn call(home: &Path, engine: &str, action: &str, input: &str) -> String {
         .arg(action)
         .envs([
             ("STUDIO_CARDS", "2"),
+            ("STUDIO_LOAD_LIMIT", "2"),
             ("STUDIO_VRAM", "1000"),
             ("HOME", home.to_str().unwrap()),
             ("PATH", &path),
@@ -568,5 +577,65 @@ esac
     assert!(remove("coder.rad").contains(r#""removed":true"#));
     assert!(!engine.join("coder.rad").exists() && !engine.join("coder.json").exists());
     assert!(engine.join("used.rad").exists() && engine.join("notes.txt").exists());
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_pair_that_hangs_is_loaded_with_the_first_model_ahead() {
+    let home = env::temp_dir().join(format!("studio-hang-{}", std::process::id()));
+    let folder = home.join(".local/share/sarissio/engine");
+    for made in [&home.join("bin"), &folder, &home.join(".config/sarissio")] {
+        fs::create_dir_all(made).unwrap();
+    }
+    let systemctl = home.join("bin/systemctl");
+    fs::write(
+        &systemctl,
+        "#!/bin/sh\necho \"$@\" >>\"$HOME/calls\"\necho ActiveState=active\n",
+    )
+    .unwrap();
+    fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
+    for model in ["a.rad", "hang.rad", "d.rad"] {
+        fs::write(folder.join(model), "x").unwrap();
+    }
+    fs::write(folder.join("d.json"), r#"{"task":"decision"}"#).unwrap();
+    let yaml = home.join(".config/sarissio/sarissio-engine.yaml");
+    let listed = "memory:\n  gpu-headroom-mib: 384\nmodels:\n  qwen4:\n    model: /x/a.rad\n    max-model-len: 262144\n    max-num-seqs: 8\n  d1:\n    model: /x/d.rad\n    max-model-len: 4096\n    max-num-seqs: 4\n";
+    fs::write(&yaml, listed.replace("/x", &folder.display().to_string())).unwrap();
+    fs::write(
+        home.join(".config/sarissio/sarissio-gateway.env"),
+        "LISTEN=127.0.0.1:1\n",
+    )
+    .unwrap();
+    let engine = engine(yaml.clone());
+    let restarts = || {
+        let calls = fs::read_to_string(home.join("calls")).unwrap_or_default();
+        calls.matches("--user restart sarissio-engine\n").count()
+    };
+    let switch = |model: &str| {
+        let before = restarts();
+        let done = call(
+            &home,
+            &engine,
+            "apply",
+            &format!(r#"{{"settings":{{"model":"{model}"}}}}"#),
+        );
+        assert!(done.contains(r#""ok":true"#) && !done.contains("restored"), "{done}");
+        (restarts() - before, fs::read_to_string(&yaml).unwrap())
+    };
+
+    let (tries, now) = switch("hang.rad");
+    assert_eq!(tries, 2);
+    assert!(now.contains("preload: true"), "{now}");
+    let kept = fs::read_to_string(home.join(".local/share/sarissio/hangs.json")).unwrap();
+    assert!(kept.contains("hang.rad|d.rad|"), "{kept}");
+    // No chat memory can be chosen for it, and saying so changes nothing.
+    let refused = call(&home, &engine, "apply", r#"{"settings":{"room":900000}}"#);
+    assert!(refused.contains("cannot be chosen"), "{refused}");
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), now);
+    // Another pair loads as before, and the one that hung needs no second try again.
+    assert!(!switch("a.rad").1.contains("preload"));
+    let (tries, now) = switch("hang.rad");
+    assert_eq!(tries, 1);
+    assert!(now.contains("preload: true"), "{now}");
     fs::remove_dir_all(home).unwrap();
 }
