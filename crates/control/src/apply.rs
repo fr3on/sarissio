@@ -1,48 +1,66 @@
 //! `apply`: change the settings, and put the old ones back if the server does not work.
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::certificate;
 use crate::keys::key_file;
+use sarissio_common::gpu;
 use sarissio_common::install::{ENGINE_UNIT, GATEWAY_UNIT};
 use sarissio_common::json::Json;
 use sarissio_common::jv::{n, obj};
 
 use crate::client::fetch;
-use crate::engine::{busy, engine_stats, gateway_status};
+use crate::engine::{busy, engine_stats, gateway_status, models};
 use crate::paths::Paths;
 use crate::settings::{checked, settings, with_room, with_size, without_room, write, Settings, CONTEXTS};
 use crate::system::{put, read, run, run_checked, service, systemctl};
 use crate::Result;
 
+/// How long a load may take; shorter in tests.
+fn load_limit() -> Duration {
+    let set = std::env::var("STUDIO_LOAD_LIMIT").ok().and_then(|s| s.parse().ok());
+    Duration::from_secs(set.unwrap_or(240))
+}
+const ROOMS: &str = "room.json";
+
 /// The engine is up and answers a real question.
 pub fn wait_for_engine(paths: &Paths) -> Result<bool> {
-    let deadline = Instant::now() + Duration::from_secs(240);
+    Ok(wait_for_engine_within(paths, load_limit())? == Some(true))
+}
+
+/// `None` when no answer came in time, as from an engine that hangs; a crash is an answer.
+fn wait_for_engine_within(paths: &Paths, limit: Duration) -> Result<Option<bool>> {
+    let deadline = Instant::now() + limit;
     let restarts = service(ENGINE_UNIT)?.restarts; // any change from here is a crash
+    let wait = limit.min(Duration::from_secs(120));
+    let mut refused = None;
     while Instant::now() < deadline {
         if engine_stats(paths).is_some() {
             let body = r#"{"model":"qwen4","max_tokens":300,"reasoning_effort":"low","messages":[{"role":"user","content":"Reply with the word ready."}]}"#;
-            let reply = fetch(
-                &paths.engine,
-                "/v1/chat/completions",
-                Some(body),
-                Duration::from_secs(120),
-            );
-            let said = reply.as_ref().and_then(|r| match r.get("choices") {
-                Some(Json::Array(c)) => c.first()?.get("message")?.get("content")?.as_str(),
-                _ => None,
-            });
-            return Ok(said.unwrap_or("").to_lowercase().contains("ready"));
+            let asked = Instant::now();
+            if let Some(reply) = fetch(&paths.engine, "/v1/chat/completions", Some(body), wait) {
+                let said = match reply.get("choices") {
+                    Some(Json::Array(c)) => c.first().and_then(|c| c.get("message")?.get("content")?.as_str()),
+                    _ => None,
+                };
+                return Ok(Some(said.unwrap_or("").to_lowercase().contains("ready")));
+            }
+            // A request refused or cut off can pass; one that stays so is an answer. One
+            // that was waited on to the end is not, and the deadline settles it.
+            if asked.elapsed() < wait && refused.get_or_insert(asked).elapsed() >= Duration::from_secs(15) {
+                return Ok(Some(false));
+            }
         }
         let now = service(ENGINE_UNIT)?;
         if now.state == "failed" || now.restarts != restarts {
-            return Ok(false);
+            return Ok(Some(false));
         }
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(3).min(limit));
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Chat context the first model has room for.
@@ -73,10 +91,61 @@ fn largest(mut fits: impl FnMut(i64) -> Result<bool>) -> Result<Option<i64>> {
     Ok(best)
 }
 
+/// What decides how much room a pair gets: the settings before any room is asked for, both
+/// files, the engine and the card.
+fn pair(paths: &Paths, plain: &str, value: &Settings) -> String {
+    let there = models(paths);
+    let size = |file: &str| there.iter().find(|m| m.0 == file).map_or(0, |m| m.1);
+    let mut hash = DefaultHasher::new();
+    (plain, value.context, size(&value.model), size(&value.second)).hash(&mut hash);
+    (crate::update::radiance_version(paths), gpu::card().map(|c| c.0)).hash(&mut hash);
+    format!("{:016x}", hash.finish())
+}
+
+/// Numbers kept by name in a file of the data folder.
+fn table(paths: &Paths, file: &str) -> Json {
+    let kept = fs::read_to_string(paths.data.join(file)).unwrap_or_default();
+    Json::parse(&kept).unwrap_or_else(|| obj([]))
+}
+
+/// A number that cannot be saved is only worked out again, so this does not fail.
+fn record(paths: &Paths, file: &str, name: &str, number: i64) {
+    let mut all = table(paths, file);
+    all.set(name, Json::Number(number.to_string()));
+    let mut text = String::new();
+    all.write(&mut text);
+    let _ = fs::create_dir_all(&paths.data);
+    let _ = put(&paths.data.join(file), &text);
+}
+
+fn recall(paths: &Paths, pair: &str) -> Option<i64> {
+    match table(paths, ROOMS).get(pair) {
+        Some(Json::Number(sixteenths)) => sixteenths.parse().ok(),
+        _ => None,
+    }
+}
+
+/// What a search leaves to remember: the size found, or zero for nothing larger. A try with
+/// no answer says nothing about its size, so it never makes a zero.
+fn worth_keeping(best: Option<i64>, unanswered: bool) -> Option<i64> {
+    best.or((!unanswered).then_some(0))
+}
+
+/// The size `kept` from last time when it still fits, otherwise a new search. Zero is a pair
+/// that got nothing larger, so it is not tried again.
+fn search(kept: Option<i64>, mut fits: impl FnMut(i64) -> Result<bool>) -> Result<Option<i64>> {
+    match kept {
+        Some(0) => Ok(None),
+        Some(sixteenths) if fits(sixteenths)? => Ok(Some(sixteenths)),
+        _ => largest(fits),
+    }
+}
+
 /// Two models share the card: hand the first one as much of it as leaves both loaded. How
-/// much that is depends on the pair, so it is searched for; a try is kept only with both
-/// loaded and more room than the one before.
-fn make_room(paths: &Paths, context: i64) -> Result<()> {
+/// much that is depends on the pair, so it is searched for once and then remembered; a try is
+/// kept only with both loaded and more room than the one before.
+fn make_room(paths: &Paths, value: &Settings, limit: Duration) -> Result<()> {
+    let context = value.context;
     let plain = read(&paths.yaml)?;
     let mut most = room(paths);
     if most == 0 || !second_loaded(paths) || with_room(&plain, context)? == plain {
@@ -84,16 +153,23 @@ fn make_room(paths: &Paths, context: i64) -> Result<()> {
     }
     let asked = |sixteenths: i64| with_room(&plain, context * sixteenths / 16);
     let mut running = plain.clone();
-    let best = largest(|sixteenths| {
+    let key = pair(paths, &plain, value);
+    let mut unanswered = false;
+    let best = search(recall(paths, &key), |sixteenths| {
         running = asked(sixteenths)?;
         put(&paths.yaml, &running)?;
         restart_engine()?;
-        let fits = wait_for_engine(paths)? && second_loaded(paths) && room(paths) > most;
+        let answer = wait_for_engine_within(paths, limit)?;
+        unanswered |= answer.is_none();
+        let fits = answer == Some(true) && second_loaded(paths) && room(paths) > most;
         if fits {
             most = room(paths);
         }
         Ok(fits)
     })?;
+    if let Some(sixteenths) = worth_keeping(best, unanswered) {
+        record(paths, ROOMS, &key, sixteenths);
+    }
     let kept = match best {
         Some(sixteenths) => asked(sixteenths)?,
         None => plain.clone(),
@@ -259,6 +335,7 @@ fn put_in_place(
         // Worked out again below, for the models as they are now.
         put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
         let mut since = now();
+        let mut restarted = Instant::now();
         restart_engine()?;
         let mut up = !rehearse && wait_for_engine(paths)?;
         // A new model that runs out of memory is tried again with less, before giving up.
@@ -275,6 +352,7 @@ fn put_in_place(
                 write(paths, &less)?;
                 put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
                 since = now();
+                restarted = Instant::now();
                 restart_engine()?;
                 up = wait_for_engine(paths)?;
                 if up {
@@ -294,12 +372,15 @@ fn put_in_place(
             ]));
         }
         let value = lowered.as_ref().unwrap_or(value);
+        // The same models have just loaded in this long, so a try for more room that takes
+        // far longer is stuck.
+        let limit = (restarted.elapsed() * 3).max(Duration::from_secs(60)).min(load_limit());
         // On a card of its own the second model takes nothing from the first.
         if !value.second.is_empty() && value.split != "each" {
             if value.room > 0 {
                 set_size(paths, value.room)?;
             } else if value.spare {
-                make_room(paths, value.context)?;
+                make_room(paths, value, limit)?;
             }
         }
     }
@@ -376,6 +457,46 @@ mod tests {
             [(16, 524288), (8, 524288), (32, 262144), (8, 131072)]
         );
         assert_eq!(super::smaller(8, 65536), []);
+    }
+
+    #[test]
+    fn a_size_found_before_is_tried_once() {
+        let tried = |kept, limit| {
+            let mut tries = Vec::new();
+            let best = super::search(kept, |n| {
+                tries.push(n);
+                Ok(n <= limit)
+            });
+            (best.unwrap(), tries)
+        };
+        assert_eq!(tried(Some(20), 20), (Some(20), vec![20]));
+        assert_eq!(tried(Some(0), 31), (None, vec![]));
+        // It no longer fits: searched for again.
+        assert_eq!(tried(Some(28), 20).0, Some(20));
+        assert_eq!(tried(None, 20).1.len(), 4);
+    }
+
+    #[test]
+    fn a_try_with_no_answer_is_not_remembered_as_nothing_larger() {
+        assert_eq!(super::worth_keeping(Some(20), false), Some(20));
+        assert_eq!(super::worth_keeping(Some(20), true), Some(20));
+        assert_eq!(super::worth_keeping(None, false), Some(0));
+        assert_eq!(super::worth_keeping(None, true), None);
+    }
+
+    #[test]
+    fn sizes_are_remembered_by_pair() {
+        let data = std::env::temp_dir().join(format!("sarissio-room-{}", std::process::id()));
+        let paths = crate::paths::Paths {
+            data: data.clone(),
+            ..crate::paths::Paths::new()
+        };
+        assert_eq!(super::recall(&paths, "a"), None);
+        super::record(&paths, super::ROOMS, "a", 20);
+        super::record(&paths, super::ROOMS, "b", 0);
+        assert_eq!(super::recall(&paths, "a"), Some(20));
+        assert_eq!(super::recall(&paths, "b"), Some(0));
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

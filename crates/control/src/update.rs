@@ -331,7 +331,16 @@ fn radiance(paths: &Paths) -> PathBuf {
 }
 
 pub fn radiance_version(paths: &Paths) -> Option<String> {
-    engine_version(paths)
+    engine_version(paths).or_else(|| built_version(paths))
+}
+
+/// A build from a source archive has no tags to describe, but its CMake cache says.
+fn built_version(paths: &Paths) -> Option<String> {
+    let cache = fs::read_to_string(radiance(paths).join("build/CMakeCache.txt")).ok()?;
+    let version = cache
+        .lines()
+        .find_map(|l| l.strip_prefix("CMAKE_PROJECT_VERSION:STATIC="))?;
+    Some(format!("v{version}"))
 }
 
 fn engine_version(paths: &Paths) -> Option<String> {
@@ -511,7 +520,22 @@ fn launch(paths: &Paths, script: &Path, tag: Option<&str>) -> Result<Json> {
 
 #[cfg(test)]
 mod tests {
-    use super::{newer_than, newest};
+    use super::{newer_than, newest, radiance_version, Paths};
+
+    #[test]
+    fn a_build_without_git_tags_gives_the_version_it_was_built_as() {
+        let folder = std::env::temp_dir().join(format!("sarissio-built-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("radiance/build")).unwrap();
+        let cache = "CMAKE_PROJECT_VERSION:STATIC=2.14.0\n";
+        std::fs::write(folder.join("radiance/build/CMakeCache.txt"), cache).unwrap();
+        let paths = Paths {
+            engine_dir: folder.clone(),
+            data: folder.clone(),
+            ..Paths::new()
+        };
+        assert_eq!(radiance_version(&paths).as_deref(), Some("v2.14.0"));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn the_newest_release_is_picked_by_number() {
