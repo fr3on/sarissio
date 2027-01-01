@@ -15,7 +15,9 @@ use sarissio_common::jv::{n, obj};
 use crate::client::fetch;
 use crate::engine::{busy, engine_stats, gateway_status, models};
 use crate::paths::Paths;
-use crate::settings::{checked, settings, with_room, with_size, without_room, write, Settings, CONTEXTS};
+use crate::settings::{
+    checked, preload_first, settings, with_room, with_size, without_room, write, Settings, CONTEXTS,
+};
 use crate::system::{put, read, run, run_checked, service, systemctl};
 use crate::Result;
 
@@ -26,6 +28,8 @@ fn load_limit() -> Duration {
 }
 const ROOMS: &str = "room.json";
 const LOADS: &str = "load-times.json";
+/// The pairs that hung until the first model was loaded ahead of the second.
+const HANGS: &str = "hangs.json";
 
 /// The engine is up and answers a real question.
 pub fn wait_for_engine(paths: &Paths) -> Result<bool> {
@@ -259,6 +263,10 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
     }
     let empty = obj([]);
     let value = checked(paths, &old, args.get("settings").unwrap_or(&empty))?;
+    // No room is shared out for such a pair, so saying it was chosen would not be true.
+    if value.room != 0 && value.room != old.room && hung(paths, &value) {
+        return Err("chat memory: it cannot be chosen for these two models, which load one at a time".into());
+    }
     // A rehearsal: the change is treated as failed, to see that the old settings come back.
     let rehearse = args.get("rehearse") == Some(&Json::Bool(true));
     // HTTPS alone restarts nothing, so it cuts no one off.
@@ -332,6 +340,17 @@ pub fn apply(paths: &Paths, args: &Json) -> Result<Json> {
     done
 }
 
+/// A pair and the engine's version: a newer engine is tried as it is again.
+fn pair_name(paths: &Paths, value: &Settings) -> String {
+    let version = crate::update::radiance_version(paths).unwrap_or_default();
+    format!("{}|{}|{version}", value.model, value.second)
+}
+
+/// Whether these two hung until the first was loaded ahead of the second.
+fn hung(paths: &Paths, value: &Settings) -> bool {
+    !value.second.is_empty() && table(paths, HANGS).get(&pair_name(paths, value)).is_some()
+}
+
 fn put_in_place(
     paths: &Paths,
     old: &Settings,
@@ -343,13 +362,39 @@ fn put_in_place(
     write(paths, value)?;
     let mut lowered = None;
     if engine_changed {
-        let started = Instant::now();
-        // Worked out again below, for the models as they are now.
-        put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
+        let mut started = Instant::now();
+        let pair = pair_name(paths, value);
+        let mut preload = hung(paths, value);
+        // The room is worked out again below, for the models as they are now.
+        let plain = |preload| {
+            let text = preload_first(&without_room(&read(&paths.yaml)?), preload)?;
+            put(&paths.yaml, &text)
+        };
+        plain(preload)?;
         let mut since = now();
         let mut restarted = Instant::now();
         restart_engine()?;
-        let mut up = !rehearse && wait_for_engine(paths)?;
+        let mut answer = if rehearse {
+            Some(false)
+        } else {
+            wait_for_engine_within(paths, load_limit())?
+        };
+        // No answer and no crash: the engine can hang loading a large model after the second
+        // one. Loading the first one ahead avoids it, at some cost in room, so only now.
+        if answer.is_none() && !preload && !value.second.is_empty() {
+            preload = true;
+            plain(preload)?;
+            since = now();
+            // The load time kept is that of the load that worked.
+            started = Instant::now();
+            restarted = started;
+            restart_engine()?;
+            answer = wait_for_engine_within(paths, load_limit())?;
+            if answer == Some(true) {
+                record(paths, HANGS, &pair, 1);
+            }
+        }
+        let mut up = answer == Some(true);
         // A new model that runs out of memory is tried again with less, before giving up.
         if !up && !rehearse && value.model != old.model {
             for (seqs, context) in smaller(value.seqs, value.context) {
@@ -362,7 +407,7 @@ fn put_in_place(
                     ..value.clone()
                 };
                 write(paths, &less)?;
-                put(&paths.yaml, &without_room(&read(&paths.yaml)?))?;
+                plain(preload)?;
                 since = now();
                 restarted = Instant::now();
                 restart_engine()?;
@@ -387,8 +432,9 @@ fn put_in_place(
         // The same models have just loaded in this long, so a try for more room that takes
         // far longer is stuck.
         let limit = (restarted.elapsed() * 3).max(Duration::from_secs(60)).min(load_limit());
-        // On a card of its own the second model takes nothing from the first.
-        if !value.second.is_empty() && value.split != "each" {
+        // On a card of its own the second model takes nothing from the first. A pair that
+        // needed the first loaded ahead has no room to share out: the second comes when asked.
+        if !value.second.is_empty() && value.split != "each" && !preload {
             if value.room > 0 {
                 set_size(paths, value.room)?;
             } else if value.spare {

@@ -435,6 +435,23 @@ fn set_or_add(own: &str, key: &str, new: &str) -> Result<String> {
     Err("cannot find model in the settings file".into())
 }
 
+/// With `on`, the first model is loaded before the server answers, so a second one cannot be
+/// loaded ahead of it. Our line carries a comment, so one written by hand stays as it is.
+pub fn preload_first(text: &str, on: bool) -> Result<String> {
+    let block = first_model(text);
+    let ours = format!("preload: {PRELOAD}");
+    let mut own: String = text[block.clone()]
+        .split_inclusive('\n')
+        .filter(|l| l.trim() != ours)
+        .collect();
+    if on && !own.lines().any(|l| l.trim_start().starts_with("preload:")) {
+        own = set_or_add(&own, "preload", PRELOAD)?;
+    }
+    let mut text = text.to_owned();
+    text.replace_range(block, &own);
+    Ok(text)
+}
+
 /// Where the first model's own settings are, when the file lists models by name. The app
 /// sets that one; any listed after it (a decision model) keep their values. A file without
 /// the list is one model's from top to bottom.
@@ -460,6 +477,8 @@ fn first_model(text: &str) -> std::ops::Range<usize> {
 
 /// The name the second model is served under, and its lines in the settings file.
 const SECOND: &str = "d1";
+/// The comment tells our line from one written by hand.
+const PRELOAD: &str = "true  # Sarissio: loaded before the second model";
 
 fn second_block(text: &str) -> Option<std::ops::Range<usize>> {
     let indent = |line: &str| line.len() - line.trim_start().len();
@@ -691,6 +710,18 @@ mod tests {
         assert!(set_or_add(&added, "kv-cache-dtype", "bf16")
             .unwrap()
             .contains("kv-cache-dtype: bf16\n"));
+    }
+
+    #[test]
+    fn only_our_own_preload_line_is_taken_out_again() {
+        let yaml = "models:\n  qwen4:\n    model: /m/a.rad\n  d1:\n    model: /m/b.rad\n";
+        let on = preload_first(yaml, true).unwrap();
+        assert_eq!(preload_first(&on, true).unwrap(), on);
+        assert!(on.find("preload: true").unwrap() < on.find("d1:").unwrap());
+        assert_eq!(preload_first(&on, false).unwrap(), yaml);
+        let by_hand = yaml.replace("a.rad\n", "a.rad\n    preload: false\n");
+        assert_eq!(preload_first(&by_hand, true).unwrap(), by_hand);
+        assert_eq!(preload_first(&by_hand, false).unwrap(), by_hand);
     }
 }
 
